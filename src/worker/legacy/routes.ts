@@ -10,6 +10,7 @@ import { bg, type LegacyApp, type LegacyReq, type LegacyRes } from "./express-sh
 import { rememberQuotes, recallQuotes, rememberPayload, recallPayload } from "../quoteCache";
 import { env as cfEnv } from "cloudflare:workers";
 import { secForModels } from "../sec/sync";
+import { sparkQuotes } from "../spark";
 import { mergeSecWithYahoo, adjustForSplits } from "../sec/merge";
 
 const MODEL_YEARS = 6; // ejercicios de la SEC que reciben los modelos
@@ -504,6 +505,9 @@ export function registerLegacyRoutes(app: LegacyApp) {
       } catch (err) {
         // Continue with individual quotes if batch fails
       }
+      // Los que falten (Yahoo rechaza a menudo quote() desde Cloudflare): spark, con precio y % del día reales
+      const missingSec = tickers.filter((t) => !quoteMap[t.toUpperCase()]);
+      if (missingSec.length) Object.assign(quoteMap, await sparkQuotes(missingSec, "5d"));
 
       // 2. Fetch 1-year history for multi-timeframe returns, sparklines & RSI concurrently
       const results = await Promise.all(
@@ -535,9 +539,13 @@ export function registerLegacyRoutes(app: LegacyApp) {
               ? quote.regularMarketPrice
               : (validHistory.length > 0 ? validHistory[validHistory.length - 1].close : (prevSector?.price || sector.defaultPrice));
 
-            let pctChange = typeof quote?.regularMarketChangePercent === "number"
+            // Sin cotización (Yahoo la rechaza a menudo desde Cloudflare): último cierre diario frente al
+            // anterior (el histórico incluye la barra de hoy). Nunca el % guardado de otro día ni uno fijo.
+            const nH = validHistory.length;
+            const histPct = nH >= 2 && validHistory[nH - 2].close > 0 ? ((validHistory[nH - 1].close / validHistory[nH - 2].close) - 1) * 100 : null;
+            let pctChange: number | null = typeof quote?.regularMarketChangePercent === "number"
               ? quote.regularMarketChangePercent
-              : (prevSector?.pct ?? sector.defaultPct);
+              : histPct;
 
             const nCloses = validHistory.length;
             const lastClose = validHistory.length > 0 ? validHistory[nCloses - 1].close : price;
@@ -596,7 +604,7 @@ export function registerLegacyRoutes(app: LegacyApp) {
               nameES: sector.nameES,
               category: sector.category,
               price: Number(price.toFixed(2)),
-              pct: Number(pctChange.toFixed(2)),
+              pct: pctChange == null ? null : Number(pctChange.toFixed(2)),
               pct1W: Number(pct1W.toFixed(2)),
               pct1M: Number(pct1M.toFixed(2)),
               pctYTD: Number(pctYTD.toFixed(2)),
@@ -865,6 +873,8 @@ export function registerLegacyRoutes(app: LegacyApp) {
       } catch (e) {
         // Continue to fallback
       }
+      const missingIdx = symbols.filter((t) => !quoteMap[t.toUpperCase()]);
+      if (missingIdx.length) Object.assign(quoteMap, await sparkQuotes(missingIdx, "1y"));
 
       const results = await Promise.all(
         INDICES_CONFIG.map(async (idxInfo) => {
@@ -1313,6 +1323,8 @@ export function registerLegacyRoutes(app: LegacyApp) {
       } catch (err) {
         // Continue with individual quotes if batch fails
       }
+      const missingCc = allSymbols.filter((t) => !quoteMap[t.toUpperCase()]);
+      if (missingCc.length) Object.assign(quoteMap, await sparkQuotes(missingCc, "1y"));
 
       const commoditiesResult = COMMODITIES_CONFIG.map((item) => {
         const prev = commoditiesCryptoCache.data.commodities.find((c: any) => c.symbol === item.symbol);

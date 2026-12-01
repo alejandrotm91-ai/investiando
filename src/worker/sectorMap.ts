@@ -38,7 +38,7 @@ const HIST_TTL = 60 * 60 * 1000; // cierres de referencia (1W, 1M, YTD, 1Y)
 const PAYLOAD_KEY = "SECTORMAP";
 
 let cache: { data: MapData; at: number } | null = null;
-// Cierres de referencia por ticker: [hace 1 semana, hace 1 mes, último del año anterior, hace 1 año, último]
+// Cierres de referencia por ticker: [hace 1 semana, hace 1 mes, último del año anterior, hace 1 año, último, penúltimo]
 let refCloses: { data: Record<string, (number | null)[]>; at: number } | null = null;
 let inflight: Promise<void> | null = null;
 
@@ -72,6 +72,7 @@ async function fetchRefCloses(symbols: string[]): Promise<Record<string, (number
             prevYear,
             pts[0][1],
             pts[n - 1][1],
+            pts[n - 2][1],
           ];
         }
       } catch {
@@ -104,7 +105,11 @@ async function refresh(): Promise<void> {
     })
   );
 
-  if (!refCloses || Date.now() - refCloses.at > HIST_TTL) {
+  // Sin la mayoría de las cotizaciones (Yahoo las rechaza a menudo desde Cloudflare), el 1D sale de los
+  // cierres diarios (la última barra es la de hoy), así que entonces se renuevan con cada refresco
+  const live0 = Object.keys(quotes).length;
+  const histTtl = live0 > all.length / 2 ? HIST_TTL : QUOTE_TTL;
+  if (!refCloses || Date.now() - refCloses.at > histTtl) {
     const fresh = await fetchRefCloses(all);
     if (Object.keys(fresh).length) refCloses = { data: { ...(refCloses?.data ?? {}), ...fresh }, at: Date.now() };
   }
@@ -119,7 +124,8 @@ async function refresh(): Promise<void> {
       const ref = refs[sym];
       const price: number | null = typeof q?.regularMarketPrice === "number" && q.regularMarketPrice > 0 ? q.regularMarketPrice : (ref?.[4] ?? old?.price ?? null);
       if (q) live++;
-      const r1d = typeof q?.regularMarketChangePercent === "number" ? Number(q.regularMarketChangePercent.toFixed(2)) : old?.returns["1D"];
+      // Nunca el 1D guardado de una consulta anterior: podría ser de otra sesión
+      const r1d = typeof q?.regularMarketChangePercent === "number" ? Number(q.regularMarketChangePercent.toFixed(2)) : pct(ref?.[4], ref?.[5]);
       const returns: Partial<Record<Tf, number>> = {
         "1D": r1d,
         "1W": pct(price, ref?.[0]) ?? old?.returns["1W"],
