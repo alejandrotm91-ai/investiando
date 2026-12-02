@@ -470,20 +470,9 @@ export function CompanyFinancials({
       .map((col, idx) => ({ col, val: getFieldValue(col, field.key), idx }))
       .filter(item => typeof item.val === "number" && !isNaN(item.val as number));
 
-    let agr: number | null = null;
     let cagr: number | null = null;
     if (validCols.length >= 2 && (!field.isRate || field.key === 'basicEPS' || field.key === 'dilutedEPS')) {
       const latestItem = validCols[0];
-      
-      // AGR: Annual Growth Rate of latest available period vs previous year (1 year ago)
-      let priorYearItem = validCols.find(item => item.idx === latestItem.idx + (periodMode === "quarterly" ? 4 : 1));
-      if (!priorYearItem && validCols.length > 1) {
-        priorYearItem = validCols[1];
-      }
-
-      if (priorYearItem && priorYearItem.val !== 0 && latestItem.val !== undefined) {
-        agr = ((latestItem.val - priorYearItem.val) / Math.abs(priorYearItem.val)) * 100;
-      }
 
       // CAGR / CQGR calculation over all available periods
       if (latestItem.val > 0) {
@@ -502,11 +491,6 @@ export function CompanyFinancials({
         <div className="flex flex-col">
           <span className="text-xs font-medium text-theme-text">{field.label}</span>
           <div className="flex items-center gap-2 mt-0.5 text-[10px] font-mono">
-            {agr !== null && (
-              <span className={agr > 0 ? "text-emerald-500 dark:text-emerald-400 font-semibold" : agr < 0 ? "text-rose-500 dark:text-rose-400 font-semibold" : "text-theme-text-muted"}>
-                AGR: {agr > 0 ? "+" : ""}{agr.toFixed(1)}%
-              </span>
-            )}
             {cagr !== null && (
               <span className="text-sky-500 dark:text-sky-400 font-semibold">
                 CAGR: {cagr > 0 ? "+" : ""}{cagr.toFixed(1)}%
@@ -1188,9 +1172,6 @@ export function CompanyFinancials({
                       <th className="py-3 px-2 w-1/3">
                         {language === "EN" ? "Breakdown" : "Desglose"}
                       </th>
-                      <th className="py-3 px-2 text-right text-emerald-600 dark:text-emerald-400 font-bold">
-                        AGR
-                      </th>
                       <th className="py-3 px-2 text-right text-sky-600 dark:text-sky-400 font-bold">
                         CAGR
                       </th>
@@ -1203,28 +1184,17 @@ export function CompanyFinancials({
                   </thead>
                   <tbody className="divide-y divide-theme-border/50">
                     {activeFields.map((field, i) => {
-                      // AGR y CAGR sobre las columnas visibles
+                      // CAGR sobre las columnas visibles
                       const validCols = visibleCols
                         .map((col, idx) => ({ val: getFieldValue(col, field.key), idx }))
                         .filter(item => typeof item.val === "number" && !isNaN(item.val as number));
 
-                      let rowAgr: number | null = null;
                       let rowCagr: number | null = null;
                       if (
                         validCols.length >= 2 &&
                         (!field.isRate || field.key === 'basicEPS' || field.key === 'dilutedEPS')
                       ) {
                         const latestItem = validCols[0];
-
-                        // AGR: Annual Growth Rate of latest available period vs previous year (1 year ago)
-                        let priorYearItem = validCols.find(item => item.idx === latestItem.idx + (periodMode === "quarterly" ? 4 : 1));
-                        if (!priorYearItem && validCols.length > 1) {
-                          priorYearItem = validCols[1];
-                        }
-
-                        if (priorYearItem && priorYearItem.val !== 0 && latestItem.val !== undefined) {
-                          rowAgr = ((latestItem.val - priorYearItem.val) / Math.abs(priorYearItem.val)) * 100;
-                        }
 
                         // CAGR / CQGR calculation over all available periods
                         if (latestItem.val > 0) {
@@ -1242,11 +1212,6 @@ export function CompanyFinancials({
                         <tr key={field.key} className="hover:bg-theme-card-hover transition-colors group">
                           <td className="py-2.5 px-2 text-theme-text text-xs md:text-sm font-medium">
                             {field.label}
-                          </td>
-                          <td className="py-2.5 px-2 text-right align-top">
-                            <span className={`text-xs md:text-sm font-mono font-bold ${rowAgr !== null ? (rowAgr > 0 ? "text-emerald-600 dark:text-emerald-400" : rowAgr < 0 ? "text-rose-600 dark:text-rose-400" : "text-theme-text-muted") : "text-theme-text-muted/40"}`}>
-                              {rowAgr !== null ? `${rowAgr > 0 ? "+" : ""}${rowAgr.toFixed(1)}%` : "—"}
-                            </span>
                           </td>
                           <td className="py-2.5 px-2 text-right align-top">
                             <span className={`text-xs md:text-sm font-mono font-bold ${rowCagr !== null ? (rowCagr > 0 ? "text-sky-600 dark:text-sky-400" : rowCagr < 0 ? "text-rose-600 dark:text-rose-400" : "text-theme-text-muted") : "text-theme-text-muted/40"}`}>
