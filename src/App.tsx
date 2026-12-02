@@ -3,11 +3,11 @@ import { Holding, Position, PortfolioData, TabType, SidebarTabType, UserPortfoli
 import { getMarketStatus } from "./utils/market";
 import SummaryDashboard from "./components/SummaryDashboard";
 import HoldingsTable, { registerTickerProfiles } from "./components/HoldingsTable";
-import HedgeFundReport from "./components/HedgeFundReport";
 import AnalystInsights from "./components/AnalystInsights";
 import StockScorecard from "./components/StockScorecard";
 import WhatIfSimulator from "./components/WhatIfSimulator";
 import AskAIAnalyst from "./components/AskAIAnalyst";
+import PortfolioAIReport from "./components/PortfolioAIReport";
 import EditHoldingsModal from "./components/EditHoldingsModal";
 import CreatePortfolioAIModal from "./components/CreatePortfolioAIModal";
 import Sidebar from "./components/Sidebar";
@@ -1522,13 +1522,14 @@ export default function App() {
                               theme === "light"
                                 ? "bg-white border-[#ded9cb] shadow-sm"
                                 : "bg-[#0b0d13]/90 border-slate-800/80 shadow-xl"
-                            } backdrop-blur-md p-1.5 rounded-2xl flex items-center justify-between sm:justify-center gap-1 sm:gap-2 border w-full max-w-xl overflow-x-auto scrollbar-none`}
+                            } backdrop-blur-md p-1.5 rounded-2xl flex items-center justify-between sm:justify-center gap-1 sm:gap-2 border w-full max-w-2xl overflow-x-auto scrollbar-none`}
                           >
                             {[
                               { id: "summary", label: language === "EN" ? "Summary" : "Resumen", icon: BarChart3, available: true },
                               { id: "holdings", label: language === "EN" ? "Holdings" : "Posiciones", icon: Briefcase, available: true },
                               { id: "whatif", label: language === "EN" ? "Simulation" : "Simulación", icon: Sparkles, available: true },
                               { id: "analysis", label: language === "EN" ? "Analysis" : "Análisis", icon: Compass, available: true },
+                              { id: "aireport", label: language === "EN" ? "AI Report" : "Informe IA", icon: BrainCircuit, available: true },
                             ].map(tab => {
                               const IconComponent = tab.icon;
                               const isActive = activeTab === tab.id;
@@ -1548,7 +1549,7 @@ export default function App() {
                                 >
                                   <IconComponent size={14} className={`shrink-0 transition-colors ${isActive ? (theme === "light" ? "text-emerald-600" : "text-emerald-400") : "opacity-80"}`} />
                                   <span className="truncate">{tab.label}</span>
-                                  {(tab.id === "whatif" || tab.id === "analysis") && <ProBadge theme={theme} />}
+                                  {(tab.id === "whatif" || tab.id === "analysis" || tab.id === "aireport") && <ProBadge theme={theme} />}
                                 </button>
                               );
                             })}
@@ -1599,6 +1600,17 @@ export default function App() {
                           <ProGate language={language} theme={theme} feature="portfolio" title={language === "EN" ? "Portfolio analysis: Bogle's 3 engines" : "Análisis de cartera: los 3 motores de Bogle"}>
                             <BogleAnalysisDashboard 
                               portfolio={displayPortfolioData || portfolioData} 
+                              language={language}
+                              theme={theme}
+                            />
+                          </ProGate>
+                        )}
+
+                        {activeTab === "aireport" && portfolioData && (
+                          <ProGate language={language} theme={theme} feature="portfolio" title={language === "EN" ? "AI portfolio report" : "Informe de cartera con IA"}>
+                            <PortfolioAIReport
+                              portfolio={portfolioData}
+                              portfolioId={activeUserPortfolio.id}
                               language={language}
                               theme={theme}
                             />

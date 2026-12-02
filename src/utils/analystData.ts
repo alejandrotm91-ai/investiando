@@ -26,7 +26,9 @@ const positive = (v: unknown): number | null => (typeof v === "number" && Number
 export function getAnalystData(pos: AnalystSource): AnalystData {
   const t = (pos.ticker || "").toUpperCase();
   if (pos.isCash || t === "CASH" || t === "USD" || t === "MARGIN_PAID") return { avgTarget: null, highTarget: null, recommendation: null };
-  const key = (pos.recommendationKey || "").toLowerCase();
+  // Yahoo devuelve "none" en fondos y ETF sin cobertura
+  const rawKey = (pos.recommendationKey || "").toLowerCase();
+  const key = rawKey === "none" ? "" : rawKey;
   return {
     avgTarget: positive(pos.targetMeanPrice),
     highTarget: positive(pos.targetHighPrice),

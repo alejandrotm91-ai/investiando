@@ -95,7 +95,7 @@ export interface UserPortfolio {
   updatedAt?: string;
 }
 
-export type TabType = "summary" | "holdings" | "analyst" | "score" | "whatif" | "askai" | "hedgefund" | "analysis";
+export type TabType = "summary" | "holdings" | "analyst" | "score" | "whatif" | "askai" | "analysis" | "aireport";
 
 export type SidebarTabType = "market" | "portfolios" | "stocks" | "watchlist" | "earnings" | "support" | "account" | "logout";
 

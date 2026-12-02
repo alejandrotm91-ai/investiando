@@ -9,6 +9,7 @@ import { secRoutes } from "./sec/routes";
 import { sectorMapRoutes } from "./sectorMap";
 import { scoreRoutes } from "./scores";
 import { generateAiPortfolio } from "./aiPortfolio";
+import { getAiReport, postAiReport } from "./aiReport";
 import { billingRoutes, requirePro } from "./billing";
 import { runSecCron } from "./sec/sync";
 import { runSegmentsCron } from "./sec/segmentSync";
@@ -53,7 +54,7 @@ const AI_ROUTES = [
   "/api/news",
   "/api/chat",
   "/api/financials-analysis",
-  "/api/hedgefund-analysis",
+  "/api/portfolio/ai-report",
   "/api/watchlist/scan-sector",
 ];
 for (const path of AI_ROUTES) app.use(path, requireUser, requirePro);
@@ -72,6 +73,11 @@ app.post("/api/portfolio/generate-ai", async (c) => {
     return c.json({ error: String(e?.message || e) }, 503);
   }
 });
+
+// Informe de cartera con IA (pestaña "Informe IA"): cifras calculadas en el navegador + Opus 5.5 con
+// esfuerzo alto; el último informe de cada cartera se guarda en D1 (aiReport.ts).
+app.get("/api/portfolio/ai-report", getAiReport);
+app.post("/api/portfolio/ai-report", postAiReport);
 
 // Fases 2 y 4: rutas de datos de server.ts (mercado con Yahoo Finance e IA con Claude).
 registerLegacyRoutes(legacyApp(app));
