@@ -67,6 +67,10 @@ const CONCEPTS: ConceptDef[] = [
   // Ingresos con impuestos especiales incluidos (tabaco) solo si no hay cifra neta.
   // Eléctricas (NextEra): el total es RegulatedAndUnregulatedOperatingRevenue; RevenueFromContract… es la nota, redondeada y sin todo
   { key: "totalRevenue", kind: "duration", pick: "max", maxExclude: ["RevenueFromContractWithCustomerIncludingAssessedTax"], tags: ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "RevenuesNetOfInterestExpense", "SalesRevenueNet", "RegulatedAndUnregulatedOperatingRevenue", "RevenueFromContractWithCustomerIncludingAssessedTax", "SalesRevenueGoodsNet", "SalesRevenueServicesNet"] },
+  // Bancos sin etiqueta de ingresos totales (Fifth Third, BNY), o con una parcial (Fifth Third 2022-2023,
+  // menos de la mitad): ingresos = margen de intereses + otros ingresos
+  { key: "netInterestIncome", kind: "duration", tags: ["InterestIncomeExpenseNet"] },
+  { key: "nonInterestIncome", kind: "duration", tags: ["NoninterestIncome"] },
   { key: "costOfRevenue", kind: "duration", tags: ["CostOfRevenue", "CostOfGoodsAndServicesSold", "CostOfGoodsSold", "CostOfServices", "CostOfGoodsAndServiceExcludingDepreciationDepletionAndAmortization"] },
   { key: "grossProfit", kind: "duration", tags: ["GrossProfit"] },
   { key: "researchAndDevelopment", kind: "duration", tags: ["ResearchAndDevelopmentExpense", "ResearchAndDevelopmentExpenseExcludingAcquiredInProcessCost"] },
@@ -214,10 +218,19 @@ export interface NormalizeOptions {
  * Revenues los netos, que son los de su cuenta de resultados. No vale como regla general: en BlackRock,
  * GE o ConocoPhillips Revenues es una cifra parcial y el máximo es el total correcto.
  */
-const NET_REVENUE_CIKS = new Set([1141391]);
+// Williams (107263): RevenueFromContract… no resta las pérdidas de derivados de materias primas
+// (17.773 M$ en 2022 frente a los 10.965 M$ de "Total revenues")
+const NET_REVENUE_CIKS = new Set([1141391, 107263]);
+/**
+ * Empresas cuyo total de ingresos es RevenueFromContract… aunque Revenues sea mayor: Republic Services
+ * etiqueta en Revenues los ingresos brutos antes de eliminar los internos (19.027 M$ en 2025 frente a
+ * los 16.591 M$ de su cuenta de resultados).
+ */
+const CONTRACT_REVENUE_CIKS = new Set([1060391]);
 
 export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions = {}): { annual: SecPeriod[]; quarterly: SecPeriod[] } {
   const netRevenue = NET_REVENUE_CIKS.has(Number((cf as any).cik));
+  const contractRevenue = CONTRACT_REVENUE_CIKS.has(Number((cf as any).cik));
   const fys = detectFiscalYears(cf);
   const annualYears = opts.annualYears ?? 11;
   // ~11 años de trimestres (los modelos reciben 14, MODEL_QUARTERS en legacy/routes.ts; la pestaña
@@ -238,6 +251,7 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
   // tomaba los brutos en los trimestres de 2022 (T4 negativo).
   const getDur = (c: ConceptDef, start: string, end: string, preferTag?: string): Picked | undefined => {
     if (c.pick === "max" && netRevenue) preferTag = c.tags[0];
+    if (c.pick === "max" && contractRevenue) preferTag = "RevenueFromContractWithCustomerExcludingAssessedTax";
     if (c.pick === "max" && preferTag) {
       const v = idx.get(`${c.kind}:${preferTag}`)?.get(`${start}|${end}`);
       if (v) return { ...v, tag: preferTag };
@@ -349,6 +363,10 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
         if (v.filed > p.filed && v.form.startsWith("10-K")) Object.assign(p, { filed: v.filed, form: v.form, accn: v.accn });
         if ((c.kind === "perShare" || c.kind === "shares") && v.filed > (p.perShareFiled ?? "")) p.perShareFiled = v.filed;
       }
+      if (typeof p.netInterestIncome === "number" && typeof p.nonInterestIncome === "number" && (p.totalRevenue === undefined || p.totalRevenue < (p.netInterestIncome + p.nonInterestIncome) * 0.5)) {
+        p.totalRevenue = p.netInterestIncome + p.nonInterestIncome;
+        p.derived.push("totalRevenue");
+      }
       if (p.totalRevenue !== undefined || p.netIncome !== undefined) annual.push(finish(p));
     }
 
@@ -428,6 +446,26 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
       if (p.basicEPS === undefined && niCommon !== undefined && p.basicAverageShares > 0) {
         p.basicEPS = round4(niCommon / p.basicAverageShares);
         p.derived.push("basicEPS");
+      }
+      if (typeof p.netInterestIncome === "number" && typeof p.nonInterestIncome === "number" && (p.totalRevenue === undefined || p.totalRevenue < (p.netInterestIncome + p.nonInterestIncome) * 0.5)) {
+        p.totalRevenue = p.netInterestIncome + p.nonInterestIncome;
+        p.derived.push("totalRevenue");
+      }
+      // Ingresos del ejercicio etiquetados en el 10-K con un periodo de 3 meses (L3Harris 2025:
+      // 21.865 M$ "del 4 de octubre al 2 de enero"): T4 = esa cifra − los tres trimestres, y es la del año
+      if (isQ4 && typeof p.totalRevenue === "number" && qVals.length === 3) {
+        const prior = qVals.map((q) => q.totalRevenue);
+        if (prior.every((x) => typeof x === "number" && x > 0)) {
+          const sum3 = prior.reduce((a, b) => a + b, 0);
+          const mean3 = sum3 / 3;
+          const rest = p.totalRevenue - sum3;
+          if (p.totalRevenue > mean3 * 2.5 && rest >= mean3 * 0.5 && rest <= mean3 * 2) {
+            const yr = annual.find((a) => a.date === fy.end);
+            if (yr && yr.totalRevenue === undefined) yr.totalRevenue = p.totalRevenue;
+            p.totalRevenue = rest;
+            p.derived.push("totalRevenue");
+          }
+        }
       }
       if (typeof p.totalRevenue === "number") {
         const af = asFiledRevenue(fy.start, qStart, qEnd, prevEnd);

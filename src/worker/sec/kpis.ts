@@ -783,7 +783,22 @@ function matchQuarter(date: string, quarterly: { date: string }[]): string | nul
 export interface KpiCheck { name: string; ok: boolean; detail: string }
 
 /** Valida lo extraído: ingresos frente a la SEC y rangos plausibles. Devuelve los trimestres limpios. */
-export function validateKpis(x: Extract, defs: KpiDef[], quarterly: { date: string; totalRevenue?: number | null; totalRevenueAsFiled?: number | null; netIncome?: number | null }[], anchor: "revenue" | "net_income" = "revenue") {
+type SecQuarter = { date: string; totalRevenue?: number | null; totalRevenueAsFiled?: number | null; netIncome?: number | null };
+
+/**
+ * Valida con los ingresos (o el beneficio neto si `anchor`). Si con los ingresos no se puede (bancos,
+ * aseguradoras y eléctricas: el comunicado da otra definición de ingresos, o la SEC no tiene total),
+ * se intenta con el beneficio neto, que Claude extrae siempre.
+ */
+export function validateKpis(x: Extract, defs: KpiDef[], quarterly: SecQuarter[], anchor: "revenue" | "net_income" = "revenue") {
+  const r = validateWith(x, defs, quarterly, anchor);
+  if (r.ok || anchor === "net_income") return r;
+  const alt = validateWith(x, defs, quarterly, "net_income");
+  if (!alt.ok) return r;
+  return { ...alt, checks: [{ name: "ancla", ok: true, detail: "ingresos no comparables con la SEC: validado con el beneficio neto" }, ...alt.checks] };
+}
+
+function validateWith(x: Extract, defs: KpiDef[], quarterly: SecQuarter[], anchor: "revenue" | "net_income") {
   const checks: KpiCheck[] = [];
   const out: { date: string; revenue?: number; values: Record<string, number> }[] = [];
   let matched = 0, mismatched = 0;
@@ -886,16 +901,20 @@ export async function processKpiRelease(db: D1Database, env: ClaudeEnv & { SEC_U
   }
 }
 
-/** Tarea programada: encola comunicados nuevos (cada 12 h por empresa) y procesa hasta `max`. */
+/** Tarea programada: encola comunicados nuevos (cada 24 h por empresa) y procesa hasta `max`. */
 export async function runKpisCron(db: D1Database, env: ClaudeEnv & { SEC_USER_AGENT?: string }, max = 6): Promise<Record<string, unknown>> {
   const out: Record<string, unknown> = {};
   // Encolar como mucho 4 empresas por ejecución y sin bajar de 24 conexiones, para que siempre quede
   // presupuesto para procesar comunicados (si no, al añadir muchas empresas la cola no avanza)
+  // Primero las que hace más tiempo que no se revisan (las que nunca se revisaron, las primeras): si se
+  // recorrieran en el orden de KPI_DEFS, con 300 empresas las del final no llegaban nunca a la cola
+  const { results: metas } = await db.prepare("SELECT key, updated_at FROM sec_meta WHERE key LIKE 'kpis_queue:%'").all<{ key: string; updated_at: number }>();
+  const lastQueued = new Map(metas.map((m) => [m.key.slice("kpis_queue:".length), m.updated_at]));
+  const order = Object.keys(KPI_DEFS).sort((a, b) => (lastQueued.get(a) ?? 0) - (lastQueued.get(b) ?? 0));
   let queued = 0;
-  for (const ticker of Object.keys(KPI_DEFS)) {
+  for (const ticker of order) {
     if (queued >= 4 || fetchBudgetLeft() < 24) break;
-    const meta = await db.prepare("SELECT updated_at FROM sec_meta WHERE key = ?").bind(`kpis_queue:${ticker}`).first<{ updated_at: number }>();
-    if (meta && Date.now() - meta.updated_at < DAY / 2) continue;
+    if (Date.now() - (lastQueued.get(ticker) ?? 0) < DAY) break;
     // Solo empresas con los estados de la SEC ya cargados: sin ellos no hay con qué validar los ingresos
     // (las recién añadidas al universo esperan a que la capa 1 las cargue)
     const c = await db.prepare("SELECT cik FROM sec_companies WHERE ticker = ? AND quarterly IS NOT NULL").bind(ticker).first<{ cik: number }>();
