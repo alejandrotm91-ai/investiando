@@ -9,6 +9,7 @@ import { secRoutes } from "./sec/routes";
 import { sectorMapRoutes } from "./sectorMap";
 import { scoreRoutes } from "./scores";
 import { etfRoutes } from "./etf";
+import { earningsRoutes, warmEarnings } from "./earningsCalendar";
 import { generateAiPortfolio } from "./aiPortfolio";
 import { getAiReport, postAiReport } from "./aiReport";
 import { billingRoutes, requirePro } from "./billing";
@@ -50,6 +51,8 @@ app.route("/api/scores", scoreRoutes);
 
 // ETF y fondos: qué hay dentro (Yahoo + N-PORT de la SEC) y métricas mirando a través (etf.ts).
 app.route("/api/etf", etfRoutes);
+// Calendario de resultados de todo el mercado (pestaña Earnings).
+app.route("/api/earnings", earningsRoutes);
 
 // Fase 4: cada consulta a Claude cuesta dinero, así que las rutas de IA exigen sesión.
 const AI_ROUTES = [
@@ -98,6 +101,9 @@ export default {
     // Límite de Cloudflare por ejecución: 50 conexiones salientes. Se reservan 45 para la SEC y
     // Claude; cada paso deja de empezar empresas nuevas cuando no le quedan suficientes.
     startFetchBudget(45);
+    // Calendario de resultados: hoy y mañana se guardan antes de pasar (después, Nasdaq y Yahoo ya
+    // no dan la hora BMO/AMC ni el nombre del evento). 2-3 conexiones como mucho.
+    ctx.waitUntil(warmEarnings().then((r) => r && console.log("Earnings", r), (e) => console.error("Earnings error", e)));
     ctx.waitUntil(
       runSecCron(env.DB, env.SEC_USER_AGENT)
         .then((r) => console.log("SEC cron", JSON.stringify(r)), (e) => console.error("SEC cron error", e))

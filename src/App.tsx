@@ -1806,9 +1806,13 @@ export default function App() {
 
               {/* 5. VIEW EARNINGS */}
               {sidebarTab === "earnings" && (
-                <EarningsCalendar 
-                  language={language} 
-                  positions={displayPositions} 
+                <EarningsCalendar
+                  language={language}
+                  positions={displayPositions}
+                  onSelectTicker={(ticker) => {
+                    setSelectedStockTicker(ticker);
+                    setSidebarTab("stocks");
+                  }}
                 />
               )}
 
