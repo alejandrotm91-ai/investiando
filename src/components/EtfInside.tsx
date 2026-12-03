@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Layers, Info, ChevronDown, ChevronUp, Globe2, PieChart, Gauge } from "lucide-react";
-import { CompanyLogo } from "./HoldingsTable";
+import { Layers, Info, ChevronDown, ChevronUp, Globe2, PieChart, Gauge, Shapes } from "lucide-react";
+import { CompanyLogo, getTickerSubsector } from "./HoldingsTable";
 import { fetchEtf, type EtfData, type EtfHolding } from "../utils/etf";
 
 // "Qué hay dentro" de un ETF o fondo (Stock Explorer → Fundamental). Datos de /api/etf/:ticker
@@ -105,6 +105,20 @@ export default function EtfInside({ ticker, language, onSelectTicker, quiet }: P
     if (data.nport?.holdings?.length) return data.nport.holdings.filter((h) => h.type === "EC" || h.type === null);
     return (data.yahoo?.top ?? []).map((h) => ({ name: h.name, ticker: h.symbol, pct: h.pct, value: null, type: "EC", country: null }));
   }, [data]);
+
+  // Subsectores: clasificación de cada empresa (la misma que Holdings; industria de Yahoo si se conoce).
+  const subsectors = useMemo(() => {
+    const m = new Map<string, number>();
+    let unclassified = 0;
+    for (const h of holdings) {
+      const pct = h.pct ?? 0;
+      const sub = h.ticker ? getTickerSubsector(h.ticker, false, language) : "";
+      if (!sub || /^(General|Other|Otros)$/i.test(sub)) unclassified += pct;
+      else m.set(sub, (m.get(sub) ?? 0) + pct);
+    }
+    const all = [...m.entries()].map(([label, pct]) => ({ label, pct })).sort((a, b) => b.pct - a.pct);
+    return { rows: all.slice(0, 12), more: Math.max(0, all.length - 12), unclassified };
+  }, [holdings, language]);
 
   if (data === undefined) {
     if (quiet) return null;
@@ -237,16 +251,19 @@ export default function EtfInside({ ticker, language, onSelectTicker, quiet }: P
         </div>
       )}
 
+      {/* Botón principal de la tarjeta: verde sólido para que destaque en los dos temas (color en línea:
+          las reglas del modo claro de index.css no lo tocan). Desplegado pasa a contorno. */}
       <button
         type="button"
         onClick={() => setExpanded(!expanded)}
         aria-expanded={expanded}
-        className="w-full flex items-center justify-center gap-1.5 text-xs font-bold text-emerald-400 border border-theme-border rounded-xl py-2 hover:bg-theme-input cursor-pointer"
+        style={expanded ? { borderColor: "#10b981", color: "#10b981", background: "transparent" } : { background: "#10b981", borderColor: "#10b981", color: "#ffffff", boxShadow: "0 6px 18px -8px rgba(16,185,129,0.65)" }}
+        className="w-full flex items-center justify-center gap-2 text-sm font-bold border-2 rounded-xl py-3 cursor-pointer transition-[filter,transform] hover:brightness-110 active:scale-[0.99]"
       >
-        {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+        {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
         {expanded
           ? isES ? "Ocultar detalle" : "Hide details"
-          : isES ? `Ver las ${n ? n.count : holdings.length} posiciones, sectores y países` : `See all ${n ? n.count : holdings.length} holdings, sectors and countries`}
+          : isES ? `Ver las ${n ? n.count : holdings.length} posiciones, sectores, países y subsectores` : `See all ${n ? n.count : holdings.length} holdings, sectors, countries and sub-industries`}
       </button>
 
       {expanded && lt && (
@@ -346,6 +363,20 @@ export default function EtfInside({ ticker, language, onSelectTicker, quiet }: P
               <Bars rows={n.countries.slice(0, 8).map((c) => ({ label: COUNTRY[c.country]?.[isES ? 1 : 0] || c.country, pct: c.pct }))} />
             </div>
           ) : null}
+          {subsectors.rows.length > 0 && (
+            <div className="space-y-2">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-theme-text-bright">
+                <Shapes size={14} className="text-emerald-400" />
+                {isES ? "Subsectores" : "Sub-industries"}
+              </div>
+              <Bars rows={subsectors.rows} />
+              <div className="text-[10.5px] text-theme-text-muted">
+                {isES
+                  ? `% del fondo. Clasificación de cada empresa; ${subsectors.unclassified >= 0.1 ? `sin clasificar: ${subsectors.unclassified.toFixed(1)} %` : "todas clasificadas"}${subsectors.more ? ` · ${subsectors.more} subsectores más pequeños no se muestran` : ""}.`
+                  : `% of the fund. Each company's classification; ${subsectors.unclassified >= 0.1 ? `unclassified: ${subsectors.unclassified.toFixed(1)}%` : "all classified"}${subsectors.more ? ` · ${subsectors.more} smaller sub-industries not shown` : ""}.`}
+              </div>
+            </div>
+          )}
         </div>
       </div>
       )}
