@@ -263,7 +263,7 @@ export default function EtfInside({ ticker, language, onSelectTicker, quiet }: P
         {expanded ? <ChevronUp size={16} /> : <ChevronDown size={16} />}
         {expanded
           ? isES ? "Ocultar detalle" : "Hide details"
-          : isES ? `Ver las ${n ? n.count : holdings.length} posiciones, sectores, países y subsectores` : `See all ${n ? n.count : holdings.length} holdings, sectors, countries and sub-industries`}
+          : isES ? `Ver las ${n ? n.count : holdings.length} posiciones, sectores, subsectores y países` : `See all ${n ? n.count : holdings.length} holdings, sectors, sub-industries and countries`}
       </button>
 
       {expanded && lt && (
@@ -342,7 +342,7 @@ export default function EtfInside({ ticker, language, onSelectTicker, quiet }: P
           )}
         </div>
 
-        {/* Sectores y países */}
+        {/* Sectores, subsectores y países */}
         <div className="space-y-5 min-w-0">
           {sectors.length > 0 && (
             <div className="space-y-2">
@@ -354,15 +354,6 @@ export default function EtfInside({ ticker, language, onSelectTicker, quiet }: P
               <div className="text-[10.5px] text-theme-text-muted">{isES ? `Fuente: ${sectorSource}` : `Source: ${sectorSource}`}</div>
             </div>
           )}
-          {n?.countries?.length ? (
-            <div className="space-y-2">
-              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-theme-text-bright">
-                <Globe2 size={14} className="text-emerald-400" />
-                {isES ? "Países (sede del emisor)" : "Countries (issuer)"}
-              </div>
-              <Bars rows={n.countries.slice(0, 8).map((c) => ({ label: COUNTRY[c.country]?.[isES ? 1 : 0] || c.country, pct: c.pct }))} />
-            </div>
-          ) : null}
           {subsectors.rows.length > 0 && (
             <div className="space-y-2">
               <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-theme-text-bright">
@@ -377,6 +368,15 @@ export default function EtfInside({ ticker, language, onSelectTicker, quiet }: P
               </div>
             </div>
           )}
+          {n?.countries?.length ? (
+            <div className="space-y-2">
+              <div className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-theme-text-bright">
+                <Globe2 size={14} className="text-emerald-400" />
+                {isES ? "Países (sede del emisor)" : "Countries (issuer)"}
+              </div>
+              <Bars rows={n.countries.slice(0, 8).map((c) => ({ label: COUNTRY[c.country]?.[isES ? 1 : 0] || c.country, pct: c.pct }))} />
+            </div>
+          ) : null}
         </div>
       </div>
       )}
