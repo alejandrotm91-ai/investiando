@@ -126,6 +126,31 @@ function HBars({ rows, p, es, unit = "pct" }: { rows: { label: string; value: nu
   );
 }
 
+/** Exposición a cada empresa: parte directa y parte a través de fondos, apiladas. */
+function ExposureBars({ rows, p, es }: { rows: NonNullable<ReportFacts["exposure"]>; p: Pal; es: boolean }) {
+  const max = Math.max(1, ...rows.map((r) => r.totalPct));
+  return (
+    <div>
+      <div className="flex items-center gap-4 text-[11px] mb-2" style={{ color: p.muted }}>
+        <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: p.s1 }} />{T(es, "Direct", "Directa")}</span>
+        <span className="inline-flex items-center gap-1.5"><span className="w-2.5 h-2.5 rounded-sm" style={{ background: p.s3 }} />{T(es, "Through funds", "A través de fondos")}</span>
+      </div>
+      <div className="space-y-1.5">
+        {rows.map((r) => (
+          <div key={r.ticker} className="grid grid-cols-[4.5rem_1fr_3.5rem] items-center gap-2 text-xs" title={`${r.name} · ${T(es, "via", "vía")} ${r.funds.join(", ")}`}>
+            <span className="font-semibold truncate" style={{ color: p.text }}>{r.ticker}</span>
+            <div className="flex h-2.5 gap-[2px]">
+              {r.directPct > 0 && <div className="rounded-sm" style={{ width: `${(r.directPct / max) * 100}%`, background: p.s1 }} />}
+              <div className="rounded-sm" style={{ width: `${Math.max(0.8, (r.viaFundsPct / max) * 100)}%`, background: p.s3 }} />
+            </div>
+            <span className="text-right font-bold tabular-nums" style={{ color: p.text }}>{fmtPct(r.totalPct, es)}</span>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 /** Sectores: dos barras por sector (cartera y S&P 500), con leyenda. */
 function SectorBars({ facts, p, es }: { facts: ReportFacts; p: Pal; es: boolean }) {
   const rows = facts.sectors.filter((s) => s.weightPct > 0 || (s.sp500Pct ?? 0) >= 2);
@@ -248,7 +273,16 @@ function SectionVisual({ id, facts, p, es }: { id: string; facts: ReportFacts; p
           <div>
             <div className="text-[11px] font-bold uppercase tracking-wider mb-2" style={{ color: p.muted }}>{T(es, "Sectors vs S&P 500", "Sectores frente al S&P 500")}</div>
             <SectorBars facts={facts} p={p} es={es} />
+            {facts.positions.some((x) => x.kind === "fund" && x.fund?.sectors?.length) && (
+              <div className="text-[10px] mt-2" style={{ color: p.muted }}>{T(es, "Funds and ETFs are split across the sectors of the companies they hold.", "Los fondos y ETF se reparten entre los sectores de las empresas que llevan dentro.")}</div>
+            )}
           </div>
+          {facts.exposure?.length ? (
+            <div className="lg:col-span-2">
+              <div className="text-[11px] font-bold uppercase tracking-wider mb-2" style={{ color: p.muted }}>{T(es, "Real exposure to each company (direct + through funds)", "Exposición real a cada empresa (directa + a través de fondos)")}</div>
+              <ExposureBars rows={facts.exposure.slice(0, 10)} p={p} es={es} />
+            </div>
+          ) : null}
         </div>
       );
     }
@@ -292,7 +326,9 @@ function SectionVisual({ id, facts, p, es }: { id: string; facts: ReportFacts; p
           <ValuationMixBar facts={facts} p={p} es={es} />
           {facts.valuationMix.weightedPe !== null && (
             <div className="text-[11px]" style={{ color: p.muted }}>
-              {T(es, "Average P/E of your stocks:", "PER medio de tus acciones:")} <b style={{ color: p.text }}>{fmtNum(facts.valuationMix.weightedPe, es)}</b>
+              {facts.positions.some((x) => x.fund?.lookThrough?.pe)
+                ? T(es, "Average P/E of your stocks and funds (looking through each fund):", "PER medio de tus acciones y fondos (mirando dentro de cada fondo):")
+                : T(es, "Average P/E of your stocks:", "PER medio de tus acciones:")} <b style={{ color: p.text }}>{fmtNum(facts.valuationMix.weightedPe, es)}</b>
             </div>
           )}
         </div>

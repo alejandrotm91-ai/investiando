@@ -8,6 +8,7 @@ import { adminRoutes, smtpRoutes } from "./admin/routes";
 import { secRoutes } from "./sec/routes";
 import { sectorMapRoutes } from "./sectorMap";
 import { scoreRoutes } from "./scores";
+import { etfRoutes } from "./etf";
 import { generateAiPortfolio } from "./aiPortfolio";
 import { getAiReport, postAiReport } from "./aiReport";
 import { billingRoutes, requirePro } from "./billing";
@@ -46,6 +47,9 @@ app.route("/api/market/sector-map", sectorMapRoutes);
 
 // Referencia del score de salud (Holdings → Health): métricas reales de las empresas con estados de la SEC.
 app.route("/api/scores", scoreRoutes);
+
+// ETF y fondos: qué hay dentro (Yahoo + N-PORT de la SEC) y métricas mirando a través (etf.ts).
+app.route("/api/etf", etfRoutes);
 
 // Fase 4: cada consulta a Claude cuesta dinero, así que las rutas de IA exigen sesión.
 const AI_ROUTES = [

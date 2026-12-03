@@ -57,6 +57,7 @@ import SegmentBreakdown from "./SegmentBreakdown";
 import ValuationMultiples from "./ValuationMultiples";
 import EarningsPreviewCard from "./EarningsPreviewCard";
 import KpiPanel from "./KpiPanel";
+import EtfInside from "./EtfInside";
 import { SearchResult } from "../types";
 import { saveUserCloudData, subscribeUserCloudData } from "../lib/cloudData";
 import { getRawFeatures, buildScores, overrideFeaturesWithFinancials, ScoredRow } from "../utils/engine";
@@ -66,6 +67,7 @@ interface StockDetails {
   symbol: string;
   yahooSymbol?: string;
   name: string;
+  quoteType?: string | null; // EQUITY, ETF, MUTUALFUND…
   exchange: string;
   currency: string;
   price: number;
@@ -1995,7 +1997,13 @@ export default function StockSearchExplorer({
                 </div>
               </div>
 
-              
+
+              {/* ETF y fondos: cartera completa (N-PORT de la SEC) y métricas mirando a través */}
+              {/* Sin quoteType (respuesta guardada antigua) se pregunta igualmente: si no es un fondo no pinta nada */}
+              {(stockData.quoteType === "ETF" || stockData.quoteType === "MUTUALFUND" || !stockData.quoteType) && (
+                <EtfInside ticker={stockData.symbol} language={language} onSelectTicker={handleSelectTicker} quiet={!stockData.quoteType} />
+              )}
+
               {/* 4 THEMATIC KEY METRIC BLOCKS */}
               <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
                 

@@ -138,6 +138,12 @@ async function build(db: D1Database): Promise<void> {
     };
   });
   const asOf = new Date().toISOString();
+  // Si Yahoo falló para la mayoría, se mantiene la referencia anterior (con PER, capitalización…) y se
+  // reintenta en 15 minutos, en lugar de dejar las métricas de valoración vacías
+  if (Object.keys(quotes).length <= tickers.length / 2 && cache?.rows.some((r) => r.quote?.price)) {
+    cache.at = Date.now() - TTL + 15 * 60 * 1000;
+    return;
+  }
   cache = { rows, asOf, at: Date.now() };
   setScoreBenchmarks(rows, asOf);
   // Solo se guarda si la mayoría tiene cotización (si Yahoo falla, se sigue sirviendo lo guardado)

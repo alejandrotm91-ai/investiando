@@ -3722,6 +3722,8 @@ Respond strictly with valid JSON conforming to this schema:
         isFallback: !q && !summary,
         quoteAsOf: livePrice ? new Date().toISOString() : cachedEntry?.updatedAt ?? null,
         name: companyName,
+        // EQUITY, ETF, MUTUALFUND… (la pestaña Fundamental muestra "Qué hay dentro" en los fondos)
+        quoteType: q?.quoteType || getVal(sp.quoteType) || null,
         exchange: q?.exchange || sp.exchangeName || "US",
         currency: q?.currency || sp.currency || "USD",
         price,

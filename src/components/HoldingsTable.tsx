@@ -5,6 +5,7 @@ import { Position } from "../types";
 import { getRawFeatures, buildScores, overrideFeaturesWithFinancials } from "../utils/engine";
 import { getStockScore, calculatePortfolioScoreFromMatrix } from "../utils/stockScoresMatrix";
 import { useScoreBenchmarks } from "../utils/useScoreBenchmarks";
+import { fetchEtf, type EtfLookThrough } from "../utils/etf";
 import { dcfPerShare, epsFairValue, FV_RANGES, type DcfScenario, type FvRange } from "../utils/holdingsValuation";
 import { expectedAnnualReturn, type ExpectedReturn } from "../utils/expectedReturn";
 import { getCachedFinancials, getAllCachedFinancials, setCachedFinancials } from "../utils/financialsCache";
@@ -1926,6 +1927,33 @@ export default function HoldingsTable({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [valTickers, valData, effectiveFinancialsMap, dcfScenario, fvRange]);
 
+  // ETF y fondos: P/E, P/E previsto y PEG mirando a través de su cartera (/api/etf, EtfInside.tsx)
+  const [etfLook, setEtfLook] = useState<Record<string, EtfLookThrough | null>>({});
+  useEffect(() => {
+    if (holdingsTabMode !== "valuation") return;
+    const funds = valTickers.filter((t) => {
+      const fin = finOf(t);
+      return fin !== undefined && !(fin?.annual?.length > 0) && !(t in etfLook);
+    });
+    funds.forEach((t) =>
+      fetchEtf(t).then((d) => setEtfLook((prev) => ({ ...prev, [t]: d?.isFund ? d.lookThrough ?? null : null })))
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [holdingsTabMode, fundKey]);
+  const multiplesOf = (pos: Position) => {
+    const lt = etfLook[pos.ticker.toUpperCase()];
+    if (!lt) return { pe: pos.pe, fwdPe: pos.fwdPe, peg: pos.peg, title: undefined as string | undefined };
+    return {
+      pe: lt.pe ?? pos.pe,
+      fwdPe: lt.forwardPe ?? pos.fwdPe,
+      peg: lt.peg ?? pos.peg,
+      title:
+        language === "EN"
+          ? `Looking through the fund: its companies' combined figures (${lt.coveragePct?.toFixed(0) ?? "—"}% of the portfolio with SEC data)`
+          : `Mirando a través del fondo: cifras conjuntas de sus empresas (${lt.coveragePct?.toFixed(0) ?? "—"} % de la cartera con datos de la SEC)`,
+    };
+  };
+
   // Rentabilidad anual esperada de cada posición (utils/expectedReturn.ts): acciones con el modelo de
   // Bogle (escenario base a 5 años, como la pestaña Analysis); fondos/ETF con su historia de precio.
   const expectedReturns = useMemo(() => {
@@ -3431,19 +3459,19 @@ export default function HoldingsTable({
                       </>
                     ) : holdingsTabMode === "valuation" ? (
                       <>
-                        {/* P/E Ratio */}
-                        <td className="py-2.5 px-1 md:px-2 text-center font-mono text-slate-400">
-                          {pos.isCash ? "—" : formatNumber(pos.pe, 1)}
+                        {/* P/E Ratio (ETF: mirando a través de su cartera) */}
+                        <td className="py-2.5 px-1 md:px-2 text-center font-mono text-slate-400" title={multiplesOf(pos).title}>
+                          {pos.isCash ? "—" : formatNumber(multiplesOf(pos).pe, 1)}
                         </td>
 
                         {/* Forward P/E */}
-                        <td className="py-2.5 px-1 md:px-2 text-center font-mono text-slate-400">
-                          {pos.isCash ? "—" : formatNumber(pos.fwdPe, 1)}
+                        <td className="py-2.5 px-1 md:px-2 text-center font-mono text-slate-400" title={multiplesOf(pos).title}>
+                          {pos.isCash ? "—" : formatNumber(multiplesOf(pos).fwdPe, 1)}
                         </td>
 
                         {/* PEG Ratio */}
-                        <td className="py-2.5 px-1 md:px-2 text-center font-mono text-slate-400 border-r border-slate-700/50">
-                          {pos.isCash ? "—" : formatNumber(pos.peg, 2)}
+                        <td className="py-2.5 px-1 md:px-2 text-center font-mono text-slate-400 border-r border-slate-700/50" title={multiplesOf(pos).title}>
+                          {pos.isCash ? "—" : formatNumber(multiplesOf(pos).peg, 2)}
                         </td>
 
                         {/* Upside (Avg) */}
@@ -3905,20 +3933,20 @@ export default function HoldingsTable({
                     <div className="grid grid-cols-3 gap-2 mt-4">
                       <div>
                         <p className="text-[10px] text-slate-500 uppercase font-semibold">P/E</p>
-                        <p className="text-sm font-mono font-bold text-white mt-0.5">
-                          {pos.isCash ? "—" : formatNumber(pos.pe, 1)}
+                        <p className="text-sm font-mono font-bold text-white mt-0.5" title={multiplesOf(pos).title}>
+                          {pos.isCash ? "—" : formatNumber(multiplesOf(pos).pe, 1)}
                         </p>
                       </div>
                       <div>
                         <p className="text-[10px] text-slate-500 uppercase font-semibold">FWD P/E</p>
-                        <p className="text-sm font-mono font-bold text-white mt-0.5">
-                          {pos.isCash ? "—" : formatNumber(pos.fwdPe, 1)}
+                        <p className="text-sm font-mono font-bold text-white mt-0.5" title={multiplesOf(pos).title}>
+                          {pos.isCash ? "—" : formatNumber(multiplesOf(pos).fwdPe, 1)}
                         </p>
                       </div>
                       <div>
                         <p className="text-[10px] text-slate-500 uppercase font-semibold">PEG</p>
-                        <p className="text-sm font-mono font-bold text-white mt-0.5">
-                          {pos.isCash ? "—" : formatNumber(pos.peg, 2)}
+                        <p className="text-sm font-mono font-bold text-white mt-0.5" title={multiplesOf(pos).title}>
+                          {pos.isCash ? "—" : formatNumber(multiplesOf(pos).peg, 2)}
                         </p>
                       </div>
                     </div>

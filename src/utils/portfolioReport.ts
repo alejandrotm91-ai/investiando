@@ -110,6 +110,26 @@ export interface PositionFacts {
   vs200dPct: number | null;
   nextEarningsDate: string | null;
   earningsPreview: { period: string; revenueGrowthPct: number | null; netIncomeGrowthPct: number | null; epsGrowthPct: number | null } | null;
+  /** Solo fondos/ETF: qué llevan dentro y sus métricas mirando a través (/api/etf). */
+  fund: {
+    expenseRatioPct: number | null;
+    holdings: number | null;
+    top10Pct: number | null;
+    topHoldings: { ticker: string | null; name: string; pct: number | null }[];
+    sectors: { sector: string; pct: number }[];
+    lookThrough: {
+      pe: number | null;
+      forwardPe: number | null;
+      peg: number | null;
+      epsGrowth3yPct: number | null;
+      revenueGrowth3yPct: number | null;
+      operatingMarginPct: number | null;
+      roicPct: number | null;
+      fcfYieldPct: number | null;
+      healthScore: number | null;
+      coveragePct: number | null;
+    } | null;
+  } | null;
 }
 
 export interface ReportFacts {
@@ -165,8 +185,12 @@ export interface ReportFacts {
   expectedReturn: { portfolioPct: number | null; coveragePct: number };
   dividends: { annualIncome: number; yieldPct: number; payers: number };
   upcomingEarnings: { ticker: string; date: string; daysAway: number }[];
+  /** Exposición total a cada empresa: directa + a través de los fondos (las 15 mayores con algo vía fondos). */
+  exposure: { ticker: string; name: string; directPct: number; viaFundsPct: number; totalPct: number; funds: string[] }[];
   positions: PositionFacts[];
 }
+
+import { fetchEtf, type EtfData } from "./etf";
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const r1 = (v: number | null | undefined) => (typeof v === "number" && Number.isFinite(v) ? Math.round(v * 10) / 10 : null);
@@ -187,6 +211,7 @@ export interface TickerData {
   stock: any | null;
   points: any[];
   preview: any | null;
+  etf?: EtfData | null;
 }
 
 export interface GatheredData {
@@ -226,12 +251,15 @@ export async function gatherReportData(positions: Position[], onProgress?: (done
   const perTicker: Record<string, TickerData> = {};
   const enc = encodeURIComponent;
   const run = async (t: string) => {
-    const [stock, val, preview] = await Promise.all([
+    // Sin estados de la SEC puede ser un fondo: su cartera y métricas mirando a través (/api/etf)
+    const maybeFund = !(finFor(fin, t)?.annual?.length > 0);
+    const [stock, val, preview, etf] = await Promise.all([
       getJson(`/api/stock/${enc(t)}`),
       getJson(`/api/valuation/${enc(t)}`),
       getJson(`/api/sec/preview/${enc(t)}`),
+      maybeFund ? fetchEtf(t) : Promise.resolve(null),
     ]);
-    perTicker[t] = { stock, points: Array.isArray(val?.points) ? val.points : [], preview: preview && preview.periodEnd ? preview : null };
+    perTicker[t] = { stock, points: Array.isArray(val?.points) ? val.points : [], preview: preview && preview.periodEnd ? preview : null, etf: etf?.isFund ? etf : null };
     tick();
   };
   // De 4 en 4, como la vista Valuation de Holdings
@@ -291,7 +319,8 @@ export function buildReportFacts(positions: Position[], data: GatheredData, lang
     const stock = d.stock;
     const hasStatements = Array.isArray(fin?.annual) && fin.annual.length > 0;
     // Fondo/ETF: clasificado como ETF o sin estados financieros ni sector de empresa en Yahoo
-    const isFund = TICKER_CLASSIFICATION[t]?.subsector === "ETF" || (!hasStatements && !stock?.profile?.sector);
+    const etf = d.etf ?? null;
+    const isFund = !!etf || stock?.quoteType === "ETF" || stock?.quoteType === "MUTUALFUND" || TICKER_CLASSIFICATION[t]?.subsector === "ETF" || (!hasStatements && !stock?.profile?.sector);
     const price = num(p.price) ?? num(stock?.price) ?? 0;
     const value = valueOf(p);
     const cost = (p.shares || 0) * (p.avgCost || 0);
@@ -420,7 +449,16 @@ export function buildReportFacts(positions: Position[], data: GatheredData, lang
       vs200dPct: ma200 && price > 0 ? r1((price / ma200 - 1) * 100) : null,
       nextEarningsDate: ne,
       earningsPreview,
+      fund: isFund ? fundFacts(etf) : null,
     };
+  });
+  // Fondos: PER y PER previsto mirando a través de su cartera
+  positionsOut.forEach((p) => {
+    const lt = p.fund?.lookThrough;
+    if (lt) {
+      p.valuation.pe = lt.pe ?? p.valuation.pe;
+      p.valuation.forwardPe = lt.forwardPe ?? p.valuation.forwardPe;
+    }
   });
   positionsOut.sort((a, b) => b.weightPct - a.weightPct);
 
@@ -458,8 +496,15 @@ export function buildReportFacts(positions: Position[], data: GatheredData, lang
   const hhi = fracs.reduce((a, x) => a + x * x, 0);
 
   // Sectores frente al S&P 500
+  // Los fondos se reparten entre los sectores de su cartera (mirando a través); sin datos, "Funds"
   const bySector = new Map<string, number>();
-  positionsOut.forEach((p) => bySector.set(p.sector, (bySector.get(p.sector) || 0) + p.weightPct));
+  const add = (s: string, v: number) => bySector.set(s, (bySector.get(s) || 0) + v);
+  positionsOut.forEach((p) => {
+    const fs = p.fund?.sectors ?? [];
+    const tot = fs.reduce((a, x) => a + x.pct, 0);
+    if (p.kind === "fund" && tot > 0) fs.forEach((x) => add(x.sector in SP500_SECTOR_WEIGHTS ? x.sector : "Other", (p.weightPct * x.pct) / tot));
+    else add(p.sector, p.weightPct);
+  });
   if (cash > 0) bySector.set("Cash", (bySector.get("Cash") || 0) + (r1((cash / totalValue) * 100) ?? 0));
   const sectors = Object.keys(SP500_SECTOR_WEIGHTS)
     .map((s) => ({ sector: s, weightPct: r1(bySector.get(s) || 0) ?? 0, sp500Pct: SP500_SECTOR_WEIGHTS[s] }))
@@ -519,7 +564,7 @@ export function buildReportFacts(positions: Position[], data: GatheredData, lang
   let eyW = 0;
   positionsOut.forEach((p) => {
     mix[p.valuation.label] += p.weightPct;
-    if (p.kind === "stock" && p.valuation.pe && p.valuation.pe > 0) {
+    if ((p.kind === "stock" || p.fund?.lookThrough?.pe) && p.valuation.pe && p.valuation.pe > 0) {
       eySum += (1 / p.valuation.pe) * p.weightPct;
       eyW += p.weightPct;
     }
@@ -536,6 +581,37 @@ export function buildReportFacts(positions: Position[], data: GatheredData, lang
   });
   const erCovered = erW;
   erW += cashW;
+
+  // Exposición total a cada empresa: directa + vía fondos (peso del fondo × peso de la empresa en él)
+  const expo = new Map<string, { name: string; direct: number; via: number; funds: Set<string> }>();
+  const keyOf = (t: string) => (t === "GOOG" ? "GOOGL" : t === "BRK-A" ? "BRK-B" : t);
+  positionsOut.forEach((p) => {
+    if (p.kind === "stock") {
+      const k = keyOf(p.ticker.replace(".", "-"));
+      const e = expo.get(k) ?? { name: p.name, direct: 0, via: 0, funds: new Set<string>() };
+      e.direct += p.weightPct;
+      expo.set(k, e);
+    }
+  });
+  stockPositions.forEach((pos) => {
+    const t = pos.ticker.toUpperCase();
+    const etf = data.perTicker[t]?.etf;
+    const fw = w(pos);
+    const list = etf?.nport?.holdings?.length ? etf.nport.holdings : (etf?.yahoo?.top ?? []).map((h) => ({ ticker: h.symbol, name: h.name, pct: h.pct }));
+    list.forEach((h) => {
+      if (!h.ticker || !h.pct) return;
+      const k = keyOf(h.ticker.toUpperCase().replace(".", "-"));
+      const e = expo.get(k) ?? { name: h.name, direct: 0, via: 0, funds: new Set<string>() };
+      e.via += (fw * h.pct) / 100;
+      e.funds.add(t);
+      expo.set(k, e);
+    });
+  });
+  const exposure = [...expo.entries()]
+    .filter(([, e]) => e.via > 0)
+    .map(([ticker, e]) => ({ ticker, name: e.name, directPct: r1(e.direct) ?? 0, viaFundsPct: r1(e.via) ?? 0, totalPct: r1(e.direct + e.via) ?? 0, funds: [...e.funds] }))
+    .sort((a, b) => b.totalPct - a.totalPct)
+    .slice(0, 15);
 
   const upcomingEarnings = positionsOut
     .filter((p) => p.nextEarningsDate)
@@ -590,6 +666,36 @@ export function buildReportFacts(positions: Position[], data: GatheredData, lang
       payers: positionsOut.filter((p) => (p.annualDividendIncome ?? 0) > 0).length,
     },
     upcomingEarnings,
+    exposure,
     positions: positionsOut,
+  };
+}
+
+/** Datos de un fondo para el informe: gastos, mayores posiciones, sectores y métricas mirando a través. */
+function fundFacts(etf: EtfData | null): PositionFacts["fund"] {
+  if (!etf) return null;
+  const holdings = etf.nport?.holdings?.filter((h) => h.type === "EC" || h.type === null) ?? [];
+  const top = holdings.length ? holdings.slice(0, 10).map((h) => ({ ticker: h.ticker, name: h.name, pct: h.pct })) : (etf.yahoo?.top ?? []).map((h) => ({ ticker: h.symbol, name: h.name, pct: h.pct }));
+  const lt = etf.lookThrough;
+  return {
+    expenseRatioPct: etf.profile?.expenseRatio ?? null,
+    holdings: etf.nport?.count ?? null,
+    top10Pct: r1(top.reduce((a, h) => a + (h.pct ?? 0), 0)),
+    topHoldings: top,
+    sectors: etf.yahoo?.sectors?.length ? etf.yahoo.sectors : lt?.sectors ?? [],
+    lookThrough: lt
+      ? {
+          pe: r1(lt.pe),
+          forwardPe: r1(lt.forwardPe),
+          peg: r2(lt.peg),
+          epsGrowth3yPct: r1(lt.epsGrowth3y),
+          revenueGrowth3yPct: r1(lt.revenueGrowth3y),
+          operatingMarginPct: r1(lt.operatingMargin),
+          roicPct: r1(lt.roic),
+          fcfYieldPct: r1(lt.fcfYield),
+          healthScore: r1(lt.healthScore),
+          coveragePct: r1(lt.coveragePct),
+        }
+      : null,
   };
 }
