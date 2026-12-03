@@ -453,20 +453,9 @@ export default function MarketDashboard({
   ]);
   const [indicesLoading, setIndicesLoading] = useState(false);
 
-  const [marketData, setMarketData] = useState<{ commodities: any[]; cryptos: any[] }>({
-    commodities: [
-      { nameEN: "Gold", nameES: "Oro", symbol: "GC=F", price: "4,320.50", rawPrice: 4320.50, highFormatted: "5,586.20", pct: 0.52, athScorePct: 77.3, distToHighPct: 22.7 },
-      { nameEN: "Silver", nameES: "Plata", symbol: "SI=F", price: "64.71", rawPrice: 64.71, highFormatted: "121.30", pct: 1.11, athScorePct: 53.3, distToHighPct: 46.7 },
-      { nameEN: "Copper", nameES: "Cobre", symbol: "HG=F", price: "6.78", rawPrice: 6.78, highFormatted: "6.83", pct: -0.16, athScorePct: 99.3, distToHighPct: 0.7 },
-      { nameEN: "Crude Oil", nameES: "Petróleo Crudo", symbol: "CL=F", price: "92.44", rawPrice: 92.44, highFormatted: "119.48", pct: -2.29, athScorePct: 77.4, distToHighPct: 22.6 },
-      { nameEN: "Natural Gas", nameES: "Gas Natural", symbol: "NG=F", price: "3.25", rawPrice: 3.25, highFormatted: "7.83", pct: -3.53, athScorePct: 41.5, distToHighPct: 58.5 },
-    ],
-    cryptos: [
-      { nameEN: "Bitcoin", nameES: "Bitcoin", symbol: "BTC-USD", price: "83,814.00", rawPrice: 83814.00, highFormatted: "126,198.00", pct: -0.55, athScorePct: 66.4, distToHighPct: 33.6 },
-      { nameEN: "Ethereum", nameES: "Ethereum", symbol: "ETH-USD", price: "2,680.00", rawPrice: 2680.00, highFormatted: "4,755.00", pct: -0.14, athScorePct: 56.4, distToHighPct: 43.6 },
-    ]
-  });
-  const [marketDataLoading, setMarketDataLoading] = useState(false);
+  // Mapa de materias primas (/api/market/commodity-map): grupos con sus contratos, sin cifras fijas
+  const [commodityMap, setCommodityMap] = useState<{ groups: any[]; updatedAt: string | null } | null>(null);
+  const [commodityTimeframe, setCommodityTimeframe] = useState<"1D" | "1W" | "1M" | "YTD" | "1Y">("1D");
 
   const fetchSectors = async () => {
     setSectorsLoading(true);
@@ -518,22 +507,14 @@ export default function MarketDashboard({
   };
 
   const fetchMarketData = async () => {
-    setMarketDataLoading(true);
     try {
-      const response = await fetch("/api/market/commodities-crypto");
-      if (response.ok) {
-        const contentType = response.headers.get("content-type");
-        if (contentType && contentType.includes("application/json")) {
-          const data = await response.json();
-          if (data && data.commodities && data.cryptos) {
-            setMarketData(data);
-          }
-        }
+      const response = await fetch("/api/market/commodity-map");
+      if (response.ok && (response.headers.get("content-type") || "").includes("application/json")) {
+        const data = await response.json();
+        if (Array.isArray(data?.groups) && data.groups.length) setCommodityMap(data);
       }
     } catch (err) {
-      console.warn("Commodities & crypto fetch notice:", err);
-    } finally {
-      setMarketDataLoading(false);
+      console.warn("Commodity map fetch notice:", err);
     }
   };
 
@@ -815,148 +796,166 @@ export default function MarketDashboard({
           </div>
         </div>
 
-        {/* Commodities & Crypto */}
-        <div className="market-panel-card bg-slate-900 border border-slate-800 p-6 rounded-3xl shadow-2xl flex flex-col justify-between hover:border-slate-800 transition-all">
-          <div className="lg:grid lg:grid-cols-2 lg:gap-x-8">
-            <div className="flex items-center gap-2.5 mb-5 border-b border-slate-800/60 pb-4 lg:col-span-2">
-              <div className="w-9 h-9 rounded-full bg-blue-500/10 flex items-center justify-center border border-blue-500/20">
-                <Coins className="text-blue-400" size={18} />
+        {/* Commodities & Crypto: mapa de calor como el de Sector Performance */}
+        <div id="commodities-panel" className="market-panel-card bg-slate-900 border border-slate-800 p-5 sm:p-6 rounded-3xl shadow-2xl flex flex-col">
+          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5 pb-4 border-b border-slate-800/60">
+            <div className="flex items-center gap-3">
+              <div className="w-10 h-10 rounded-2xl bg-amber-500/10 flex items-center justify-center border border-amber-500/20 shadow-inner flex-shrink-0">
+                <Coins className="text-amber-400" size={20} />
               </div>
               <div>
-                <h3 className="font-display font-bold text-xs sm:text-sm text-white tracking-wide uppercase">
-                  {language === "ES" ? "Materias Primas y Crypto" : "Commodities & Crypto"}
-                </h3>
-                <p className="text-[10px] sm:text-[11px] text-slate-400 mt-0.5">
-                  {language === "ES" ? "Activos alternativos globales" : "Global alternative assets"}
+                <div className="flex items-center gap-2 flex-wrap">
+                  <h3 className="font-display font-bold text-sm sm:text-base text-white tracking-wide uppercase">
+                    {language === "ES" ? "Materias Primas y Cripto" : "Commodities & Crypto"}
+                  </h3>
+                  <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300">
+                    {language === "ES" ? "Futuros" : "Futures"}
+                  </span>
+                  <span className="text-[10px] font-mono font-bold px-2.5 py-0.5 rounded-full bg-amber-500/15 border border-amber-500/30 text-amber-300">
+                    {commodityTimeframe}
+                  </span>
+                </div>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  {language === "ES"
+                    ? "Energía, metales, granos, blandas y ganadería: futuros del mes más próximo"
+                    : "Energy, metals, grains, softs and livestock: front-month futures"}
                 </p>
               </div>
             </div>
-
-            {/* Commodities Sub-group */}
-            <div className="mb-6 lg:mb-0">
-              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-3 px-1 flex items-center justify-between font-mono">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-                  <span className="text-slate-300">{language === "ES" ? "Materias Primas" : "Commodities"}</span>
-                </div>
-                <span className="text-[9px] text-slate-500 font-normal">
-                  {language === "ES" ? "% ATH / Máx 52S" : "% of ATH / 52W"}
-                </span>
-              </div>
-              <div className="space-y-1.5">
-                {marketData.commodities.map((item, idx) => {
-                  const isPos = item.pct >= 0;
-                  const athPct = item.athScorePct ?? 85;
+            <div className="flex items-center gap-2 self-start md:self-auto shrink-0">
+              <div data-toggle className="flex items-center bg-slate-950/90 p-1 rounded-xl border border-slate-800 shadow-inner">
+                {(["1D", "1W", "1M", "YTD", "1Y"] as const).map((tf) => {
+                  const active = commodityTimeframe === tf;
                   return (
-                    <div
-                      key={`${item.symbol}-${idx}`}
-                      className="py-2 px-2.5 bg-slate-950/30 hover:bg-slate-800/40 border border-slate-800/40 hover:border-slate-700/60 rounded-xl transition-all group"
+                    <button
+                      aria-pressed={active}
+                      key={tf}
+                      onClick={() => setCommodityTimeframe(tf)}
+                      className={`px-3 py-1 text-[11px] font-mono font-bold rounded-lg transition-all cursor-pointer ${
+                        active ? "bg-amber-500 text-slate-950 font-black shadow-md shadow-amber-500/30" : "text-slate-400 hover:text-slate-200 hover:bg-slate-800/60"
+                      }`}
                     >
-                      <div className="flex items-center justify-between text-xs gap-2">
-                        <div className="min-w-0 flex-1 flex items-center gap-2">
-                          <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-slate-800 text-slate-300 border border-slate-700 flex-shrink-0">
-                            {item.symbol}
-                          </span>
-                          <span className="text-slate-200 font-semibold block text-xs leading-tight truncate group-hover:text-white transition-colors">
-                            {language === "ES" ? item.nameES : item.nameEN}
-                          </span>
-                        </div>
-                        <div className="text-right font-mono flex items-center gap-2 flex-shrink-0">
-                          <span className="text-slate-200 font-bold block text-xs leading-none">${item.price}</span>
-                          <span className={`text-[11px] font-bold min-w-[52px] text-right ${isPos ? "text-emerald-400" : "text-rose-400"}`}>
-                            {isPos ? "+" : ""}{item.pct.toFixed(2)}%
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* ATH Visual Progress Bar */}
-                      <div className="mt-1.5 pt-1 flex items-center justify-between gap-2.5 text-[10px] font-mono">
-                        <div className="flex-1 h-1.5 bg-slate-950 rounded-full overflow-hidden relative border border-slate-800/50 shadow-inner">
-                          <div
-                            className="h-full rounded-full transition-all duration-500 bg-gradient-to-r from-blue-500 via-indigo-500 to-emerald-400 shadow-sm"
-                            style={{ width: `${Math.max(4, Math.min(100, athPct))}%` }}
-                          />
-                        </div>
-                        <div className="flex items-center gap-1 text-[9px] text-slate-400 flex-shrink-0">
-                          <span className="text-slate-500 font-medium">ATH:</span>
-                          <span className="text-emerald-400 font-bold">{athPct}%</span>
-                          {item.highFormatted && (
-                            <span className="text-slate-500 hidden sm:inline">(${item.highFormatted})</span>
-                          )}
-                        </div>
-                      </div>
-                    </div>
+                      {tf}
+                    </button>
                   );
                 })}
               </div>
             </div>
+          </div>
 
-            {/* Crypto Sub-group */}
-            <div>
-              <div className="text-[10px] font-bold text-slate-400 uppercase tracking-wider mb-3 pt-4 border-t border-slate-800/30 lg:pt-0 lg:border-t-0 px-1 flex items-center justify-between font-mono">
-                <div className="flex items-center gap-1.5">
-                  <span className="w-1.5 h-1.5 rounded-full bg-blue-400" />
-                  <span className="text-slate-300">{language === "ES" ? "Criptomonedas" : "Cryptocurrencies"}</span>
-                </div>
-                <span className="text-[9px] text-slate-500 font-normal">
-                  {language === "ES" ? "% ATH / Máx 52S" : "% of ATH / 52W"}
-                </span>
-              </div>
-              <div className="space-y-1.5">
-                {marketData.cryptos.map((item, idx) => {
-                  const isPos = item.pct >= 0;
-                  const athPct = item.athScorePct ?? 80;
-                  return (
-                    <div
-                      key={`${item.symbol}-${idx}`}
-                      className="py-2 px-2.5 bg-slate-950/30 hover:bg-slate-800/40 border border-slate-800/40 hover:border-slate-700/60 rounded-xl transition-all group"
-                    >
-                      <div className="flex items-center justify-between text-xs gap-2">
-                        <div className="min-w-0 flex-1 flex items-center gap-2">
-                          <span className="font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-md bg-blue-500/10 text-blue-400 border border-blue-500/20 flex-shrink-0">
-                            {item.symbol}
-                          </span>
-                          <span className="text-slate-200 font-semibold block text-xs leading-tight truncate group-hover:text-white transition-colors">
-                            {language === "ES" ? item.nameES : item.nameEN}
-                          </span>
-                        </div>
-                        <div className="text-right font-mono flex items-center gap-2 flex-shrink-0">
-                          <span className="text-slate-200 font-bold block text-xs leading-none">
-                            {item.symbol.includes("USD") ? "$" : ""}{item.price}
-                          </span>
-                          <span className={`text-[11px] font-bold min-w-[52px] text-right ${isPos ? "text-emerald-400" : "text-rose-400"}`}>
-                            {isPos ? "+" : ""}{item.pct.toFixed(2)}%
-                          </span>
-                        </div>
+          {(() => {
+            const groups: any[] = commodityMap?.groups ?? [];
+            const isES = language === "ES";
+            const tf = commodityTimeframe;
+            const items = groups
+              .filter((g) => g.key !== "crypto")
+              .flatMap((g) => g.items.map((i: any) => ({ ...i, group: isES ? g.es : g.en })))
+              .filter((i: any) => typeof i.returns?.[tf] === "number");
+            const groupAvg = (g: any) => {
+              const v = g.items.map((i: any) => i.returns?.[tf]).filter((x: any) => typeof x === "number");
+              return v.length ? v.reduce((a: number, b: number) => a + b, 0) / v.length : undefined;
+            };
+            if (!groups.length) {
+              return <div className="h-[420px] flex items-center justify-center text-xs text-slate-500 font-mono">{isES ? "Cargando materias primas…" : "Loading commodities…"}</div>;
+            }
+            const sorted = [...items].sort((a, b) => b.returns[tf] - a.returns[tf]);
+            const top = sorted[0];
+            const low = sorted[sorted.length - 1];
+            const up = items.filter((i) => i.returns[tf] >= 0).length;
+            const upPct = Math.round((up / (items.length || 1)) * 100);
+            const gs = groups
+              .filter((g) => g.key !== "crypto")
+              .map((g) => ({ name: isES ? g.es : g.en, avg: groupAvg(g) }))
+              .filter((g) => typeof g.avg === "number")
+              .sort((a, b) => (b.avg as number) - (a.avg as number));
+            const bestGroup = gs[0];
+            const fmt = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
+            return (
+              <>
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 py-3.5 my-3.5 px-3 bg-slate-950/60 border border-slate-800/70 rounded-2xl">
+                  <div className="flex flex-col min-w-0">
+                    <span className="text-[9px] font-mono uppercase tracking-wider text-slate-500 flex items-center gap-1">
+                      <Flame size={10} className="text-emerald-400" />
+                      {isES ? "Líder" : "Leader"} ({tf})
+                    </span>
+                    {top && (
+                      <div className="flex items-baseline gap-1.5 mt-0.5 min-w-0">
+                        <span className="text-xs font-bold text-white truncate">{isES ? top.es : top.en}</span>
+                        <span className={`text-[11px] font-mono font-bold ${top.returns[tf] >= 0 ? "text-emerald-400" : "text-rose-400"}`}>{fmt(top.returns[tf])}</span>
                       </div>
-
-                      {/* ATH Visual Progress Bar */}
-                      <div className="mt-1.5 pt-1 flex items-center justify-between gap-2.5 text-[10px] font-mono">
-                        <div className="flex-1 h-1.5 bg-slate-950 rounded-full overflow-hidden relative border border-slate-800/50 shadow-inner">
-                          <div
-                            className="h-full rounded-full transition-all duration-500 bg-gradient-to-r from-blue-500 via-indigo-500 to-emerald-400 shadow-sm"
-                            style={{ width: `${Math.max(4, Math.min(100, athPct))}%` }}
-                          />
-                        </div>
-                        <div className="flex items-center gap-1 text-[9px] text-slate-400 flex-shrink-0">
-                          <span className="text-slate-500 font-medium">ATH:</span>
-                          <span className="text-emerald-400 font-bold">{athPct}%</span>
-                          {item.highFormatted && (
-                            <span className="text-slate-500 hidden sm:inline">(${item.highFormatted})</span>
-                          )}
-                        </div>
+                    )}
+                  </div>
+                  <div className="flex flex-col min-w-0">
+                    <span className="text-[9px] font-mono uppercase tracking-wider text-slate-500 flex items-center gap-1">
+                      <TrendingDown size={10} className="text-rose-400" />
+                      {isES ? "Rezago" : "Laggard"} ({tf})
+                    </span>
+                    {low && (
+                      <div className="flex items-baseline gap-1.5 mt-0.5 min-w-0">
+                        <span className="text-xs font-bold text-white truncate">{isES ? low.es : low.en}</span>
+                        <span className={`text-[11px] font-mono font-bold ${low.returns[tf] >= 0 ? "text-emerald-400" : "text-rose-400"}`}>{fmt(low.returns[tf])}</span>
                       </div>
+                    )}
+                  </div>
+                  <div className="flex flex-col">
+                    <div className="flex items-center justify-between text-[9px] font-mono uppercase text-slate-500">
+                      <span>{isES ? "Al alza" : "Advancing"}</span>
+                      <span className="text-slate-300 font-bold">{up}/{items.length} ({upPct}%)</span>
                     </div>
-                  );
-                })}
-              </div>
-            </div>
+                    <div className="h-1.5 w-full bg-slate-900 rounded-full overflow-hidden flex mt-1.5 border border-slate-800">
+                      <div className="bg-emerald-500 h-full transition-all duration-500" style={{ width: `${upPct}%` }} />
+                      <div className="bg-rose-500 h-full transition-all duration-500" style={{ width: `${100 - upPct}%` }} />
+                    </div>
+                  </div>
+                  <div className="flex flex-col min-w-0">
+                    <span className="text-[9px] font-mono uppercase tracking-wider text-slate-500 flex items-center gap-1">
+                      <Gauge size={10} className="text-blue-400" />
+                      {isES ? "Mejor grupo" : "Best group"}
+                    </span>
+                    {bestGroup && (
+                      <div className="flex items-baseline gap-1.5 mt-0.5 min-w-0">
+                        <span className="text-xs font-bold text-white truncate">{bestGroup.name}</span>
+                        <span className={`text-[11px] font-mono font-bold ${(bestGroup.avg as number) >= 0 ? "text-emerald-400" : "text-rose-400"}`}>{fmt(bestGroup.avg as number)}</span>
+                      </div>
+                    )}
+                  </div>
+                </div>
 
-          </div>
-
-          <div className="text-[10px] text-slate-500 font-mono border-t border-slate-800/40 pt-3 mt-6 text-center">
-            Updated: {new Date().toLocaleTimeString()}
-          </div>
+                <StockHeatmap
+                  variant="commodities"
+                  heightClass="h-[520px] sm:h-[420px]"
+                  sectors={groups.map((g: any) => ({
+                    ticker: g.key,
+                    nameEN: g.en,
+                    nameES: g.es,
+                    pct: groupAvg(g),
+                    holdings: g.items.map((i: any) => ({
+                      symbol: i.symbol,
+                      name: isES ? i.es : i.en,
+                      label: i.label,
+                      unit: i.unit,
+                      price: i.price,
+                      high52: i.high52,
+                      low52: i.low52,
+                      returns: i.returns ?? {},
+                    })),
+                  }))}
+                  timeframe={tf}
+                  language={isES ? "ES" : "EN"}
+                  caption={
+                    isES
+                      ? "Futuros continuos del mes más próximo (al cambiar de contrato puede haber saltos en 1M-1Y) · Cabecera: media del grupo · Color: rentabilidad"
+                      : "Continuous front-month futures (contract rolls can cause jumps over 1M-1Y) · Header: group average · Color: return"
+                  }
+                />
+                {commodityMap?.updatedAt && (
+                  <div className="text-[10px] text-slate-500 font-mono pt-2 text-right">
+                    {isES ? "Actualizado" : "Updated"}: {new Date(commodityMap.updatedAt).toLocaleTimeString()} · Yahoo Finance
+                  </div>
+                )}
+              </>
+            );
+          })()}
         </div>
       </div>
     </div>

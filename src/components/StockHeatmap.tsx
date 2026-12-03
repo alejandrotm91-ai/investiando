@@ -55,13 +55,29 @@ export interface StockHeatmapSector {
   pct?: number; // rentabilidad del ETF del sector en el periodo
   rsi?: number; // RSI 14 días del ETF
   // cap = capitalización (tamaño, como Finviz); sin ella se usa weight (peso en el ETF del sector)
-  holdings: { symbol: string; name: string; weight?: number; cap?: number | null; price: number | null; returns: Partial<Record<Timeframe, number>> }[];
+  holdings: {
+    symbol: string;
+    name: string;
+    weight?: number;
+    cap?: number | null;
+    price: number | null;
+    returns: Partial<Record<Timeframe, number>>;
+    label?: string; // texto de la baldosa en lugar del ticker (materias primas)
+    unit?: string; // unidad de cotización (materias primas)
+    high52?: number | null;
+    low52?: number | null;
+  }[];
 }
 
 interface Props {
   sectors: StockHeatmapSector[];
   timeframe: Timeframe;
   language: "EN" | "ES";
+  // "commodities": baldosas del mismo tamaño (bloques proporcionales a su nº de contratos, como el mapa
+  // de futuros de Finviz), etiqueta corta, precio con su unidad y rango de 52 semanas en el detalle
+  variant?: "stocks" | "commodities";
+  heightClass?: string;
+  caption?: string;
 }
 
 interface Rect { x: number; y: number; w: number; h: number }
@@ -116,11 +132,15 @@ function squarify<T>(items: { value: number; item: T }[], r: Rect): (Rect & { it
 
 const fmtCap = (v: number) => (v >= 1e12 ? `$${(v / 1e12).toFixed(2)}T` : v >= 1e9 ? `$${(v / 1e9).toFixed(1)}B` : `$${(v / 1e6).toFixed(0)}M`);
 
+const fmtPrice = (v: number) =>
+  v.toLocaleString("en-US", { minimumFractionDigits: v >= 1000 ? 0 : v >= 10 ? 2 : 3, maximumFractionDigits: v >= 1000 ? 0 : v >= 10 ? 2 : 3 });
+
 const HEADER = 16; // alto de la franja con el nombre del sector
 const GAP = 2;
 
-export default function StockHeatmap({ sectors, timeframe, language }: Props) {
+export default function StockHeatmap({ sectors, timeframe, language, variant = "stocks", heightClass = "h-[560px] sm:h-[540px]", caption }: Props) {
   const isES = language === "ES";
+  const equal = variant === "commodities";
   const light = useLightMode();
   // Colores que dependen del tema (fondo del bloque, cabecera y verde/rojo de los textos)
   const ui = light
@@ -148,7 +168,7 @@ export default function StockHeatmap({ sectors, timeframe, language }: Props) {
   const layout = useMemo(() => {
     if (!size.w || !size.h) return [];
     const blocks = squarify(
-      sectors.filter((s) => s.holdings.length).map((s) => ({ value: SP500_SECTOR_WEIGHT[s.ticker] ?? 2, item: s })),
+      sectors.filter((s) => s.holdings.length).map((s) => ({ value: equal ? s.holdings.length : SP500_SECTOR_WEIGHT[s.ticker] ?? 2, item: s })),
       { x: 0, y: 0, w: size.w, h: size.h }
     );
     return blocks.map((b) => {
@@ -159,18 +179,18 @@ export default function StockHeatmap({ sectors, timeframe, language }: Props) {
       const useCap = caps.length >= hs.length / 2;
       const medCap = caps[Math.floor(caps.length / 2)] ?? 1;
       const sized = hs
-        .map((h) => ({ value: useCap ? (h.cap && h.cap > 0 ? h.cap : medCap) : Math.max(h.weight ?? 0, 0.1), item: h }))
+        .map((h) => ({ value: equal ? 1 : useCap ? (h.cap && h.cap > 0 ? h.cap : medCap) : Math.max(h.weight ?? 0, 0.1), item: h }))
         .sort((x, y) => y.value - x.value);
       const total = sized.reduce((a, x) => a + x.value, 0) || 1;
-      const n = Math.min(sized.length, Math.max(10, Math.floor((inner.w * inner.h) / 750)));
+      const n = equal ? sized.length : Math.min(sized.length, Math.max(10, Math.floor((inner.w * inner.h) / 750)));
       const tiles = squarify(sized.slice(0, n).map((x) => ({ value: x.value, item: { ...x.item, share: (x.value / total) * 100 } })), inner);
       return { ...b, tiles };
     });
-  }, [sectors, size]);
+  }, [sectors, size, equal]);
 
   return (
     <div className="space-y-2">
-      <div ref={box} className="relative h-[560px] sm:h-[540px] select-none" onMouseLeave={() => setHover(null)}>
+      <div ref={box} className={`relative ${heightClass} select-none`} onMouseLeave={() => setHover(null)}>
         <svg width={size.w} height={size.h} className="block">
           {layout.map((b) => (
             <g key={b.item.ticker}>
@@ -218,9 +238,11 @@ export default function StockHeatmap({ sectors, timeframe, language }: Props) {
               {b.tiles.map((t) => {
                 const rv = t.item.returns[timeframe];
                 const r = typeof rv === "number" ? rv : 0;
-                const showTicker = t.w > 24 && t.h > 13;
+                const text: string = t.item.label || t.item.symbol;
+                // Ancho del texto ≈ 0,68 × tamaño de letra por carácter (negrita)
+                const fs = Math.max(8, Math.min(18, (t.w - 6) / (Math.max(text.length, 4) * 0.68), t.h / 2.8));
+                const showTicker = t.h > 13 && text.length * fs * 0.68 <= t.w - 4;
                 const showPct = typeof rv === "number" && t.w > 34 && t.h > 30;
-                const fs = Math.max(8, Math.min(18, Math.min(t.w / 4.2, t.h / 2.8)));
                 const ink = tileInk(typeof rv === "number" ? rv : 0, scale, light);
                 return (
                   <g
@@ -234,7 +256,7 @@ export default function StockHeatmap({ sectors, timeframe, language }: Props) {
                     <rect x={t.x + 1} y={t.y + 1} width={Math.max(0, t.w - 2)} height={Math.max(0, t.h - 2)} rx={2} fill={tileColor(r, scale, light)} />
                     {showTicker && (
                       <text x={t.x + t.w / 2} y={t.y + t.h / 2 + (showPct ? -fs * 0.15 : fs * 0.35)} textAnchor="middle" fill={ink.main} fontSize={fs} fontWeight={800}>
-                        {t.item.symbol}
+                        {text}
                       </text>
                     )}
                     {showPct && (
@@ -255,9 +277,9 @@ export default function StockHeatmap({ sectors, timeframe, language }: Props) {
             style={{ left: Math.min(hover.x + 12, Math.max(0, size.w - 190)), top: Math.min(hover.y + 12, Math.max(0, size.h - 110)) }}
           >
             <div className="font-bold text-theme-text-bright">
-              {hover.d.symbol} <span className="font-normal text-theme-text-muted">· {hover.d.sector}</span>
+              {equal ? hover.d.name : hover.d.symbol} <span className="font-normal text-theme-text-muted">· {hover.d.sector}</span>
             </div>
-            <div className="text-[10px] text-theme-text-muted truncate max-w-[220px]">{hover.d.name}</div>
+            <div className="text-[10px] text-theme-text-muted truncate max-w-[220px]">{equal ? `${hover.d.symbol}${hover.d.unit ? ` · ${hover.d.unit}` : ""}` : hover.d.name}</div>
             <div className="flex justify-between gap-3 mt-1">
               <span className="text-theme-text-muted">{timeframe}</span>
               {typeof hover.d.r === "number" ? (
@@ -272,8 +294,22 @@ export default function StockHeatmap({ sectors, timeframe, language }: Props) {
             {typeof hover.d.price === "number" && (
               <div className="flex justify-between gap-3">
                 <span className="text-theme-text-muted">{isES ? "Precio" : "Price"}</span>
-                <span className="font-mono text-theme-text-bright">${hover.d.price.toFixed(2)}</span>
+                <span className="font-mono text-theme-text-bright">{equal ? fmtPrice(hover.d.price) : `$${hover.d.price.toFixed(2)}`}</span>
               </div>
+            )}
+            {equal && typeof hover.d.high52 === "number" && typeof hover.d.price === "number" && (
+              <>
+                <div className="flex justify-between gap-3">
+                  <span className="text-theme-text-muted">{isES ? "Rango 52 sem." : "52W range"}</span>
+                  <span className="font-mono text-theme-text-bright">
+                    {typeof hover.d.low52 === "number" ? fmtPrice(hover.d.low52) : "—"} – {fmtPrice(hover.d.high52)}
+                  </span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-theme-text-muted">{isES ? "Desde el máximo" : "From 52W high"}</span>
+                  <span className="font-mono text-theme-text-bright">{((hover.d.price / hover.d.high52 - 1) * 100).toFixed(1)}%</span>
+                </div>
+              </>
             )}
             {typeof hover.d.cap === "number" && hover.d.cap > 0 && (
               <div className="flex justify-between gap-3">
@@ -281,18 +317,21 @@ export default function StockHeatmap({ sectors, timeframe, language }: Props) {
                 <span className="font-mono text-theme-text-bright">{fmtCap(hover.d.cap)}</span>
               </div>
             )}
-            <div className="flex justify-between gap-3">
-              <span className="text-theme-text-muted">{isES ? "Peso en su sector" : "Weight in sector"}</span>
-              <span className="font-mono text-theme-text-bright">{Number(hover.d.share).toFixed(1)}%</span>
-            </div>
+            {!equal && (
+              <div className="flex justify-between gap-3">
+                <span className="text-theme-text-muted">{isES ? "Peso en su sector" : "Weight in sector"}</span>
+                <span className="font-mono text-theme-text-bright">{Number(hover.d.share).toFixed(1)}%</span>
+              </div>
+            )}
           </div>
         )}
       </div>
       <div className="flex flex-wrap items-center justify-between gap-2 text-[10px] text-theme-text-muted font-mono">
         <span>
-          {isES
-            ? "Mayores empresas de cada sector · Tamaño: capitalización · Color: rentabilidad"
-            : "Largest stocks of each sector · Size: market cap · Color: return"}{" "}
+          {caption ??
+            (isES
+              ? "Mayores empresas de cada sector · Tamaño: capitalización · Color: rentabilidad"
+              : "Largest stocks of each sector · Size: market cap · Color: return")}{" "}
           ({timeframe})
         </span>
         <span className="flex items-center gap-1.5">
