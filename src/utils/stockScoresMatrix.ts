@@ -154,6 +154,52 @@ export function getSectorForTicker(ticker: string, fallbackSector?: string): str
 /** In-memory Master Scores Matrix Map (Singleton) */
 const MATRIX_STORE = new Map<string, UnifiedStockScore>();
 
+// ---------- ETF y fondos: score mirando a través de su cartera ----------------------------------
+// Score de salud de un fondo = media ponderada del de las empresas que contiene (cada una comparada con
+// su sector), con sus cuatro factores igual. Lo calcula /api/etf (src/worker/etf.ts) y lo registra
+// utils/etf.ts al cargar el fondo; no se borra al cambiar la referencia (se vuelve a pedir en cada sesión).
+export const FUND_TYPE = "ETF / Fund";
+const FUND_STORE = new Map<string, UnifiedStockScore>();
+
+export function registerFundScore(
+  ticker: string,
+  name: string,
+  lt: { healthScore: number | null; factors: { growth: number | null; quality: number | null; stability: number | null; valuation: number | null }; coveragePct?: number | null }
+): boolean {
+  if (typeof lt.healthScore !== "number" || !Number.isFinite(lt.healthScore)) return false;
+  const norm = normalizeTicker(ticker);
+  const score = Math.round(lt.healthScore);
+  const prev = FUND_STORE.get(norm);
+  if (prev && prev.score === score) return false;
+  const cfg = getScoreStyleConfig(score);
+  const f = (v: number | null) => Math.round(v ?? 50);
+  FUND_STORE.set(norm, {
+    symbol: norm,
+    name,
+    sector: "Funds",
+    sector_es: "Fondos y ETF",
+    score,
+    grade: cfg.grade,
+    labelEN: cfg.labelEN,
+    labelES: cfg.labelES,
+    badgeBg: cfg.badgeBg,
+    badgeBorder: cfg.badgeBorder,
+    badgeText: cfg.badgeText,
+    colorHex: cfg.colorHex,
+    factors: { growth: f(lt.factors.growth), quality: f(lt.factors.quality), stability: f(lt.factors.stability), valuation: f(lt.factors.valuation) },
+    strategyScores: { balanced: score, garp: score, quality_def: score, deep_value: score },
+    archetype: "Fund (look-through)",
+    type: FUND_TYPE,
+    valuationMethod: "Look-through P/E",
+    note: `Media ponderada del score de sus empresas (cubre el ${Math.round(lt.coveragePct ?? 0)} % del fondo)`,
+    dataMissing: false,
+  });
+  return true;
+}
+
+/** Score de un fondo registrado (null si no es un fondo o aún no se ha cargado). */
+export const getFundScore = (ticker: string): UnifiedStockScore | null => FUND_STORE.get(normalizeTicker(ticker)) ?? null;
+
 /** Map ScoredRow to UnifiedStockScore */
 function mapRowToUnifiedScore(row: ScoredRow): UnifiedStockScore {
   const balancedScore = Math.ceil(row.scores.balanced ?? 55);
@@ -230,6 +276,8 @@ export function getStockScore(
 
   syncMatrixVersion();
   const norm = normalizeTicker(ticker);
+  const fund = FUND_STORE.get(norm);
+  if (fund) return fund;
   if (MATRIX_STORE.has(norm)) {
     return MATRIX_STORE.get(norm)!;
   }
@@ -415,8 +463,10 @@ export function calculatePortfolioScoreFromMatrix(
     let valuation = unified.factors?.valuation ?? 50;
     let dominantItemType = unified.type;
     let hasData = !unified.dataMissing;
+    const isFund = unified.type === FUND_TYPE;
 
-    if (finData) {
+    // Fondos: su score mirando a través (sus estados no son los de una empresa)
+    if (finData && !isFund) {
       let raw = { ...getRawFeatures(pos.ticker, pos.name || unified.name, sector) };
       raw = overrideFeaturesWithFinancials(raw, finData);
       // Múltiplos de la posición solo si la referencia no los trae (misma definición que los comparables)

@@ -12,7 +12,7 @@
 import type { Position } from "../types";
 import { fetchFinancialsForTickers } from "./financialsCache";
 import { loadScoreBenchmarks } from "./scoreBenchmarks";
-import { calculatePortfolioScoreFromMatrix } from "./stockScoresMatrix";
+import { calculatePortfolioScoreFromMatrix, getFundScore } from "./stockScoresMatrix";
 import { computeScoreMetrics, gicsSector } from "./scoreMetrics";
 import { dcfPerShare, epsFairValue, multipleStats } from "./holdingsValuation";
 import { expectedAnnualReturn } from "./expectedReturn";
@@ -329,9 +329,9 @@ export function buildReportFacts(positions: Position[], data: GatheredData, lang
     const sectorLabel = gicsSector(getTickerSector(t, false)) ?? gicsSector(stock?.profile?.sector) ?? "Other";
     const sector = isFund ? "Funds" : sectorLabel;
 
-    // Score de salud con los mismos datos que Holdings → Health
+    // Score de salud con los mismos datos que Holdings → Health (fondos: el de sus empresas, mirando a través)
     let health: PositionFacts["health"] = null;
-    if (!isFund) {
+    if (!isFund || getFundScore(t)) {
       const s = calculatePortfolioScoreFromMatrix([{ ...p, weight: 1 }], fin ? { [t]: fin } : null);
       if (s.drivers.length) {
         health = { score: s.score, grade: s.grade, label: language === "EN" ? s.labelEN : s.labelES, ...s.factors };

@@ -3,7 +3,7 @@ import { getAnalystData } from "../utils/analystData";
 import { motion } from "motion/react";
 import { Position } from "../types";
 import { getRawFeatures, buildScores, overrideFeaturesWithFinancials } from "../utils/engine";
-import { getStockScore, calculatePortfolioScoreFromMatrix } from "../utils/stockScoresMatrix";
+import { getStockScore, calculatePortfolioScoreFromMatrix, getFundScore } from "../utils/stockScoresMatrix";
 import { useScoreBenchmarks } from "../utils/useScoreBenchmarks";
 import { fetchEtf, type EtfLookThrough } from "../utils/etf";
 import { dcfPerShare, epsFairValue, FV_RANGES, type DcfScenario, type FvRange } from "../utils/holdingsValuation";
@@ -206,6 +206,7 @@ export const getTypeBadgeConfig = (type: string | undefined | null) => {
     case "Financial / Fintech": return { icon: "🏦", className: "badge-type-financial" };
     case "Hypergrowth": return { icon: "🚀", className: "badge-type-hypergrowth" };
     case "Turnaround": return { icon: "🛠️", className: "badge-type-turnaround" };
+    case "ETF / Fund": return { icon: "🧺", className: "badge-type-mature" };
     default: return { icon: "❓", className: "badge-type-unknown" };
   }
 };
@@ -2002,8 +2003,14 @@ export default function HoldingsTable({
         finMap[sym] = finData;
       }
 
-      const scoredList = buildScores([raw], "zscore", finMap);
-      if (scoredList && scoredList.length > 0) {
+      // ETF y fondos: score mirando a través de su cartera (registrado al cargar el fondo, utils/etf.ts)
+      const fundScore = getFundScore(sym);
+      const scoredList = fundScore ? [] : buildScores([raw], "zscore", finMap);
+      if (fundScore) {
+        rowScores = fundScore.strategyScores;
+        rowFactors = fundScore.factors;
+        profile = fundScore;
+      } else if (scoredList && scoredList.length > 0) {
         rowScores = scoredList[0].scores;
         rowFactors = {
           growth: scoredList[0].factors.growth,

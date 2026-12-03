@@ -32,6 +32,12 @@ export function setScoreBenchmarks(rows: BenchmarkRow[], date?: string | null) {
   listeners.forEach((l) => l());
 }
 
+/** Avisa de que hay scores nuevos sin cambiar la referencia (por ejemplo, el de un ETF mirando a través). */
+export function bumpScoreVersion() {
+  version++;
+  listeners.forEach((l) => l());
+}
+
 export function subscribeScoreBenchmarks(fn: () => void): () => void {
   listeners.add(fn);
   return () => listeners.delete(fn);

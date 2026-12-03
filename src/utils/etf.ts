@@ -2,6 +2,10 @@
 // datos del fondo de Yahoo y métricas "mirando a través" de sus empresas. Lo usan Stock Explorer
 // (EtfInside.tsx), Holdings → Valuation y el informe de cartera con IA.
 
+import { registerFundScore } from "./stockScoresMatrix";
+import { bumpScoreVersion } from "./scoreBenchmarks";
+import { TICKER_CLASSIFICATION } from "../data/tickerClassification";
+
 export interface EtfHolding {
   name: string;
   ticker: string | null;
@@ -93,6 +97,8 @@ export function fetchEtf(ticker: string): Promise<EtfData | null> {
         .catch(() => null)
         .then((d) => {
           if (!d) cache.delete(t);
+          // Score de salud del fondo (media ponderada del de sus empresas) para todas las vistas de score
+          else if (d.isFund && d.lookThrough && registerFundScore(t, d.name || t, d.lookThrough)) bumpScoreVersion();
           return d;
         })
     );
@@ -100,3 +106,13 @@ export function fetchEtf(ticker: string): Promise<EtfData | null> {
   return cache.get(t)!;
 }
 
+
+/** ¿Es un fondo? Por el tipo de Yahoo de la cotización o, sin él, por la clasificación fija. */
+export const isFundPosition = (p: { ticker: string; quoteType?: string | null; isCash?: boolean }) =>
+  !p.isCash && (p.quoteType === "ETF" || p.quoteType === "MUTUALFUND" || TICKER_CLASSIFICATION[p.ticker.toUpperCase()]?.subsector === "ETF");
+
+/** Carga los fondos de una cartera para que sus scores mirando a través estén disponibles (de 3 en 3). */
+export async function loadFundScores(positions: { ticker: string; quoteType?: string | null; isCash?: boolean }[]): Promise<void> {
+  const tickers = Array.from(new Set(positions.filter(isFundPosition).map((p) => p.ticker.toUpperCase())));
+  for (let i = 0; i < tickers.length; i += 3) await Promise.all(tickers.slice(i, i + 3).map((t) => fetchEtf(t)));
+}

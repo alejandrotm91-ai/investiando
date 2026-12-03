@@ -45,6 +45,8 @@ export interface Position {
   numberOfAnalystOpinions?: number | null;
   sector?: string | null;
   industry?: string | null;
+  /** EQUITY, ETF, MUTUALFUND… (los fondos se puntúan mirando a través de su cartera, utils/etf.ts) */
+  quoteType?: string | null;
 }
 
 export interface PortfolioTotals {

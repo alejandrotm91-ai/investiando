@@ -2099,7 +2099,8 @@ export function registerLegacyRoutes(app: LegacyApp) {
 
                 // Extract after-hours / effective price if market is closed or extended
                 var priceInfo = extractPriceAndQuoteData(q, summary);
-                var pScore: number | null = calculatePiotroskiScoreFromSummary(summary, q);
+                // Piotroski es una prueba de empresa: en un fondo o ETF no tiene sentido (sale una cifra sin base).
+                var pScore: number | null = q.quoteType === "ETF" || q.quoteType === "MUTUALFUND" ? null : calculatePiotroskiScoreFromSummary(summary, q);
                 // Con resumen de Yahoo y sin dividendo en él, la empresa no reparte: 0 (no "sin dato")
                 if (dividendRate === null && summary?.summaryDetail && !q.dividendRate && !q.trailingAnnualDividendRate) dividendRate = 0;
               } catch (summaryErr: any) {
@@ -2133,6 +2134,7 @@ export function registerLegacyRoutes(app: LegacyApp) {
                 numberOfAnalystOpinions,
                 sector,
                 industry,
+                quoteType: q.quoteType || null,
                 fiftyDayAverage: fiftyDayAverage !== null ? fiftyDayAverage : (q.fiftyDayAverage || null),
                 twoHundredDayAverage: twoHundredDayAverage !== null ? twoHundredDayAverage : (q.twoHundredDayAverage || null),
               };
@@ -2268,6 +2270,7 @@ export function registerLegacyRoutes(app: LegacyApp) {
           numberOfAnalystOpinions: typeof quoteSource.numberOfAnalystOpinions === "number" ? quoteSource.numberOfAnalystOpinions : null,
           sector: quoteSource.sector ?? null,
           industry: quoteSource.industry ?? null,
+          quoteType: quoteSource.quoteType ?? null, // EQUITY, ETF, MUTUALFUND…
         };
       });
 
@@ -3702,7 +3705,7 @@ Respond strictly with valid JSON conforming to this schema:
           : null;
 
       // Piotroski score calculation
-      const piotroskiScore = calculatePiotroskiScoreFromSummary(summary, q);
+      const piotroskiScore = q?.quoteType === "ETF" || q?.quoteType === "MUTUALFUND" ? null : calculatePiotroskiScoreFromSummary(summary, q);
 
       // Guarda el precio real para usarlo de respaldo si Yahoo falla más adelante
       if (livePrice) {

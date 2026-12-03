@@ -3,6 +3,7 @@ import { Holding, Position, PortfolioData, TabType, SidebarTabType, UserPortfoli
 import { getMarketStatus } from "./utils/market";
 import SummaryDashboard from "./components/SummaryDashboard";
 import HoldingsTable, { registerTickerProfiles } from "./components/HoldingsTable";
+import { loadFundScores } from "./utils/etf";
 import AnalystInsights from "./components/AnalystInsights";
 import StockScorecard from "./components/StockScorecard";
 import WhatIfSimulator from "./components/WhatIfSimulator";
@@ -556,6 +557,7 @@ export default function App() {
       if (stale()) return;
       if (data && Array.isArray(data.positions)) {
         registerTickerProfiles(data.positions);
+        loadFundScores(data.positions); // ETF: score de salud mirando a través
         setPortfolioData(data);
         if (selectedPortfolioId === "user") {
           setUserPortfolioData(data);
@@ -664,6 +666,7 @@ export default function App() {
           if (response.ok && response.headers.get("content-type")?.includes("application/json")) {
             const data = await response.json();
             registerTickerProfiles(data.positions);
+            loadFundScores(data.positions); // ETF: score de salud mirando a través
         setPortfolioData(data);
           } else {
             console.warn("Notice: combined superinvestors not ready yet");
@@ -955,6 +958,7 @@ export default function App() {
         .then((data) => {
           if (data) {
             registerTickerProfiles(data.positions);
+            loadFundScores(data.positions); // ETF: score de salud mirando a través
             setPortfolioData(data);
           }
         })

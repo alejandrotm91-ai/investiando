@@ -62,6 +62,7 @@ import { SearchResult } from "../types";
 import { saveUserCloudData, subscribeUserCloudData } from "../lib/cloudData";
 import { getRawFeatures, buildScores, overrideFeaturesWithFinancials, ScoredRow } from "../utils/engine";
 import { useScoreBenchmarks } from "../utils/useScoreBenchmarks";
+import { getFundScore, FUND_TYPE } from "../utils/stockScoresMatrix";
 
 interface StockDetails {
   symbol: string;
@@ -652,6 +653,16 @@ export default function StockSearchExplorer({
     const sym = stockData.symbol.toUpperCase();
     const sector = getTickerSector(sym, false);
     let raw = { ...getRawFeatures(sym, stockData.name, sector) };
+
+    // ETF y fondos: score mirando a través (media ponderada del de sus empresas; lo registra fetchEtf)
+    const fund = getFundScore(sym);
+    if (fund) {
+      return {
+        symbol: sym, name: stockData.name, sector: "Funds", sub: {} as any, raw,
+        factors: fund.factors, scores: fund.strategyScores,
+        archetype: fund.archetype, type: fund.type, valuationMethod: fund.valuationMethod, note: fund.note,
+      } as ScoredRow;
+    }
 
     if (financialsData) {
       raw = overrideFeaturesWithFinancials(raw, financialsData);
@@ -1705,7 +1716,9 @@ export default function StockSearchExplorer({
                             <div>
                               <div className="flex items-center gap-2 flex-wrap">
                                 <span className="text-xs font-bold text-theme-text-bright">
-                                  {language === "EN" ? "Sector-Relative Score" : "Score Sectorial Normalizado"}
+                                  {scoredRow.type === FUND_TYPE
+                                    ? language === "EN" ? "Look-through Score (its companies)" : "Score de sus empresas"
+                                    : language === "EN" ? "Sector-Relative Score" : "Score Sectorial Normalizado"}
                                 </span>
                                 {scoredRow.type && (
                                   <span 

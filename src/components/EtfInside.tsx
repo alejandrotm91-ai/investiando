@@ -87,11 +87,13 @@ export default function EtfInside({ ticker, language, onSelectTicker, quiet }: P
   const isES = language === "ES";
   const [data, setData] = useState<EtfData | null | undefined>(undefined);
   const [showAll, setShowAll] = useState(false);
+  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     let live = true;
     setData(undefined);
     setShowAll(false);
+    setExpanded(false);
     fetchEtf(ticker).then((d) => live && setData(d));
     return () => {
       live = false;
@@ -122,6 +124,8 @@ export default function EtfInside({ ticker, language, onSelectTicker, quiet }: P
   const sectorSource = data.yahoo?.sectors?.length ? "Yahoo Finance" : isES ? "clasificación de cada posición" : "each holding's classification";
   const visible = showAll ? holdings : holdings.slice(0, 15);
   const fullList = data.lookThrough?.source === "nport";
+  const top5 = holdings.slice(0, 5);
+  const top5Pct = top5.reduce((s, h) => s + (h.pct ?? 0), 0);
 
   return (
     <section className="bg-theme-card border border-theme-border p-6 rounded-2xl shadow-md space-y-5">
@@ -187,17 +191,76 @@ export default function EtfInside({ ticker, language, onSelectTicker, quiet }: P
               hint={isES ? "Media ponderada del score de salud de cada empresa (comparada con las de su sector)." : "Weighted average of each company's health score (vs. its sector peers)."}
             />
           </div>
-          <p className="text-[11px] text-theme-text-muted flex items-start gap-1.5 leading-relaxed">
-            <Info size={12} className="mt-0.5 shrink-0" />
-            <span>
-              {isES
-                ? `Calculado con las ${lt.holdingsCovered} empresas con estados de la SEC en nuestra base, que suman el ${fmt(lt.coveragePct, 0, "%")} de ${lt.source === "nport" ? "la cartera" : "las 10 mayores posiciones"}; el P/E cubre el ${fmt(lt.peCoveragePct, 0, "%")} (con la cotización de Yahoo para las extranjeras). Crecimiento, márgenes y score solo con las primeras.`
-                : `Computed from the ${lt.holdingsCovered} companies with SEC statements in our database, ${fmt(lt.coveragePct, 0, "%")} of ${lt.source === "nport" ? "the portfolio" : "the top 10 holdings"}; P/E covers ${fmt(lt.peCoveragePct, 0, "%")} (Yahoo quotes for foreign names). Growth, margins and score use the former only.`}
-            </span>
-          </p>
         </div>
       )}
 
+      {/* Las 5 mayores */}
+      {top5.length > 0 && (
+        <div className="space-y-3">
+          <div className="flex items-baseline justify-between gap-2">
+            <div className="text-xs font-bold uppercase tracking-wider text-theme-text-bright">{isES ? "Las 5 mayores posiciones" : "Top 5 holdings"}</div>
+            <span className="text-[11px] text-theme-text-muted">{isES ? `${fmt(top5Pct, 1, "%")} del fondo` : `${fmt(top5Pct, 1, "%")} of the fund`}</span>
+          </div>
+          <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+            {top5.map((h, i) => {
+              const clickable = !!(h.ticker && onSelectTicker);
+              return (
+                <button
+                  key={`${h.ticker || h.name}-${i}`}
+                  type="button"
+                  disabled={!clickable}
+                  onClick={() => clickable && onSelectTicker!(h.ticker as string)}
+                  className={`text-left bg-theme-input border border-theme-border rounded-xl p-3 flex flex-col gap-2 min-w-0 transition-colors ${clickable ? "hover:border-emerald-500/60 cursor-pointer" : "cursor-default"} ${i === 0 ? "col-span-2 md:col-span-1" : ""}`}
+                >
+                  <div className="flex items-center gap-2 min-w-0">
+                    {h.ticker ? <CompanyLogo ticker={h.ticker} name={h.name} size="sm" /> : <span className="w-6 shrink-0" />}
+                    <div className="min-w-0 flex-1">
+                      <div className="font-bold text-sm text-theme-text-bright truncate">{h.ticker || "—"}</div>
+                      <div className="text-[10.5px] text-theme-text-muted truncate" title={h.name}>{h.name}</div>
+                    </div>
+                    <span className="text-[10px] font-bold text-theme-text-muted shrink-0">#{i + 1}</span>
+                  </div>
+                  <div className="text-2xl font-bold font-mono text-theme-text-bright leading-none">{fmt(h.pct, 1, "%")}</div>
+                  <div className="h-1.5 rounded-full bg-theme-border/40 overflow-hidden">
+                    <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${Math.min(100, ((h.pct ?? 0) / (top5[0]?.pct || 1)) * 100)}%` }} />
+                  </div>
+                  <div className="flex items-center justify-between text-[11px] text-theme-text-muted">
+                    <span>P/E <span className="font-mono text-theme-text-bright">{h.pe != null ? `${h.pe.toFixed(1)}x` : "—"}</span></span>
+                    <span>
+                      Score <span className={`font-mono font-bold ${scoreColor(h.score)}`}>{h.score != null ? h.score.toFixed(0) : "—"}</span>
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      )}
+
+      <button
+        type="button"
+        onClick={() => setExpanded(!expanded)}
+        aria-expanded={expanded}
+        className="w-full flex items-center justify-center gap-1.5 text-xs font-bold text-emerald-400 border border-theme-border rounded-xl py-2 hover:bg-theme-input cursor-pointer"
+      >
+        {expanded ? <ChevronUp size={14} /> : <ChevronDown size={14} />}
+        {expanded
+          ? isES ? "Ocultar detalle" : "Hide details"
+          : isES ? `Ver las ${n ? n.count : holdings.length} posiciones, sectores y países` : `See all ${n ? n.count : holdings.length} holdings, sectors and countries`}
+      </button>
+
+      {expanded && lt && (
+        <p className="text-[11px] text-theme-text-muted flex items-start gap-1.5 leading-relaxed">
+          <Info size={12} className="mt-0.5 shrink-0" />
+          <span>
+            {isES
+              ? `Calculado con las ${lt.holdingsCovered} empresas con estados de la SEC en nuestra base, que suman el ${fmt(lt.coveragePct, 0, "%")} de ${lt.source === "nport" ? "la cartera" : "las 10 mayores posiciones"}; el P/E cubre el ${fmt(lt.peCoveragePct, 0, "%")} (con la cotización de Yahoo para las extranjeras). Crecimiento, márgenes y score solo con las primeras.`
+              : `Computed from the ${lt.holdingsCovered} companies with SEC statements in our database, ${fmt(lt.coveragePct, 0, "%")} of ${lt.source === "nport" ? "the portfolio" : "the top 10 holdings"}; P/E covers ${fmt(lt.peCoveragePct, 0, "%")} (Yahoo quotes for foreign names). Growth, margins and score use the former only.`}
+          </span>
+        </p>
+      )}
+
+      {expanded && (
       <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)] gap-5">
         {/* Posiciones */}
         <div className="space-y-2 min-w-0">
@@ -285,6 +348,7 @@ export default function EtfInside({ ticker, language, onSelectTicker, quiet }: P
           ) : null}
         </div>
       </div>
+      )}
     </section>
   );
 }
