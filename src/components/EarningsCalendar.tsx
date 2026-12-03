@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
-import { ChevronLeft, ChevronRight, Search, Sunrise, Sunset, Briefcase, ArrowDown, ArrowUp, Info, TrendingUp, TrendingDown } from "lucide-react";
+import { ChevronLeft, ChevronRight, Search, Briefcase, ArrowDown, ArrowUp, Info, TrendingUp, TrendingDown } from "lucide-react";
 import { Position } from "../types";
 
 // Pestaña Earnings: calendario de resultados de todo el mercado de EE. UU. (GET /api/earnings/week,
@@ -27,7 +27,7 @@ interface Day {
 }
 
 type Lang = "EN" | "ES";
-type SortKey = "ticker" | "name" | "sector" | "time" | "epsEst" | "epsAct" | "surprisePct" | "marketCap";
+type SortKey = "ticker" | "name" | "sector" | "epsEst" | "epsAct" | "surprisePct" | "marketCap";
 type Result = "beat" | "inline" | "miss" | "pending";
 
 const SECTOR_ES: Record<string, string> = {
@@ -114,26 +114,6 @@ function fetchWeek(start: string, force = false) {
   return p;
 }
 
-function TimeBadge({ time, lang }: { time: Row["time"]; lang: Lang }) {
-  if (time === "TNS")
-    return (
-      <span className="text-theme-text-muted" title={lang === "ES" ? "Hora no publicada" : "Time not supplied"}>
-        —
-      </span>
-    );
-  const bmo = time === "BMO";
-  return (
-    <span
-      title={bmo ? (lang === "ES" ? "Antes de la apertura" : "Before market open") : lang === "ES" ? "Después del cierre" : "After market close"}
-      className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-md border text-[10px] font-bold font-mono ${
-        bmo ? "text-amber-500 border-amber-500/40 bg-amber-500/10" : "text-indigo-400 border-indigo-400/40 bg-indigo-500/10"
-      }`}
-    >
-      {bmo ? <Sunrise size={11} /> : <Sunset size={11} />}
-      {time}
-    </span>
-  );
-}
 
 const RESULT_COLOR: Record<Result, string> = { beat: "#10b981", inline: "#94a3b8", miss: "#f43f5e", pending: "rgba(148,163,184,0.25)" };
 
@@ -175,7 +155,7 @@ export default function EarningsCalendar({ language, positions = [], onSelectTic
     if (onlyMine) rs = rs.filter((r) => mine.has(r.ticker));
     if (q) rs = rs.filter((r) => r.ticker.toLowerCase().includes(q) || r.name.toLowerCase().includes(q));
     const { key, dir } = sort;
-    const val = (r: Row): any => (key === "time" ? { BMO: 0, AMC: 1, TNS: 2 }[r.time] : (r as any)[key]);
+    const val = (r: Row): any => (r as any)[key];
     return [...rs].sort((a, b) => {
       const va = val(a);
       const vb = val(b);
@@ -198,7 +178,7 @@ export default function EarningsCalendar({ language, positions = [], onSelectTic
   };
 
   const th = (key: SortKey, label: React.ReactNode, cls = "") => (
-    <th className={`py-3 px-2 sm:px-3 font-bold cursor-pointer select-none whitespace-nowrap ${cls}`} onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : key === "ticker" || key === "name" || key === "sector" || key === "time" ? 1 : -1 }))}>
+    <th className={`py-3 px-2 sm:px-3 font-bold cursor-pointer select-none whitespace-nowrap ${cls}`} onClick={() => setSort((s) => ({ key, dir: s.key === key ? (s.dir === 1 ? -1 : 1) : key === "ticker" || key === "name" || key === "sector" ? 1 : -1 }))}>
       <span className="inline-flex items-center gap-1">
         {label}
         {sort.key === key && (sort.dir === -1 ? <ArrowDown size={11} /> : <ArrowUp size={11} />)}
@@ -325,7 +305,6 @@ export default function EarningsCalendar({ language, positions = [], onSelectTic
                     {th("name", isES ? "Empresa" : "Company", "hidden sm:table-cell")}
                     <th className="py-3 px-3 font-bold whitespace-nowrap hidden lg:table-cell">{isES ? "Nombre del evento" : "Event name"}</th>
                     {th("sector", "Sector", "hidden md:table-cell")}
-                    {th("time", isES ? "Hora" : "Time", "text-center")}
                     {th("epsEst", <><span className="sm:hidden">{isES ? "Est." : "Est."}</span><span className="hidden sm:inline">{isES ? "EPS estimado" : "EPS estimate"}</span></>, "text-right")}
                     {th("epsAct", <><span className="sm:hidden">{isES ? "Real" : "Act."}</span><span className="hidden sm:inline">{isES ? "EPS reportado" : "Reported EPS"}</span></>, "text-right")}
                     {th("surprisePct", <><span className="sm:hidden">%</span><span className="hidden sm:inline">{isES ? "Sorpresa (%)" : "Surprise (%)"}</span></>, "text-right")}
@@ -336,14 +315,14 @@ export default function EarningsCalendar({ language, positions = [], onSelectTic
                   {!days && !error &&
                     Array.from({ length: 8 }).map((_, i) => (
                       <tr key={i} className="border-b border-theme-border/50">
-                        <td colSpan={9} className="py-4 px-4">
+                        <td colSpan={8} className="py-4 px-4">
                           <div className="h-3 rounded bg-theme-border/40 animate-pulse" style={{ width: `${60 + ((i * 13) % 35)}%` }} />
                         </td>
                       </tr>
                     ))}
                   {days && rows.length === 0 && (
                     <tr>
-                      <td colSpan={9} className="py-10 text-center text-theme-text-muted text-sm">
+                      <td colSpan={8} className="py-10 text-center text-theme-text-muted text-sm">
                         {onlyMine
                           ? isES ? "Ninguna empresa de tu cartera publica resultados este día." : "None of your holdings report on this day."
                           : q
@@ -373,9 +352,6 @@ export default function EarningsCalendar({ language, positions = [], onSelectTic
                         </td>
                         <td className="py-3 px-2 sm:px-3 text-theme-text-muted whitespace-nowrap hidden lg:table-cell">{fiscalLabel(r, language)}</td>
                         <td className="py-3 px-2 sm:px-3 text-theme-text-muted whitespace-nowrap hidden md:table-cell">{r.sector ? (isES ? SECTOR_ES[r.sector] || r.sector : r.sector) : "—"}</td>
-                        <td className="py-3 px-1 sm:px-3 text-center">
-                          <TimeBadge time={r.time} lang={language} />
-                        </td>
                         <td className="py-3 px-2 sm:px-3 text-right font-mono text-theme-text-bright">{eps(r.epsEst)}</td>
                         <td className="py-3 px-2 sm:px-3 text-right font-mono text-theme-text-bright">{eps(r.epsAct)}</td>
                         <td className={`py-3 px-3 text-right font-mono ${res === "beat" ? "text-emerald-500" : res === "miss" ? "text-rose-500" : "text-theme-text-muted"}`}>
@@ -398,8 +374,8 @@ export default function EarningsCalendar({ language, positions = [], onSelectTic
             <p className="text-[11px] text-theme-text-muted flex items-start gap-1.5">
               <Info size={12} className="mt-0.5 shrink-0" />
               {isES
-                ? "Fuentes: calendario de Nasdaq y de Yahoo Finance (BPA ajustado frente al consenso). BMO = antes de la apertura, AMC = después del cierre."
-                : "Sources: Nasdaq and Yahoo Finance earnings calendars (adjusted EPS vs. consensus). BMO = before market open, AMC = after market close."}
+                ? "Fuentes: calendario de Nasdaq y de Yahoo Finance (BPA ajustado frente al consenso)."
+                : "Sources: Nasdaq and Yahoo Finance earnings calendars (adjusted EPS vs. consensus)."}
               {day.stale ? (isES ? " Datos guardados: las fuentes no respondieron." : " Saved data: the sources did not respond.") : ""}
             </p>
           )}
@@ -681,7 +657,6 @@ function Metrics({ days, language, mine, onlyMine, start, today, onSelectTicker 
                         <span className="ml-2 text-xs text-theme-text-muted">{dayLabel(r.date, language)}</span>
                       </div>
                       <div className="flex items-center gap-2 shrink-0">
-                        <TimeBadge time={r.time} lang={language} />
                         <span className="font-mono text-xs text-theme-text-muted">{capText(r.marketCap)}</span>
                       </div>
                     </li>
@@ -711,7 +686,6 @@ function Metrics({ days, language, mine, onlyMine, start, today, onSelectTicker 
                       >
                         <div className="flex items-center gap-2">
                           <span className="font-mono font-bold text-sm text-theme-text-bright">{r.ticker}</span>
-                          <TimeBadge time={r.time} lang={language} />
                         </div>
                         <div className="text-[11px] text-theme-text-muted mt-0.5">
                           {dayLabel(r.date, language)} ·{" "}

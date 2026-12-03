@@ -2017,8 +2017,9 @@ export default function StockSearchExplorer({
                 <EtfInside ticker={stockData.symbol} language={language} onSelectTicker={handleSelectTicker} quiet={!stockData.quoteType} />
               )}
 
-              {/* 4 THEMATIC KEY METRIC BLOCKS */}
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4">
+              {/* 4 THEMATIC KEY METRIC BLOCKS (no en ETF/fondos: márgenes, liquidez o Piotroski no aplican;
+                  se oculta con "hidden" y no se quita para no mover las reglas posicionales del modo claro) */}
+              <div className={`grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 ${stockData.quoteType === "ETF" || stockData.quoteType === "MUTUALFUND" || getFundScore(stockData.symbol) ? "hidden" : ""}`}>
                 
                 {/* 1. Valuation Metrics */}
                 <div className="bg-theme-card border border-theme-border p-5 rounded-2xl shadow-sm space-y-3">
