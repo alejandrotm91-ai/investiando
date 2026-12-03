@@ -53,6 +53,7 @@ export interface StockHeatmapSector {
   nameEN: string;
   nameES: string;
   pct?: number; // rentabilidad del ETF del sector en el periodo
+  blockWeight?: number; // variante "commodities": área del bloque (por defecto, su nº de baldosas)
   rsi?: number; // RSI 14 días del ETF
   // cap = capitalización (tamaño, como Finviz); sin ella se usa weight (peso en el ETF del sector)
   holdings: {
@@ -168,7 +169,7 @@ export default function StockHeatmap({ sectors, timeframe, language, variant = "
   const layout = useMemo(() => {
     if (!size.w || !size.h) return [];
     const blocks = squarify(
-      sectors.filter((s) => s.holdings.length).map((s) => ({ value: equal ? s.holdings.length : SP500_SECTOR_WEIGHT[s.ticker] ?? 2, item: s })),
+      sectors.filter((s) => s.holdings.length).map((s) => ({ value: equal ? s.blockWeight ?? s.holdings.length : SP500_SECTOR_WEIGHT[s.ticker] ?? 2, item: s })),
       { x: 0, y: 0, w: size.w, h: size.h }
     );
     return blocks.map((b) => {

@@ -19,7 +19,9 @@ interface Item {
   unit: string; // unidad de cotización
 }
 
-export const COMMODITY_GROUPS: { key: string; en: string; es: string; items: Item[] }[] = [
+// blockWeight: área del bloque en nº de baldosas de materia prima (sin él, una por contrato). Cripto
+// ocupa lo mismo que dos contratos aunque tenga seis monedas.
+export const COMMODITY_GROUPS: { key: string; en: string; es: string; blockWeight?: number; items: Item[] }[] = [
   {
     key: "energy",
     en: "Energy",
@@ -95,9 +97,15 @@ export const COMMODITY_GROUPS: { key: string; en: string; es: string; items: Ite
     key: "crypto",
     en: "Crypto",
     es: "Cripto",
+    blockWeight: 2,
     items: [
       { symbol: "BTC-USD", label: "BTC", en: "Bitcoin", es: "Bitcoin", unit: "USD" },
       { symbol: "ETH-USD", label: "ETH", en: "Ethereum", es: "Ethereum", unit: "USD" },
+      // Las 4 siguientes por capitalización sin contar stablecoins (diciembre de 2026; revisar de vez en cuando)
+      { symbol: "BNB-USD", label: "BNB", en: "BNB", es: "BNB", unit: "USD" },
+      { symbol: "XRP-USD", label: "XRP", en: "XRP", es: "XRP", unit: "USD" },
+      { symbol: "SOL-USD", label: "SOL", en: "Solana", es: "Solana", unit: "USD" },
+      { symbol: "TRX-USD", label: "TRX", en: "TRON", es: "TRON", unit: "USD" },
     ],
   },
 ];
@@ -118,6 +126,7 @@ export interface CommodityGroup {
   key: string;
   en: string;
   es: string;
+  blockWeight?: number;
   items: CommodityTile[];
 }
 interface Payload {
@@ -208,6 +217,7 @@ async function refresh(): Promise<void> {
     key: g.key,
     en: g.en,
     es: g.es,
+    blockWeight: g.blockWeight,
     items: g.items.map((it) => {
       const s = fresh[it.symbol.toUpperCase()];
       if (!s) {

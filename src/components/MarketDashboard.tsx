@@ -929,6 +929,7 @@ export default function MarketDashboard({
                     nameEN: g.en,
                     nameES: g.es,
                     pct: groupAvg(g),
+                    blockWeight: g.blockWeight,
                     holdings: g.items.map((i: any) => ({
                       symbol: i.symbol,
                       name: isES ? i.es : i.en,
