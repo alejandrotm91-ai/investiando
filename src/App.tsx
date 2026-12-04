@@ -1533,10 +1533,10 @@ export default function App() {
                               { id: "holdings", label: language === "EN" ? "Holdings" : "Posiciones", icon: Briefcase, available: true },
                               { id: "whatif", label: language === "EN" ? "Simulation" : "Simulación", icon: Sparkles, available: true },
                               { id: "analysis", label: language === "EN" ? "Analysis" : "Análisis", icon: Compass, available: true },
-                              { id: "aireport", label: language === "EN" ? "AI Report" : "Informe IA", icon: BrainCircuit, available: true },
                             ].map(tab => {
                               const IconComponent = tab.icon;
-                              const isActive = activeTab === tab.id;
+                              // El informe IA se abre desde Holdings: mientras se ve, Holdings sigue marcada
+                              const isActive = activeTab === tab.id || (tab.id === "holdings" && activeTab === "aireport");
                               return (
                                 <button
                                   key={tab.id}
@@ -1553,7 +1553,7 @@ export default function App() {
                                 >
                                   <IconComponent size={14} className={`shrink-0 transition-colors ${isActive ? (theme === "light" ? "text-emerald-600" : "text-emerald-400") : "opacity-80"}`} />
                                   <span className="truncate">{tab.label}</span>
-                                  {(tab.id === "whatif" || tab.id === "analysis" || tab.id === "aireport") && <ProBadge theme={theme} />}
+                                  {(tab.id === "whatif" || tab.id === "analysis") && <ProBadge theme={theme} />}
                                 </button>
                               );
                             })}
@@ -1587,6 +1587,8 @@ export default function App() {
                             initialTabMode={holdingsTabMode}
                             onTabModeChange={(mode) => setHoldingsTabMode(mode)}
                             financialsMap={financialsMap}
+                            onOpenAIReport={() => setActiveTab("aireport")}
+                            theme={theme}
                           />
                         )}
 
@@ -1611,6 +1613,15 @@ export default function App() {
                         )}
 
                         {activeTab === "aireport" && portfolioData && (
+                          <>
+                          <button
+                            type="button"
+                            onClick={() => setActiveTab("holdings")}
+                            className="flex items-center gap-2 text-xs font-bold text-emerald-500 hover:text-emerald-400 transition-colors cursor-pointer mb-4 group w-fit"
+                          >
+                            <ArrowLeft size={14} className="transform group-hover:-translate-x-1 transition-transform" />
+                            {language === "EN" ? "Back to Holdings" : "Volver a Posiciones"}
+                          </button>
                           <ProGate language={language} theme={theme} feature="portfolio" title={language === "EN" ? "AI portfolio report" : "Informe de cartera con IA"}>
                             <PortfolioAIReport
                               portfolio={portfolioData}
@@ -1619,6 +1630,7 @@ export default function App() {
                               theme={theme}
                             />
                           </ProGate>
+                          </>
                         )}
                       </>
                     )}

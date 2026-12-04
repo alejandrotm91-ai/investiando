@@ -10,7 +10,8 @@ import { dcfPerShare, epsFairValue, FV_RANGES, type DcfScenario, type FvRange } 
 import { expectedAnnualReturn, type ExpectedReturn } from "../utils/expectedReturn";
 import { getCachedFinancials, getAllCachedFinancials, setCachedFinancials } from "../utils/financialsCache";
 import { CompanyFinancials } from "./CompanyFinancials";
-import { Table, LayoutGrid, Edit, Plus, Trash2, Search, Loader2, Briefcase, PieChart, PieChart as PieChartIcon, TrendingUp, TrendingDown, Sparkles, Activity, Rocket, Target, ChevronDown, ChevronRight, Info, Award, BarChart3, FileText, Percent, Layers } from "lucide-react";
+import { Table, LayoutGrid, Edit, Plus, Trash2, Search, Loader2, Briefcase, PieChart, PieChart as PieChartIcon, TrendingUp, TrendingDown, Sparkles, Activity, Rocket, Target, ChevronDown, ChevronRight, Info, Award, BarChart3, FileText, Percent, Layers, BrainCircuit } from "lucide-react";
+import { ProBadge } from "./ProUpgrade";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, LineChart, Line, ReferenceLine, ComposedChart, BarChart, Bar, Cell } from "recharts";
 
 import { TICKER_CLASSIFICATION, SECTOR_SUBSECTORS } from "../data/tickerClassification";
@@ -986,6 +987,9 @@ interface HoldingsTableProps {
   initialTabMode?: "basis" | "valuation" | "health" | "financials";
   onTabModeChange?: (mode: "basis" | "valuation" | "health" | "financials") => void;
   financialsMap?: Record<string, { annual: any[]; quarterly: any[] }>;
+  // Botón "Informe IA" a la izquierda del interruptor Basis/Valuation/… (solo en las carteras del usuario)
+  onOpenAIReport?: () => void;
+  theme?: "light" | "dark";
 }
 
 export const HealthMetricsTooltip = ({
@@ -1082,6 +1086,8 @@ export default function HoldingsTable({
   initialTabMode,
   onTabModeChange,
   financialsMap: propFinancialsMap,
+  onOpenAIReport,
+  theme = "dark",
 }: HoldingsTableProps) {
   const [viewMode, setViewMode] = useState<"table" | "cards">(() => {
     if (typeof window !== "undefined" && window.innerWidth < 768) {
@@ -1364,7 +1370,7 @@ export default function HoldingsTable({
     }
   }[language];
 
-  const [projectionTab, setProjectionTab] = useState<"portfolio" | "margin" | "total">("portfolio");
+  const [projectionTab, setProjectionTab] = useState<"portfolio" | "margin" | "total">("total");
 
   const getTabColor = (tab: "portfolio" | "margin" | "total"): string => {
     if (tab === "portfolio") return "#10b981"; // emerald
@@ -2215,6 +2221,25 @@ export default function HoldingsTable({
         </div>
 
         <div className="flex items-center flex-wrap gap-2.5 sm:gap-3 w-full md:w-auto">
+          {/* Informe IA: botón (no div, para no mover las reglas posicionales del modo claro) */}
+          {onOpenAIReport && (
+            <button
+              type="button"
+              id="holdings-ai-report"
+              onClick={onOpenAIReport}
+              className="w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-full px-4 py-2 sm:py-2.5 text-[11px] sm:text-xs font-bold uppercase tracking-wider cursor-pointer transition-all hover:brightness-110 active:scale-[0.98]"
+              style={{
+                background: "linear-gradient(135deg, #10b981, #0d9488)",
+                color: "#ffffff",
+                border: "1px solid rgba(16,185,129,0.6)",
+                boxShadow: "0 4px 14px rgba(16,185,129,0.28)",
+              }}
+            >
+              <BrainCircuit size={14} />
+              {language === "EN" ? "AI Report" : "Informe IA"}
+              <ProBadge theme={theme} />
+            </button>
+          )}
           {/* Basis vs Valuation vs Health Toggle */}
           <div data-toggle className="w-full sm:w-auto grid grid-cols-4 sm:inline-flex bg-[#0a0c14] border border-slate-900 rounded-full px-1 py-0.5 sm:px-1.5 sm:py-1 gap-0.5 sm:gap-0 font-bold shadow-inner" id="holdings-mode-toggle">
             <button aria-pressed={!!(holdingsTabMode === "basis")}
@@ -2387,6 +2412,17 @@ export default function HoldingsTable({
           {/* Tabs Selector: Portfolio / Margin / Total (only show selector if margin positions exist) */}
           {marginActivePositions.length > 0 && (
             <div data-toggle className="flex bg-[#121420] p-1 rounded-2xl border border-slate-800/80 w-fit text-xs font-bold font-mono">
+              <button aria-pressed={!!(projectionTab === "total")}
+                type="button"
+                onClick={() => setProjectionTab("total")}
+                className={`px-4 py-1.5 rounded-xl transition-all cursor-pointer ${
+                  projectionTab === "total"
+                    ? "bg-indigo-500 text-slate-950 font-black shadow-lg shadow-indigo-500/10"
+                    : "text-slate-400 hover:text-white"
+                }`}
+              >
+                Total
+              </button>
               <button aria-pressed={!!(projectionTab === "portfolio")}
                 type="button"
                 onClick={() => setProjectionTab("portfolio")}
@@ -2408,17 +2444,6 @@ export default function HoldingsTable({
                 }`}
               >
                 {language === "EN" ? "Margin" : "Margen"}
-              </button>
-              <button aria-pressed={!!(projectionTab === "total")}
-                type="button"
-                onClick={() => setProjectionTab("total")}
-                className={`px-4 py-1.5 rounded-xl transition-all cursor-pointer ${
-                  projectionTab === "total"
-                    ? "bg-indigo-500 text-slate-950 font-black shadow-lg shadow-indigo-500/10"
-                    : "text-slate-400 hover:text-white"
-                }`}
-              >
-                Total
               </button>
             </div>
           )}
