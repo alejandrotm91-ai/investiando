@@ -51,3 +51,56 @@ export async function sparkQuotes(symbols: string[], range = "1y"): Promise<Reco
   );
   return out;
 }
+
+export type LiveSession = "PRE" | "REGULAR" | "POST" | "CLOSED";
+
+export interface LiveQuote {
+  price: number;
+  previousClose: number | null;
+  dayHigh: number | null;
+  dayLow: number | null;
+  volume: number | null;
+  fiftyTwoWeekHigh: number | null;
+  fiftyTwoWeekLow: number | null;
+  /** Sesión de la bolsa ahora mismo, según los horarios que da Yahoo para el día. */
+  session: LiveSession;
+  marketTime: string | null;
+  regularStart: number | null; // inicio de la sesión regular (ms)
+  regularEnd: number | null; // fin de la sesión regular (ms)
+}
+
+/**
+ * Precio de la sesión regular de un valor con spark de 1 día (sin cookie ni crumb, responde desde
+ * Cloudflare cuando quote() falla). previousClose es el cierre anterior del día en curso.
+ */
+export async function liveQuote(symbol: string): Promise<LiveQuote | null> {
+  try {
+    const url = `https://query1.finance.yahoo.com/v7/finance/spark?symbols=${encodeURIComponent(symbol)}&range=1d&interval=5m`;
+    const r = await fetch(url, { headers: { "User-Agent": UA, Accept: "application/json" } });
+    if (!r.ok) return null;
+    const j: any = await r.json();
+    const meta = j?.spark?.result?.[0]?.response?.[0]?.meta;
+    const price = meta?.regularMarketPrice;
+    if (!(typeof price === "number" && price > 0)) return null;
+    const num = (v: any) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
+    const tp = meta.currentTradingPeriod ?? {};
+    const now = Date.now() / 1000;
+    const inside = (p: any) => p && typeof p.start === "number" && typeof p.end === "number" && now >= p.start && now < p.end;
+    const session: LiveSession = inside(tp.regular) ? "REGULAR" : inside(tp.pre) ? "PRE" : inside(tp.post) ? "POST" : "CLOSED";
+    return {
+      price,
+      previousClose: num(meta.previousClose) ?? num(meta.chartPreviousClose),
+      dayHigh: num(meta.regularMarketDayHigh),
+      dayLow: num(meta.regularMarketDayLow),
+      volume: num(meta.regularMarketVolume),
+      fiftyTwoWeekHigh: num(meta.fiftyTwoWeekHigh),
+      fiftyTwoWeekLow: num(meta.fiftyTwoWeekLow),
+      session,
+      marketTime: typeof meta.regularMarketTime === "number" ? new Date(meta.regularMarketTime * 1000).toISOString() : null,
+      regularStart: typeof tp.regular?.start === "number" ? tp.regular.start * 1000 : null,
+      regularEnd: typeof tp.regular?.end === "number" ? tp.regular.end * 1000 : null,
+    };
+  } catch {
+    return null;
+  }
+}

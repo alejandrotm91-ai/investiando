@@ -10,7 +10,7 @@ import { bg, type LegacyApp, type LegacyReq, type LegacyRes } from "./express-sh
 import { rememberQuotes, recallQuotes, rememberPayload, recallPayload } from "../quoteCache";
 import { env as cfEnv } from "cloudflare:workers";
 import { secForModels } from "../sec/sync";
-import { sparkQuotes } from "../spark";
+import { sparkQuotes, liveQuote } from "../spark";
 import { mergeSecWithYahoo, adjustForSplits } from "../sec/merge";
 
 const MODEL_YEARS = 6; // ejercicios de la SEC que reciben los modelos
@@ -3330,7 +3330,43 @@ Respond strictly with valid JSON conforming to this schema:
         bg(rememberPayload(`STOCK:${rawSymbol}`, data));
         return res.json(data);
       }
-      const saved = await recallPayload(`STOCK:${rawSymbol}`);
+      const [saved, live] = await Promise.all([recallPayload(`STOCK:${rawSymbol}`), liveQuote(yahooSymbol)]);
+      // Precio actual de spark encima de lo guardado: con la bolsa abierta, el de ahora (sin el pre/post-mercado
+      // guardado, que era de otra sesión); cerrada, el cierre oficial y el post-mercado guardado solo si se
+      // guardó después de ese cierre (si no, no se muestra).
+      if (live) {
+        const base: any = saved?.data ? { ...saved.data, isFallback: false } : { ...data };
+        const savedAt = saved?.updatedAt ? Date.parse(saved.updatedAt) : 0;
+        const price = live.price;
+        const prev = live.previousClose ?? base.previousClose ?? price;
+        const keepExtended = live.session !== "REGULAR" && !!saved && base.extendedPrice > 0 && !!live.regularEnd && savedAt >= live.regularEnd;
+        const sameSession = !!saved && !!live.regularStart && savedAt >= live.regularStart;
+        return res.json({
+          ...base,
+          price,
+          previousClose: prev,
+          change: Number((price - prev).toFixed(2)),
+          changePct: prev > 0 ? Number((((price - prev) / prev) * 100).toFixed(2)) : 0,
+          open: sameSession ? base.open : null,
+          dayHigh: live.dayHigh ?? (sameSession ? base.dayHigh : null),
+          dayLow: live.dayLow ?? (sameSession ? base.dayLow : null),
+          volume: live.volume ?? (sameSession ? base.volume : null),
+          fiftyTwoWeekHigh: live.fiftyTwoWeekHigh ?? base.fiftyTwoWeekHigh,
+          fiftyTwoWeekLow: live.fiftyTwoWeekLow ?? base.fiftyTwoWeekLow,
+          marketCap: base.marketCap > 0 && base.price > 0 ? Math.round((base.marketCap * price) / base.price) : base.marketCap,
+          marketState: live.session,
+          isAfterHoursPrice: keepExtended,
+          extendedPrice: keepExtended ? base.extendedPrice : null,
+          extendedSession: keepExtended ? base.extendedSession : null,
+          extendedChangePct: keepExtended ? Number((((base.extendedPrice - price) / price) * 100).toFixed(2)) : null,
+          postMarketPrice: keepExtended ? base.postMarketPrice : null,
+          preMarketPrice: null,
+          // "Precio guardado" solo cuando se muestra el post-mercado guardado; el precio principal es actual
+          stale: keepExtended,
+          quoteAsOf: keepExtended ? saved!.updatedAt : live.marketTime,
+          liveSource: "spark",
+        });
+      }
       if (saved?.data) return res.json({ ...saved.data, isFallback: false, stale: true, quoteAsOf: saved.updatedAt });
       return res.json(data);
     };
