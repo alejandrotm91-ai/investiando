@@ -416,9 +416,31 @@ function impliedFacts(facts: SegFact[], annual: SecPeriod[], quarterly: SecPerio
     // Una línea sin cifra publicada para ese periodo (fuera de lo guardado) también cuenta como nueva
     if (changed) g.changed = true;
   }
+  // Cifras publicadas de cada grupo por informe (eje, etiqueta, periodo → informe → miembro → valor),
+  // sin las rehechas de los 8-K (capa 4), que no son un 10-Q/10-K
+  const pubGroups = new Map<string, Map<string, Map<string, number>>>();
+  for (const f of facts) {
+    if (f[0] === TOTAL || f[6].endsWith("R")) continue;
+    const k = `${f[0]}|${f[2]}|${f[3]}|${f[4]}`;
+    const byFiled = pubGroups.get(k) ?? pubGroups.set(k, new Map()).get(k)!;
+    (byFiled.get(f[6]) ?? byFiled.set(f[6], new Map()).get(f[6])!).set(f[1], f[5]);
+  }
   const out: SegFact[] = [];
   for (const g of groups.values()) {
     if (!g.changed) continue;
+    // Si sustituye cifras ya publicadas, debe sumar lo mismo que el informe más reciente que las
+    // publica: una reclasificación entre líneas mantiene el total (Nvidia); un cambio de perímetro no
+    // (Becton: el 10-Q posterior a la venta de un negocio da el T1 sin él y ya no cuadra con la capa 1)
+    // (sobre las líneas que tienen los dos)
+    const [x0] = g.facts;
+    const pub = pubGroups.get(`${x0[0]}|${x0[2]}|${x0[3]}|${x0[4]}`);
+    if (pub?.size) {
+      const was = pub.get([...pub.keys()].sort().pop()!)!;
+      const common = g.facts.filter((f) => was.has(f[1]));
+      const sum = common.reduce((a, f) => a + f[5], 0);
+      const prev = common.reduce((a, f) => a + was.get(f[1])!, 0);
+      if (common.length && Math.abs(sum - prev) > Math.max(2.5e6 * common.length, Math.abs(prev) * 0.005)) continue;
+    }
     out.push(...g.facts);
   }
   return out;
@@ -436,6 +458,9 @@ export function buildSegments(facts: SegFact[], annual: SecPeriod[], quarterly: 
   // sobre el T1 del 10-Q del T1, que de otro modo nunca se sustituía (ningún informe posterior repite
   // ese periodo de 3 meses).
   const implied = impliedFacts(facts, annual, quarterly);
+  // Renombres (memberAliases) solo con cifras publicadas: las implícitas llevan redondeo (32 frente a
+  // 31 M) y bastaban para separar dos nombres del mismo segmento (Colgate: Pet → Hill's Pet Nutrition)
+  const publishedFacts = facts;
   if (implied.length) facts = [...facts, ...implied];
   // Cifra más reciente por (eje, miembro, etiqueta, inicio, fin), con los renombres unificados
   // Totales publicados en cada informe: periodo → informe → etiqueta → valor
@@ -455,7 +480,7 @@ export function buildSegments(facts: SegFact[], annual: SecPeriod[], quarterly: 
     return typeof v === "number" && v > 0 ? [v] : [];
   };
   const latest = new Map<string, SegFact>();
-  for (const f of applyAliases(regionsOffSegmentAxis(facts.filter((x) => x[0] !== TOTAL)), labels)) {
+  for (const f of applyAliases(regionsOffSegmentAxis(facts.filter((x) => x[0] !== TOTAL)), labels, regionsOffSegmentAxis(publishedFacts.filter((x) => x[0] !== TOTAL)))) {
     if (AGGREGATE_MEMBER.test(f[1])) continue; // guardado antes de que el lector lo descartara
     const k = `${f[0]}|${f[1]}|${f[2]}|${f[3]}|${f[4]}`;
     const cur = latest.get(k);
@@ -465,7 +490,7 @@ export function buildSegments(facts: SegFact[], annual: SecPeriod[], quarterly: 
   const hasRecastFacts = facts.some((f) => f[6].endsWith("R"));
   const latestOrig = new Map<string, SegFact>();
   if (hasRecastFacts)
-    for (const f of applyAliases(regionsOffSegmentAxis(facts.filter((x) => x[0] !== TOTAL && !x[6].endsWith("R"))), labels)) {
+    for (const f of applyAliases(regionsOffSegmentAxis(facts.filter((x) => x[0] !== TOTAL && !x[6].endsWith("R"))), labels, regionsOffSegmentAxis(publishedFacts.filter((x) => x[0] !== TOTAL && !x[6].endsWith("R"))))) {
       const k = `${f[0]}|${f[1]}|${f[2]}|${f[3]}|${f[4]}`;
       const cur = latestOrig.get(k);
       if (!cur || f[6] >= cur[6]) latestOrig.set(k, f);
@@ -668,7 +693,12 @@ export function buildSegments(facts: SegFact[], annual: SecPeriod[], quarterly: 
         for (const st of confirmed) {
           if (!st.every((m) => mp.has(m))) continue;
           const sum = st.reduce((a, m) => a + mp.get(m)!, 0);
-          if (sum >= total * 0.9 && sum <= total * 1.003) return st;
+          if (sum < total * 0.9 || sum > total * 1.003) continue;
+          // Con las líneas nuevas del periodo si siguen sin pasar del total (CBRE separó "Critical
+          // infrastructure" en 2026: solo un periodo que cuadra la tiene; un subtotal pasaría del total)
+          const extra = vals.filter(([m, v]) => !st.includes(m) && v > 0);
+          const all = sum + extra.reduce((a, [, v]) => a + v, 0);
+          return extra.length && all <= total * 1.003 ? [...st, ...extra.map(([m]) => m)] : st;
         }
         return null;
       };
@@ -776,11 +806,11 @@ function withoutParents(
   const near = (a: number, b: number) => Math.abs(a - b) <= Math.abs(b) * 0.002 + 1e5;
   // Suma de otras dos o más líneas (Caterpillar 2016-2017: "Machinery, Energy & Transportation"
   // = Construction + Resource + Energy & Transportation), confirmado en dos periodos y con un nombre
-  // de agregado: contiene el de una de las partes o dice "total"/"reportable" (si no, las
+  // de agregado: contiene el de una de las partes o dice "total"/"reportable"/"combined"/"segments" (si no, las
   // coincidencias numéricas quitarían segmentos de verdad)
   const isSum = (id: string, v: number) => {
     const n = name(id);
-    const aggregate = /\b(total|reportable)\b/.test(n);
+    const aggregate = /\b(total|reportable|combined|segments)\b/.test(n); // FedEx: "Freight and Express Segments"
     const o = vals.filter(([k, x]) => k !== id && x > 0 && x < v);
     if (o.length < 2 || o.length > 12) return false;
     for (let mask = 1; mask < 1 << o.length; mask++) {
@@ -874,8 +904,8 @@ export function memberAliases(facts: SegFact[], labels: Record<string, string>):
 }
 
 /** Aplica los renombres: las cifras de miembros antiguos pasan al miembro actual. */
-export function applyAliases(facts: SegFact[], labels: Record<string, string>): SegFact[] {
-  const alias = memberAliases(facts, labels);
+export function applyAliases(facts: SegFact[], labels: Record<string, string>, basis: SegFact[] = facts): SegFact[] {
+  const alias = memberAliases(basis, labels);
   if (alias.size === 0) return facts;
   return facts.map((f) => {
     const t = alias.get(`${f[0]}|${f[1]}`);
