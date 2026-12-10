@@ -315,6 +315,40 @@ async function dailyFilers(date: Date, ua?: string): Promise<Set<number> | null>
   return out;
 }
 
+/** Índices diarios publicados en un trimestre (master.AAAAMMDD.idx), o null si no se pudo leer. */
+async function publishedIndexes(year: number, qtr: number, ua?: string): Promise<Set<string> | null> {
+  const r = await secFetch(`https://www.sec.gov/Archives/edgar/daily-index/${year}/QTR${qtr}/index.json`, ua);
+  if (!r.ok) {
+    await r.body?.cancel();
+    return null;
+  }
+  const j: any = await r.json().catch(() => null);
+  const items: any[] = j?.directory?.item ?? [];
+  return new Set(items.map((i) => String(i?.name ?? "")).filter((n) => n.startsWith("master.")));
+}
+
+/**
+ * 10-K/10-Q de las últimas horas según el feed "últimos informes" de la SEC (100 por tipo, casi en
+ * tiempo real). Respaldo de los índices diarios, que la SEC a veces publica con días de retraso.
+ */
+async function latestPeriodicFeed(form: "10-K" | "10-Q", ua?: string): Promise<{ cik: number; filed: string }[]> {
+  const r = await secFetch(`https://www.sec.gov/cgi-bin/browse-edgar?action=getcurrent&type=${form}&company=&dateb=&owner=include&start=0&count=100&output=atom`, ua);
+  if (!r.ok) {
+    await r.body?.cancel();
+    return [];
+  }
+  const out: { cik: number; filed: string }[] = [];
+  for (const m of (await r.text()).matchAll(/<entry>([\s\S]*?)<\/entry>/g)) {
+    const e = m[1];
+    const type = e.match(/<category[^>]*term="([^"]+)"/)?.[1];
+    if (!type || !FORMS.has(type)) continue;
+    const cik = Number(e.match(/\((\d{10})\)\s*\(Filer\)/)?.[1]);
+    const filed = e.match(/Filed:&lt;\/b&gt;\s*([\d-]+)/)?.[1];
+    if (cik && filed) out.push({ cik, filed });
+  }
+  return out;
+}
+
 export interface CronReport {
   indexed: string[];
   flagged: string[];
@@ -345,15 +379,27 @@ export async function runSecCron(db: D1Database, ua?: string, max = 12): Promise
   const done = new Set(
     (await db.prepare("SELECT key FROM sec_meta WHERE key LIKE 'index:%'").all<{ key: string }>()).results.map((r) => r.key)
   );
-  for (let back = 1; back <= 5; back++) {
+  // Antes de pedir un índice se mira si la SEC ya lo publicó (lista del trimestre): en diciembre de 2026
+  // dejó de publicarlos varios días y, como a los 3 días se daban por festivo, se perdían informes.
+  const listings = new Map<string, Set<string> | null>();
+  for (let back = 1; back <= 10; back++) {
     const d = new Date(Date.now() - back * DAY);
     const key = `index:${d.toISOString().slice(0, 10)}`;
     if (done.has(key)) continue;
     const dow = d.getUTCDay();
     if (fetchBudgetLeft() < 8) break;
-    const filers = dow === 0 || dow === 6 ? new Set<number>() : await dailyFilers(d, ua).catch((e) => { if (isBudgetError(e)) throw e; return null; });
-    // Sin índice: festivo (si ya pasaron 3 días) o aún no publicado (se reintenta luego)
-    if (!filers && back < 3) continue;
+    let filers: Set<number> | null = null;
+    if (dow === 0 || dow === 6) filers = new Set<number>();
+    else {
+      const lk = `${d.getUTCFullYear()}Q${Math.floor(d.getUTCMonth() / 3) + 1}`;
+      if (!listings.has(lk)) listings.set(lk, await publishedIndexes(d.getUTCFullYear(), Math.floor(d.getUTCMonth() / 3) + 1, ua).catch((e) => { if (isBudgetError(e)) throw e; return null; }));
+      const listed = listings.get(lk);
+      const name = `master.${d.toISOString().slice(0, 10).replace(/-/g, "")}.idx`;
+      if (!listed || listed.has(name)) filers = await dailyFilers(d, ua).catch((e) => { if (isBudgetError(e)) throw e; return null; });
+    }
+    // Sin índice: aún no publicado (se reintenta en cada ejecución) o festivo; a los 10 días se da
+    // por festivo (el feed de últimos informes y la revisión semanal cubren lo que faltara).
+    if (!filers && back < 10) continue;
     for (const cik of filers ?? []) {
       for (const t of byCik.get(cik) ?? []) {
         await db.prepare("UPDATE sec_companies SET synced_at = 0 WHERE ticker = ?").bind(t).run();
@@ -364,6 +410,22 @@ export async function runSecCron(db: D1Database, ua?: string, max = 12): Promise
     report.indexed.push(key);
   }
   await db.prepare("DELETE FROM sec_meta WHERE key LIKE 'index:%' AND updated_at < ?").bind(Date.now() - 30 * DAY).run();
+
+  // 2b. Feed de últimos 10-K/10-Q, dos veces por hora: marca a quien presentó algo posterior a lo guardado
+  const minute = new Date().getUTCMinutes();
+  if ((minute < 10 || (minute >= 30 && minute < 40)) && fetchBudgetLeft() >= 10) {
+    const feed = [...(await latestPeriodicFeed("10-Q", ua)), ...(await latestPeriodicFeed("10-K", ua))];
+    const lastFiled = new Map(
+      (await db.prepare("SELECT ticker, last_filed FROM sec_companies").all<{ ticker: string; last_filed: string | null }>()).results.map((r) => [r.ticker, r.last_filed ?? ""])
+    );
+    for (const { cik, filed } of feed) {
+      for (const t of byCik.get(cik) ?? []) {
+        if ((lastFiled.get(t) ?? "") >= filed || report.flagged.includes(t)) continue;
+        await db.prepare("UPDATE sec_companies SET synced_at = 0 WHERE ticker = ?").bind(t).run();
+        report.flagged.push(t);
+      }
+    }
+  }
 
   // 3. Cola: sin cargar o marcadas primero; luego revisión semanal (universo y consultadas en 60 días)
   const queue = (
