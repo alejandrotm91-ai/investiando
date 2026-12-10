@@ -54,6 +54,16 @@ export interface ReorgInfo {
   lastOldFiled: string;
   checked?: string[]; // 8-K ya puntuados
   best?: Candidate; // el mejor hasta ahora (la búsqueda puede repartirse entre ejecuciones)
+  scored?: Candidate[]; // todos los anexos con puntuación suficiente, por si el mejor se rechaza
+  tried?: string[]; // anexos ya extraídos y rechazados (url del documento)
+}
+
+/** Mejor candidato aún sin probar. */
+function nextCandidate(info: ReorgInfo): Candidate | undefined {
+  const tried = new Set(info.tried ?? []);
+  return (info.scored ?? [])
+    .filter((c) => c.score >= MIN_SCORE && !tried.has(c.docs[0]))
+    .sort((a, b) => b.score - a.score || b.filed.localeCompare(a.filed))[0];
 }
 
 export function detectReorgs(facts: SegFact[], labels: Record<string, string>, data: SegmentData): ReorgInfo[] {
@@ -200,7 +210,9 @@ export async function scoreCandidates(cik: number, info: ReorgInfo, ua?: string)
     for (const d of docs) {
       const text = await exhibitTexts([d], ua);
       const score = text ? recastScore(text, info, /\b2\.02\b/.test(f.items) && docs.length === 1) : 0;
-      if (score > (info.best?.score ?? 0)) info.best = { accn: f.accn, filed: f.filed, score, docs: [d], instance };
+      const cand = { accn: f.accn, filed: f.filed, score, docs: [d], instance };
+      if (score >= MIN_SCORE) info.scored = [...(info.scored ?? []).filter((c) => c.docs[0] !== d), cand];
+      if (score > (info.best?.score ?? 0) && !(info.tried ?? []).includes(d)) info.best = cand;
     }
     checked.add(f.accn);
     info.checked = [...checked];
@@ -298,7 +310,8 @@ export function validateRecast(
   current: SegmentData,
   annual: SecPeriod[],
   quarterly: SecPeriod[],
-  key: string
+  key: string,
+  asFiled?: (member: string, start: string, end: string) => number | undefined
 ): { ok: boolean; checks: RecastCheck[]; facts: SegFact[] } {
   const checks: RecastCheck[] = [];
   const facts: SegFact[] = [];
@@ -343,13 +356,33 @@ export function validateRecast(
       checks.push({ name: `${label}: cobertura como en los periodos nuevos`, ok: Math.abs(c - refCover) <= 0.03, detail: `${c.toFixed(3)} vs ${refCover.toFixed(3)}` });
     }
     // Coincidencia con lo que publican directamente (sin T4 calculado) informes posteriores al 8-K
+    // Coincidencia con el 10-Q/10-K presentado junto al 8-K (misma clasificación que el 8-K)
+    let sameDate: RecastCheck | null = null;
+    if (asFiled) {
+      const cmp = p.lines
+        .map((l) => ({ l, v: asFiled(idOf.get(l.name) ?? "", ref.startDate, ref.date) }))
+        .filter((x): x is { l: Line; v: number } => x.v !== undefined);
+      if (cmp.length) {
+        const bad = cmp.filter((x) => !near(x.l.revenue, x.v, 0.005));
+        sameDate = { name: `${label}: igual que el informe de la misma fecha`, ok: bad.length === 0, detail: bad.map((x) => `${x.l.name} ${x.l.revenue} vs ${x.v}`).join("; ") || "coincide" };
+        checks.push(sameDate);
+      }
+    }
     const pub = newPeriods.find((q) => q.date === ref.date && q.kind === kind && !q.derived && (q.src ?? "") > key);
     if (pub) {
       const bad = p.lines.filter((l) => {
         const v = pub.revenue[idOf.get(l.name) ?? ""];
         return v !== undefined && !near(l.revenue, v, 0.005);
       });
-      checks.push({ name: `${label}: igual que el 10-Q nuevo`, ok: bad.length === 0, detail: bad.map((l) => `${l.name} ${l.revenue} vs ${pub.revenue[idOf.get(l.name)!]}`).join("; ") || "coincide" });
+      // Si coincide con el informe de su misma fecha, la diferencia es una reclasificación posterior
+      // (Nvidia movió clientes entre Hyperscale y AI Clouds en el T2 FY27): vale, y en ese periodo
+      // manda el informe posterior (las cifras del 8-K ceden ante él en la capa 2)
+      const reclassified = bad.length > 0 && sameDate?.ok === true;
+      checks.push({
+        name: `${label}: igual que el 10-Q nuevo`,
+        ok: bad.length === 0 || reclassified,
+        detail: (reclassified ? "reclasificado después (manda el informe posterior): " : "") + (bad.map((l) => `${l.name} ${l.revenue} vs ${pub.revenue[idOf.get(l.name)!]}`).join("; ") || "coincide"),
+      });
     }
     if (info.oldPeriods.includes(`${kind}${ref.date}`)) useful++;
     for (const l of p.lines) {
@@ -400,9 +433,14 @@ export async function processRecast(db: D1Database, env: ClaudeEnv & { SEC_USER_
     }
     const best = info.best!;
     const fin = await getSecFinancials(db, row.ticker, { syncIfMissing: false });
-    const seg = await db.prepare("SELECT data FROM sec_segments WHERE ticker = ?").bind(row.ticker).first<{ data: string | null }>();
+    const seg = await db.prepare("SELECT data, facts FROM sec_segments WHERE ticker = ?").bind(row.ticker).first<{ data: string | null; facts: string | null }>();
     if (!fin || !seg?.data) throw new Error("Faltan los datos de la capa 1 o 2");
     const key = recastKey(row.filed);
+    // Cifras del 10-Q/10-K presentado con el 8-K (hasta 3 días antes o 7 después)
+    const segFacts: SegFact[] = (() => { try { return JSON.parse(seg.facts ?? "[]"); } catch { return []; } })();
+    const lo = addDays(row.filed, -3), hi = addDays(row.filed, 7);
+    const asFiled = (member: string, start: string, end: string) =>
+      segFacts.find((f) => f[0] === info.axis && f[1] === member && f[2] === info.tag && f[3] === start && f[4] === end && f[6] >= lo && f[6] <= hi)?.[5];
 
     // 1) XBRL del 8-K, si lo trae (gratis y exacto)
     let extract: RecastExtract | null = null;
@@ -419,7 +457,7 @@ export async function processRecast(db: D1Database, env: ClaudeEnv & { SEC_USER_
         for (const prefer of ["ops", "plain"] as const) {
           const x = fromXbrl(xml, info, fin.annual, fin.quarterly, prefer);
           if (!x) continue;
-          const fails = validateRecast(x.extract, info, current, fin.annual, fin.quarterly, key).checks.filter((c) => !c.ok).length;
+          const fails = validateRecast(x.extract, info, current, fin.annual, fin.quarterly, key, asFiled).checks.filter((c) => !c.ok).length;
           if (fails < bestFails) {
             bestFails = fails;
             extract = x.extract;
@@ -448,7 +486,23 @@ export async function processRecast(db: D1Database, env: ClaudeEnv & { SEC_USER_
       extract = { ...r.data, source: "claude" };
       usage = r.usage;
     }
-    const v = validateRecast(extract, info, JSON.parse(seg.data), fin.annual, fin.quarterly, key);
+    const v = validateRecast(extract, info, JSON.parse(seg.data), fin.annual, fin.quarterly, key, asFiled);
+    // Rechazado: se prueba el siguiente anexo candidato (Nvidia: el comentario del T2 puntuaba más que
+    // el del T1, pero solo el del T1 traía periodos con la estructura antigua)
+    if (!v.ok) {
+      info.tried = [...new Set([...(info.tried ?? []), best.docs[0]])];
+      const next = nextCandidate(info);
+      if (next) {
+        info.best = next;
+        await set({
+          status: "pending", accn: next.accn, filed: next.filed, doc_url: next.docs[0] ?? null, info: JSON.stringify(info),
+          checks: JSON.stringify(v.checks),
+          error: `Rechazado ${best.accn}: ${v.checks.filter((c) => !c.ok).map((c) => `${c.name}: ${c.detail}`).join(" | ")}`.slice(0, 500),
+          updated_at: 0,
+        });
+        return "pending";
+      }
+    }
     // Con XBRL entran todas sus cifras (también los acumulados, para calcular el T4); con Claude, las validadas
     const facts = extract.source === "xbrl" ? extra : v.facts;
     await set({

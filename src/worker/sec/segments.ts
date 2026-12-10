@@ -368,12 +368,75 @@ function bestSubset(vals: [string, number][], target: number, confirmParent: (pa
   return list.filter((_, i) => best & (1 << i)).map(([id]) => id);
 }
 
+/**
+ * Acumulado anterior implícito en cada informe (acumulado hasta el trimestre − ese trimestre). Cuenta
+ * como cifra publicada por ese informe (sale de un solo informe, no mezcla estructuras).
+ */
+function impliedFacts(facts: SegFact[], annual: SecPeriod[], quarterly: SecPeriod[]): SegFact[] {
+  const fyStart = new Map<number, string>();
+  for (const a of annual) fyStart.set(a.fiscalYear, a.startDate);
+  for (const q of quarterly) if (q.fiscalQuarter === 1 && !fyStart.has(q.fiscalYear)) fyStart.set(q.fiscalYear, q.startDate);
+  // fin de trimestre → [inicio del ejercicio, fin del trimestre anterior del mismo ejercicio]
+  const prevOf = new Map<string, [string, string]>();
+  const byYear = new Map<number, SecPeriod[]>();
+  for (const q of quarterly) byYear.set(q.fiscalYear, [...(byYear.get(q.fiscalYear) ?? []), q]);
+  for (const [fy, qs] of byYear) {
+    const fs = fyStart.get(fy);
+    if (!fs) continue;
+    qs.sort((a, b) => a.date.localeCompare(b.date));
+    for (let i = 1; i < qs.length; i++) prevOf.set(qs[i].date, [fs, qs[i - 1].date]);
+  }
+  const key = (f: SegFact, start: string, end: string) => `${f[0]}|${f[1]}|${f[2]}|${start}|${end}|${f[6]}`;
+  const have = new Map<string, SegFact>();
+  // Cifras publicadas de cada periodo (de cualquier informe): la implícita solo las sustituye si
+  // difiere más que el redondeo (restar cifras redondeadas a millones descuadra 1-2 M)
+  const published = new Map<string, number[]>();
+  for (const f of facts) {
+    if (f[0] === TOTAL) continue;
+    have.set(key(f, f[3], f[4]), f);
+    const pk = `${f[0]}|${f[1]}|${f[2]}|${f[3]}|${f[4]}`;
+    (published.get(pk) ?? published.set(pk, []).get(pk)!).push(f[5]);
+  }
+  // Por grupo (eje, etiqueta, periodo, informe): si alguna línea cambia de verdad (reclasificación),
+  // entran todas las del grupo, para no mezclar líneas de dos informes; si ninguna, ninguna
+  const groups = new Map<string, { facts: SegFact[]; changed: boolean }>();
+  for (const f of facts) {
+    if (f[0] === TOTAL) continue;
+    const prev = prevOf.get(f[4]);
+    if (!prev || f[3] !== prev[0]) continue; // no es un acumulado del ejercicio
+    const q = have.get(key(f, nextDay(prev[1]), f[4]));
+    if (!q || have.has(key(f, prev[0], prev[1]))) continue; // sin su trimestre, o el informe ya lo publica
+    const v = f[5] - q[5];
+    const pub = published.get(`${f[0]}|${f[1]}|${f[2]}|${prev[0]}|${prev[1]}`) ?? [];
+    const changed = !pub.some((p) => Math.abs(p - v) <= Math.max(2.5e6, Math.abs(p) * 0.001));
+    const x: SegFact = [f[0], f[1], f[2], prev[0], prev[1], v, f[6]];
+    const gk = `${f[0]}|${f[2]}|${prev[0]}|${prev[1]}|${f[6]}`;
+    const g = groups.get(gk) ?? groups.set(gk, { facts: [], changed: false }).get(gk)!;
+    g.facts.push(x);
+    // Una línea sin cifra publicada para ese periodo (fuera de lo guardado) también cuenta como nueva
+    if (changed) g.changed = true;
+  }
+  const out: SegFact[] = [];
+  for (const g of groups.values()) {
+    if (!g.changed) continue;
+    out.push(...g.facts);
+  }
+  return out;
+}
+
 interface PeriodRef { date: string; start: string; kind: "Q" | "FY"; fiscalYear: number; fiscalQuarter: number | null; total: number | null }
 
 /**
  * Agrupa las cifras por periodo (calendario fiscal de la capa 1) y elige el desglose de cada eje.
  */
 export function buildSegments(facts: SegFact[], annual: SecPeriod[], quarterly: SecPeriod[], labels: Record<string, string>, asOf: string | null, recasts: RecastRef[] = []): SegmentData {
+  // Acumulados implícitos: en cada informe, acumulado − su último trimestre = acumulado anterior según
+  // ese informe. El 10-Q del T2 define así el T1 (y el del año anterior) con su clasificación: si la
+  // empresa reclasifica (Nvidia movió clientes entre Hyperscale y AI Clouds en el T2 FY27), manda
+  // sobre el T1 del 10-Q del T1, que de otro modo nunca se sustituía (ningún informe posterior repite
+  // ese periodo de 3 meses).
+  const implied = impliedFacts(facts, annual, quarterly);
+  if (implied.length) facts = [...facts, ...implied];
   // Cifra más reciente por (eje, miembro, etiqueta, inicio, fin), con los renombres unificados
   // Totales publicados en cada informe: periodo → informe → etiqueta → valor
   const reported = new Map<string, Map<string, Map<string, number>>>();
@@ -408,10 +471,14 @@ export function buildSegments(facts: SegFact[], annual: SecPeriod[], quarterly: 
       if (!cur || f[6] >= cur[6]) latestOrig.set(k, f);
     }
   let fromOrig = false;
+  let usedRecast = false; // el último cálculo usó alguna cifra de un 8-K rehecho
+  let usedOldest = ""; // informe más antiguo entre las cifras del último cálculo
   // `usedFiled`: fecha del informe más reciente entre las cifras usadas en el último cálculo
   let usedFiled = "";
   const val = (axis: string, member: string, tag: string, start: string, end: string) => {
     const f = (fromOrig ? latestOrig : latest).get(`${axis}|${member}|${tag}|${start}|${end}`);
+    if (f && f[6].endsWith("R")) usedRecast = true;
+    if (f && (!usedOldest || f[6] < usedOldest)) usedOldest = f[6];
     if (f && f[6] > usedFiled) usedFiled = f[6];
     return f?.[5];
   };
@@ -432,9 +499,34 @@ export function buildSegments(facts: SegFact[], annual: SecPeriod[], quarterly: 
   // Valor de un miembro en un periodo: directo; si no, acumulado − acumulado anterior (T4 = año − 9M)
   let usedDerived = false;
   const periodValue = (axis: string, member: string, tag: string, p: PeriodRef): number | undefined => {
+    const outerFiled = usedFiled;
+    usedFiled = "";
     const direct = val(axis, member, tag, p.start, p.date);
-    if (direct !== undefined || p.kind === "FY") return direct;
+    const directFiled = usedFiled;
+    usedFiled = outerFiled > directFiled ? outerFiled : directFiled;
+    if (p.kind === "FY") return direct;
+    // Una cifra directa de un 8-K rehecho (capa 4, fecha + "R") cede ante el cálculo con informes
+    // posteriores (el 10-K siguiente trae el ejercicio con la clasificación vigente: T4 = año − 9M)
+    if (direct !== undefined && !directFiled.endsWith("R")) return direct;
+    const keepDerived = usedDerived;
+    const keepFiled = usedFiled;
+    usedFiled = "";
+    usedRecast = false;
+    usedOldest = "";
+    const d = derivedValue(axis, member, tag, p);
+    const dFiled = usedFiled;
+    // Solo si todas las cifras del cálculo son de informes posteriores al 8-K (ninguna del propio 8-K,
+    // que daría la misma cifra, ni de antes, que podría ser de la estructura antigua)
+    if (direct !== undefined && !(d !== undefined && !usedRecast && usedOldest > directFiled)) {
+      usedDerived = keepDerived;
+      usedFiled = keepFiled;
+      return direct;
+    }
     usedDerived = true;
+    usedFiled = keepFiled > dFiled ? keepFiled : dFiled;
+    return d;
+  };
+  const derivedValue = (axis: string, member: string, tag: string, p: PeriodRef): number | undefined => {
     const fs = fyStart.get(p.fiscalYear);
     const qs = qByYear.get(p.fiscalYear) ?? [];
     const i = qs.findIndex((q) => q.date === p.date);
