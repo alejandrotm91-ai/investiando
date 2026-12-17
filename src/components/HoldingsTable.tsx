@@ -284,6 +284,30 @@ type BasisRow =
   | { kind: "pos"; pos: Position; idx: number }
   | { kind: "group"; level: "sector" | "subsector"; label: string; count: number; mktValue: number; weight: number; dailyPnL: number; returnAmt: number; cost: number; dividend: number };
 
+/** Clave de ticker sin puntos ni guiones (BRK.B = BRK-B). */
+export const activityKey = (t: string) => t.toUpperCase().replace(/[.\-/ ]/g, "");
+
+/** Actividad 13F ("Buy", "Add 12.44%", "Reduce 5.70%", "Hold") traducida y con su color. */
+export const activityBadge = (activity: string | undefined, language: "EN" | "ES") => {
+  if (!activity) return null;
+  const m = /^(Buy|Add|Reduce|Hold)\s*([\d.]+)?%?$/i.exec(activity.trim());
+  const kind = (m?.[1] || "").toLowerCase();
+  const pct = m?.[2] ? Number(m[2]) : null;
+  const pctTxt = pct === null ? "" : ` ${language === "EN" ? pct.toFixed(1) : pct.toFixed(1).replace(".", ",")}%`;
+  const label =
+    kind === "buy" ? (language === "EN" ? "New" : "Nueva")
+    : kind === "add" ? `${language === "EN" ? "Add" : "Aumenta"}${pctTxt}`
+    : kind === "reduce" ? `${language === "EN" ? "Reduce" : "Reduce"}${pctTxt}`
+    : kind === "hold" ? (language === "EN" ? "Hold" : "Mantiene")
+    : activity;
+  const cls =
+    kind === "buy" ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+    : kind === "add" ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
+    : kind === "reduce" ? "bg-rose-500/10 text-rose-400 border-rose-500/20"
+    : "bg-slate-500/10 text-slate-400 border-slate-500/20";
+  return { label, cls };
+};
+
 const formatTotalDividend = (pos: Position, isReadOnly?: boolean): string => {
   if (pos.isCash) return "—";
   const rate = getDividendPerShare(pos);
@@ -990,6 +1014,9 @@ interface HoldingsTableProps {
   // Botón "Informe IA" a la izquierda del interruptor Basis/Valuation/… (solo en las carteras del usuario)
   onOpenAIReport?: () => void;
   theme?: "light" | "dark";
+  // Superinversores: actividad del último 13F frente al anterior, por ticker (columna "13F" en Basis)
+  activityByTicker?: Record<string, string>;
+  activityTitle?: string;
 }
 
 export const HealthMetricsTooltip = ({
@@ -1088,7 +1115,11 @@ export default function HoldingsTable({
   financialsMap: propFinancialsMap,
   onOpenAIReport,
   theme = "dark",
+  activityByTicker,
+  activityTitle,
 }: HoldingsTableProps) {
+  const showActivity = !!activityByTicker && Object.keys(activityByTicker).length > 0;
+  const activityOfPos = (t: string) => activityByTicker?.[activityKey(t)];
   const [viewMode, setViewMode] = useState<"table" | "cards">(() => {
     if (typeof window !== "undefined" && window.innerWidth < 768) {
       return "cards";
@@ -3243,6 +3274,11 @@ export default function HoldingsTable({
                     {sortTh("avgCost", language === "EN" ? "Avg Cost" : "Costo Prom.")}
                     {sortTh("mktValue", language === "EN" ? "Mkt Value" : "Val. Mercado")}
                     {sortTh("weight", language === "EN" ? "Weight" : "Peso")}
+                    {showActivity && (
+                      <th className="py-2 px-1 md:px-2 text-center whitespace-nowrap" title={activityTitle}>
+                        {language === "EN" ? "13F Activity" : "Actividad 13F"}
+                      </th>
+                    )}
                     {sortTh("dailyPnL", language === "EN" ? "Daily P&L" : "P&L Diario")}
                     {sortTh("chgPct", language === "EN" ? "Change %" : "Cambio %")}
                     {sortTh("returnAmt", language === "EN" ? "Return $" : "Retorno $")}
@@ -3293,8 +3329,9 @@ export default function HoldingsTable({
                           ({row.count})
                         </span>
                       </td>
-                      <td className="py-2 px-1 md:px-2 text-right font-mono font-bold text-[11px] md:text-xs">{formatCurrency(row.mktValue)}</td>
+                      <td className="py-2 px-1 md:px-2 text-right font-mono font-bold text-[11px] md:text-xs">{formatValuation(row.mktValue)}</td>
                       <td className="py-2 px-1 md:px-2 text-right font-mono text-[11px] md:text-xs">{row.weight.toFixed(1)}%</td>
+                      {showActivity && <td className="py-2 px-1 md:px-2" />}
                       <td className={`py-2 px-1 md:px-2 text-right font-mono text-[11px] md:text-xs ${row.dailyPnL >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
                         {row.dailyPnL >= 0 ? "+" : ""}
                         {formatStockValue(row.dailyPnL)}
@@ -3307,7 +3344,7 @@ export default function HoldingsTable({
                       <td className={`py-2 px-1 md:px-2 text-right font-mono text-[11px] md:text-xs ${up ? "text-emerald-400" : "text-rose-400"}`}>
                         {row.cost > 0 ? formatPercent((row.returnAmt / row.cost) * 100) : "—"}
                       </td>
-                      <td className="py-2 px-1 md:px-2 text-right font-mono text-[11px] md:text-xs text-emerald-400">{row.dividend > 0 ? formatCurrency(row.dividend) : "—"}</td>
+                      <td className="py-2 px-1 md:px-2 text-right font-mono text-[11px] md:text-xs text-emerald-400">{row.dividend > 0 ? formatValuation(row.dividend) : "—"}</td>
                     </tr>
                   );
                 }
@@ -3425,6 +3462,18 @@ export default function HoldingsTable({
                         <td className="py-2.5 px-1 md:px-2 text-right font-mono text-emerald-400 font-bold">
                           {formatNumber(pos.weight, 1)}%
                         </td>
+
+                        {/* Actividad 13F (superinversores) */}
+                        {showActivity && (
+                          <td className="py-2.5 px-1 md:px-2 text-center">
+                            {(() => {
+                              const b = activityBadge(activityOfPos(pos.ticker), language);
+                              return b ? (
+                                <span className={`inline-block px-1.5 py-0.5 rounded-md border text-[10px] md:text-[11px] font-semibold whitespace-nowrap ${b.cls}`}>{b.label}</span>
+                              ) : <span className="text-slate-500">—</span>;
+                            })()}
+                          </td>
+                        )}
 
                         {/* Daily P&L */}
                         <td className="py-2.5 px-1 md:px-2 text-right font-mono">
@@ -3724,6 +3773,7 @@ export default function HoldingsTable({
                       <td className="py-3 px-1 md:px-2 text-right font-mono text-emerald-400 font-extrabold">
                         100.0%
                       </td>
+                      {showActivity && <td className="py-3 px-1 md:px-2" />}
                       <td className="py-3 px-1 md:px-2 text-right font-mono">
                         <span className={`inline-block px-1.5 py-0.5 rounded font-bold ${
                           totalDailyPnL >= 0 ? "text-emerald-400" : "text-rose-400"
@@ -3908,9 +3958,15 @@ export default function HoldingsTable({
                         </p>
                       </div>
                     </div>
-                    <span className="text-xs font-mono px-2 py-1 rounded-lg bg-emerald-500/10 text-emerald-400 font-bold shrink-0">
-                      {formatNumber(pos.weight, 1)}% {language === "EN" ? "Weight" : "Peso"}
-                    </span>
+                    <div className="flex flex-col items-end gap-1 shrink-0">
+                      <span className="text-xs font-mono px-2 py-1 rounded-lg bg-emerald-500/10 text-emerald-400 font-bold">
+                        {formatNumber(pos.weight, 1)}% {language === "EN" ? "Weight" : "Peso"}
+                      </span>
+                      {showActivity && (() => {
+                        const b = activityBadge(activityOfPos(pos.ticker), language);
+                        return b ? <span className={`px-1.5 py-0.5 rounded-md border text-[10px] font-semibold whitespace-nowrap ${b.cls}`} title={activityTitle}>13F · {b.label}</span> : null;
+                      })()}
+                    </div>
                   </div>
 
                   {holdingsTabMode === "basis" ? (

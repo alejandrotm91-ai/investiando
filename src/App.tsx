@@ -2,7 +2,8 @@ import React, { useState, useEffect, useCallback, useMemo, useRef } from "react"
 import { Holding, Position, PortfolioData, TabType, SidebarTabType, UserPortfolio } from "./types";
 import { getMarketStatus } from "./utils/market";
 import SummaryDashboard from "./components/SummaryDashboard";
-import HoldingsTable, { registerTickerProfiles } from "./components/HoldingsTable";
+import HoldingsTable, { registerTickerProfiles, activityKey } from "./components/HoldingsTable";
+import SuperinvestorSoldPanel from "./components/SuperinvestorSoldPanel";
 import { loadFundScores } from "./utils/etf";
 import AnalystInsights from "./components/AnalystInsights";
 import StockScorecard from "./components/StockScorecard";
@@ -659,6 +660,23 @@ export default function App() {
     }
     return SUPERINVESTORS[selectedPortfolioId]?.holdings || [];
   }, [selectedPortfolioId, userPortfolios, activeUserPortfolioId, superinvestorDataVersion]);
+
+  // Actividad del último 13F frente al anterior (columna en Holdings) y posiciones vendidas del todo
+  const superinvestorActivity = useMemo(() => {
+    const si = selectedPortfolioId !== "user" ? SUPERINVESTORS[selectedPortfolioId] : undefined;
+    if (!si?.previousPeriod) return { map: undefined, sold: undefined, title: undefined };
+    const map: Record<string, string> = {};
+    for (const h of si.holdings || []) if (h.activity) map[activityKey(h.ticker)] = h.activity;
+    const short = (p?: string | null) => {
+      if (!p) return "";
+      const d = /^(\d{4})-(\d{2})-\d{2}$/.exec(p.trim());
+      return d ? `Q${Math.ceil(Number(d[2]) / 3)} ${d[1]}` : p.replace(/\s*\(.*\)\s*$/, "");
+    };
+    const title = language === "EN"
+      ? `Change in shares, ${short(si.period)} vs ${short(si.previousPeriod)} (SEC 13F)`
+      : `Cambio en acciones, ${short(si.period)} frente a ${short(si.previousPeriod)} (13F de la SEC)`;
+    return { map, sold: si.sold, title };
+  }, [selectedPortfolioId, superinvestorDataVersion, language]);
 
   // Reset activeTab if superinvestor view is selected and current tab is not available
   useEffect(() => {
@@ -1762,16 +1780,29 @@ export default function App() {
                     )}
 
                     {activeTab === "holdings" && (
-                      <HoldingsTable
-                        positions={displayPositions}
-                        loading={loading}
-                        onEditHoldings={() => setShowEditModal(true)}
-                        language={language}
-                        isReadOnly={true}
-                        initialTabMode={holdingsTabMode}
-                        onTabModeChange={(mode) => setHoldingsTabMode(mode)}
-                        financialsMap={financialsMap}
-                      />
+                      <>
+                        <HoldingsTable
+                          positions={displayPositions}
+                          loading={loading}
+                          onEditHoldings={() => setShowEditModal(true)}
+                          language={language}
+                          isReadOnly={true}
+                          initialTabMode={holdingsTabMode}
+                          onTabModeChange={(mode) => setHoldingsTabMode(mode)}
+                          financialsMap={financialsMap}
+                          activityByTicker={superinvestorActivity.map}
+                          activityTitle={superinvestorActivity.title}
+                        />
+                        {holdingsTabMode === "basis" && superinvestorActivity.sold && (
+                          <SuperinvestorSoldPanel
+                            sold={superinvestorActivity.sold}
+                            period={SUPERINVESTORS[selectedPortfolioId]?.period}
+                            previousPeriod={SUPERINVESTORS[selectedPortfolioId]?.previousPeriod}
+                            language={language}
+                            theme={theme}
+                          />
+                        )}
+                      </>
                     )}
 
                     {activeTab === "analysis" && (
