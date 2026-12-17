@@ -5,8 +5,8 @@ import React, { useState } from "react";
 // LEGAL_NAME y CONTACT: datos del titular, a completar antes de pasar a producción.
 
 export const LEGAL_NAME = "investiando.app";
-export const CONTACT = "Ayuda y Soporte (dentro de la app)";
-const UPDATED = "2026-11-16";
+export const CONTACT = "hola@investiando.app";
+const UPDATED = "2026-12-17";
 
 type Kind = "terms" | "privacy" | "refunds";
 type Lang = "EN" | "ES";
@@ -46,7 +46,7 @@ const DOCS: Record<Kind, Record<Lang, { title: string; sections: [string, string
         ["2. Pagos", ["No vemos ni guardamos los datos de tu tarjeta. Los pagos los gestiona Paddle, que nos informa del estado de tu suscripción (prueba, activa, cancelada) y de un identificador de cliente."]],
         ["3. Para qué los usamos", ["Para darte el servicio, mantener tu cuenta, enviarte correos de verificación y recuperación de contraseña y avisos importantes sobre el servicio. No vendemos tus datos."]],
         ["4. Proveedores", ["Cloudflare (alojamiento y base de datos), Paddle (pagos), el proveedor de correo con el que enviamos los avisos y Anthropic (funciones con IA, que reciben solo los datos necesarios para cada consulta)."]],
-        ["5. Tus derechos", ["Puedes pedir acceso, corrección o eliminación de tus datos, y la baja de tu cuenta, desde la sección de Ayuda y Soporte. Conservamos los datos mientras tengas cuenta y los borramos cuando la eliminas, salvo los que la ley obligue a conservar."]],
+        ["5. Tus derechos", ["Puedes pedir acceso, corrección o eliminación de tus datos, y la baja de tu cuenta, escribiendo a hola@investiando.app o desde la sección de Ayuda y Soporte. Conservamos los datos mientras tengas cuenta y los borramos cuando la eliminas, salvo los que la ley obligue a conservar."]],
         ["6. Cookies", ["Usamos una cookie de sesión necesaria para mantenerte conectado y el almacenamiento local del navegador para tus preferencias. No usamos cookies publicitarias."]],
       ],
     },
@@ -57,7 +57,7 @@ const DOCS: Record<Kind, Record<Lang, { title: string; sections: [string, string
         ["2. Payments", ["We never see or store your card details. Payments are handled by Paddle, which tells us your subscription status (trial, active, cancelled) and a customer identifier."]],
         ["3. How we use it", ["To provide the service, keep your account, send verification and password-reset emails and important service notices. We do not sell your data."]],
         ["4. Providers", ["Cloudflare (hosting and database), Paddle (payments), our email provider and Anthropic (AI features, which receive only the data needed for each request)."]],
-        ["5. Your rights", ["You can ask to access, correct or delete your data, or close your account, from the Help and Support section. We keep data while you have an account and delete it when you close it, except where the law requires otherwise."]],
+        ["5. Your rights", ["You can ask to access, correct or delete your data, or close your account, by writing to hola@investiando.app or from the Help and Support section. We keep data while you have an account and delete it when you close it, except where the law requires otherwise."]],
         ["6. Cookies", ["We use one session cookie needed to keep you signed in and the browser's local storage for your preferences. We do not use advertising cookies."]],
       ],
     },
@@ -67,7 +67,7 @@ const DOCS: Record<Kind, Record<Lang, { title: string; sections: [string, string
       title: "Política de reembolsos",
       sections: [
         ["Prueba gratis", ["El plan Pro empieza con 7 días gratis. Si cancelas antes de que termine, no se te cobra nada."]],
-        ["Reembolsos", ["Si no estás satisfecho, puedes pedir el reembolso completo de cualquier cobro en los 14 días siguientes. Pídelo desde el enlace de tu factura de Paddle o desde la sección de Ayuda y Soporte; el reembolso se hace al mismo medio de pago.", "Al cancelar, el acceso Pro continúa hasta el final del periodo ya pagado; fuera del plazo de 14 días no se reembolsan los periodos parciales."]],
+        ["Reembolsos", ["Si no estás satisfecho, puedes pedir el reembolso completo de cualquier cobro en los 14 días siguientes. Pídelo desde el enlace de tu factura de Paddle o escribiendo a hola@investiando.app; el reembolso se hace al mismo medio de pago.", "Al cancelar, el acceso Pro continúa hasta el final del periodo ya pagado; fuera del plazo de 14 días no se reembolsan los periodos parciales."]],
         ["Quién procesa el pago", ["Los pagos y reembolsos los procesa Paddle.com, nuestro revendedor autorizado."]],
       ],
     },
@@ -75,7 +75,7 @@ const DOCS: Record<Kind, Record<Lang, { title: string; sections: [string, string
       title: "Refund Policy",
       sections: [
         ["Free trial", ["The Pro plan starts with a 7-day free trial. Cancel before it ends and you won't be charged."]],
-        ["Refunds", ["If you're not satisfied, you can request a full refund of any charge within 14 days. Request it from the link on your Paddle invoice or from the Help and Support section; refunds go back to the original payment method.", "When you cancel, Pro access continues until the end of the paid period; after the 14-day window partial periods are not refunded."]],
+        ["Refunds", ["If you're not satisfied, you can request a full refund of any charge within 14 days. Request it from the link on your Paddle invoice or by writing to hola@investiando.app; refunds go back to the original payment method.", "When you cancel, Pro access continues until the end of the paid period; after the 14-day window partial periods are not refunded."]],
         ["Who processes payments", ["Payments and refunds are processed by Paddle.com, our authorized reseller."]],
       ],
     },
