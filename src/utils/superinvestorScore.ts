@@ -1,4 +1,4 @@
-import { SuperinvestorMeta, SUPERINVESTORS } from "../superinvestors";
+import { SuperinvestorMeta, SUPERINVESTORS, getSuperinvestorDataVersion } from "../superinvestors";
 import { calculatePortfolioScoreFromMatrix, getStockScore, UnifiedStockScore } from "./stockScoresMatrix";
 import { getScoreBenchmarkVersion } from "./scoreBenchmarks";
 
@@ -50,9 +50,10 @@ export function calculateFundScore(si: SuperinvestorMeta): SuperinvestorScoreInf
 
 // Se recalculan cuando cambia la referencia de datos reales (scoreBenchmarks): antes se calculaban
 // una sola vez al cargar, con datos inventados
-let cache: { v: number; scores: Record<string, SuperinvestorScoreInfo>; combined: SuperinvestorScoreInfo } | null = null;
+let cache: { v: string; scores: Record<string, SuperinvestorScoreInfo>; combined: SuperinvestorScoreInfo } | null = null;
 function current() {
-  const v = getScoreBenchmarkVersion();
+  // Se rehace al cambiar la referencia del score o las carteras (13F nuevo de la SEC)
+  const v = `${getScoreBenchmarkVersion()}:${getSuperinvestorDataVersion()}`;
   if (cache && cache.v === v) return cache;
   const scores = Object.keys(SUPERINVESTORS).reduce((acc, key) => {
     acc[key] = calculateFundScore(SUPERINVESTORS[key]);

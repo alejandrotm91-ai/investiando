@@ -42,3 +42,21 @@ export const SUPERINVESTORS: Record<string, SuperinvestorMeta> = {
   coleman,
   aschenbrenner
 };
+
+// Carteras al día desde los 13F de la SEC (GET /api/superinvestors/holdings en el navegador; en el
+// servidor, apply13F antes de las rutas /api/superinvestors/*). Sustituye en el sitio los datos fijos
+// de cada gestora con datos de la SEC; los cálculos en caché miran getSuperinvestorDataVersion().
+let dataVersion = 0;
+export const getSuperinvestorDataVersion = () => dataVersion;
+export function applySuperinvestorUpdates(updates: Record<string, Partial<SuperinvestorMeta>>): boolean {
+  let changed = false;
+  for (const [key, u] of Object.entries(updates || {})) {
+    const si = SUPERINVESTORS[key];
+    if (!si || !u?.holdings?.length) continue;
+    if (si.accessions && u.accessions && si.accessions.join() === u.accessions.join() && si.holdings.length === u.holdings.length) continue;
+    Object.assign(si, u);
+    changed = true;
+  }
+  if (changed) dataVersion++;
+  return changed;
+}

@@ -115,8 +115,16 @@ function ScoreDonut({
   );
 }
 
+
+// Trimestre del 13F de cada gestora ("Q3 2026"), sacado de su periodo; el más reciente de todas va en
+// verde y las que van atrasadas en gris.
+const quarterOf = (period: string): string | null => period.match(/Q[1-4] \d{4}/)?.[0] ?? null;
+const quarterKey = (q: string | null) => (q ? Number(q.slice(3)) * 10 + Number(q[1]) : 0);
+const periodShort = (period: string) => period.replace(/\s*\((\d{2}-[A-Za-z]{3})-\d{4}\).*$/, " ($1)");
+
 export default function SuperinvestorsCardsPage({ onSelect, language, theme }: SuperinvestorsCardsPageProps) {
   const superinvestorKeys = Object.keys(SUPERINVESTORS);
+  const latestQuarterKey = Math.max(0, ...superinvestorKeys.map((k) => quarterKey(quarterOf(SUPERINVESTORS[k].period))));
   const [viewMode, setViewMode] = React.useState<"cards" | "table">("cards");
   const [stats, setStats] = React.useState<Record<string, {
     mktValue: number;
@@ -241,7 +249,7 @@ export default function SuperinvestorsCardsPage({ onSelect, language, theme }: S
             <span>{superinvestorKeys.length} {language === "EN" ? "Legendary Funds" : "Fondos Legendarios"}</span>
           </div>
           <div className="text-[10px] font-mono text-slate-500 text-right pr-1">
-            {language === "EN" ? "Sources: SEC EDGAR / Dataroma" : "Fuentes: SEC EDGAR / Dataroma"}
+            {language === "EN" ? "Source: SEC EDGAR 13F-HR" : "Fuente: SEC EDGAR 13F-HR"}
           </div>
         </div>
       </div>
@@ -386,7 +394,8 @@ export default function SuperinvestorsCardsPage({ onSelect, language, theme }: S
             const totalPositions = si.holdings.length;
             const topHoldings = si.holdings.slice(0, 4);
 
-            const isQ2 = si.period.includes("Q2 2026");
+            const quarter = quarterOf(si.period);
+            const isLatest = !!quarter && quarterKey(quarter) === latestQuarterKey;
             const isLiquidated = si.period.includes("LIQUIDADO");
 
             const s = stats ? stats[key] : null;
@@ -429,19 +438,19 @@ export default function SuperinvestorsCardsPage({ onSelect, language, theme }: S
                   <div className="flex justify-between items-start gap-3">
                     <div className="space-y-1 min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-1.5">
-                        {isQ2 ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shadow-sm">
-                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                            13F Q2
-                          </span>
-                        ) : isLiquidated ? (
+                        {isLiquidated ? (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-amber-500/15 text-amber-400 border border-amber-500/30 shadow-sm">
                             <span className="w-1.5 h-1.5 rounded-full bg-amber-400" />
-                            LIQ. JUL-26
+                            LIQ.
+                          </span>
+                        ) : isLatest ? (
+                          <span title={`${si.period} · ${si.filingDate}`} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shadow-sm">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                            13F {quarter}
                           </span>
                         ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold uppercase tracking-wider bg-slate-800/60 text-slate-300 border border-slate-700/60 shadow-sm">
-                            13F Q1/Q2
+                          <span title={`${si.period} · ${si.filingDate}`} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold uppercase tracking-wider bg-slate-800/60 text-slate-300 border border-slate-700/60 shadow-sm">
+                            13F {quarter ?? "—"}
                           </span>
                         )}
                       </div>
@@ -701,7 +710,6 @@ export default function SuperinvestorsCardsPage({ onSelect, language, theme }: S
                 const totalPositions = si.holdings.length;
                 const topHoldings = si.holdings.slice(0, 4);
 
-                const isQ2 = si.period.includes("Q2 2026");
                 const isLiquidated = si.period.includes("LIQUIDADO");
 
                 const s = stats ? stats[key] : null;
@@ -764,7 +772,7 @@ export default function SuperinvestorsCardsPage({ onSelect, language, theme }: S
                     <td className="py-4 px-5">
                       <div className="flex flex-col">
                         <span className="text-xs font-mono text-slate-200">
-                          {isQ2 ? "Q2 2026 (30-Jun)" : isLiquidated ? "Liq. Jul-2026" : "Q1/Q2 2026"}
+                          {isLiquidated ? "Liq." : periodShort(si.period)}
                         </span>
                         <span className="text-[10px] font-mono text-slate-500">
                           {si.aum13F ? `$${si.aum13F}B AUM` : ""}

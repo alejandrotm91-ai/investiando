@@ -23,4 +23,11 @@ export interface SuperinvestorMeta {
   descEN: string;
   descES: string;
   holdings: SuperinvestorHolding[];
+  // Datos del 13F de la SEC (src/worker/sec/superinvestors13f.ts), cuando ya se han cargado
+  periodEnd?: string; // cierre del trimestre (AAAA-MM-DD)
+  previousPeriod?: string | null;
+  accessions?: string[];
+  sold?: { ticker: string | null; company: string; shares: number; valueM: number }[]; // vendidas del todo
+  unmapped?: { cusip: string; company: string; valueM: number }[]; // sin ticker conocido
+  optionsValueM?: number; // opciones (puts/calls), fuera de la cartera
 }

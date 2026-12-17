@@ -10,6 +10,8 @@ import { sectorMapRoutes } from "./sectorMap";
 import { commodityMapRoutes } from "./commodityMap";
 import { scoreRoutes } from "./scores";
 import { etfRoutes } from "./etf";
+import { apply13F, run13FCron } from "./sec/superinvestors13f";
+import { superinvestorRoutes } from "./superinvestorRoutes";
 import { earningsRoutes, warmEarnings } from "./earningsCalendar";
 import { generateAiPortfolio } from "./aiPortfolio";
 import { getAiReport, postAiReport } from "./aiReport";
@@ -53,6 +55,14 @@ app.route("/api/scores", scoreRoutes);
 
 // ETF y fondos: qué hay dentro (Yahoo + N-PORT de la SEC) y métricas mirando a través (etf.ts).
 app.route("/api/etf", etfRoutes);
+
+// Superinversores: carteras de sus 13F de la SEC (sec/superinvestors13f.ts). El middleware pone los
+// datos de la SEC en SUPERINVESTORS antes de las rutas antiguas (/stats, /combined).
+app.use("/api/superinvestors/*", async (c, next) => {
+  await apply13F(c.env.DB);
+  await next();
+});
+app.route("/api/superinvestors", superinvestorRoutes);
 // Calendario de resultados de todo el mercado (pestaña Earnings).
 app.route("/api/earnings", earningsRoutes);
 
@@ -112,6 +122,9 @@ export default {
         // Avances de resultados de los 8-K (capa 3): antes que los segmentos, que descargan mucho
         .then(() => runPreviewsCron(env.DB, env))
         .then((r) => console.log("SEC avances", JSON.stringify(r)), (e) => console.error("SEC avances error", e))
+        // 13F de los superinversores: cada gestora cada 12 h (1 conexión si no hay informe nuevo)
+        .then(() => run13FCron(env.DB, env.SEC_USER_AGENT))
+        .then((r) => Object.keys(r).length && console.log("SEC 13F", JSON.stringify(r)), (e) => console.error("SEC 13F error", e))
         // KPIs operativos de los comunicados (capa 5): pocos comunicados por ejecución
         .then(() => runKpisCron(env.DB, env))
         .then((r) => Object.keys(r).length && console.log("SEC KPIs", JSON.stringify(r)), (e) => console.error("SEC KPIs error", e))

@@ -75,7 +75,7 @@ export const DEFAULT_COMPOUNDERS_HOLDINGS: Holding[] = [
 ];
 const DEFAULT_HOLDINGS: Holding[] = DEFAULT_COMPOUNDERS_HOLDINGS;
 
-import { SUPERINVESTORS } from "./superinvestors";
+import { SUPERINVESTORS, applySuperinvestorUpdates, getSuperinvestorDataVersion } from "./superinvestors";
 import { PricingModal, ProGate, ProBadge } from "./components/ProUpgrade";
 import LegalPage, { legalKindFromPath } from "./components/LegalPage";
 import { installProInterceptor, openUpgrade, refreshPlan, usePlan } from "./lib/billing";
@@ -636,13 +636,29 @@ export default function App() {
   fetchQuotesAndCalculationsRef.current = fetchQuotesAndCalculations;
   useEffect(() => () => { if (quoteRetryTimer.current) clearTimeout(quoteRetryTimer.current); }, []);
 
+  // Carteras de los superinversores al día con su último 13F de la SEC (GET /api/superinvestors/holdings);
+  // mientras no llegan, o si falla, se usan los datos fijos de src/data/superinvestors.
+  const [superinvestorDataVersion, setSuperinvestorDataVersion] = useState(getSuperinvestorDataVersion());
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/superinvestors/holdings")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        if (!cancelled && j?.investors && applySuperinvestorUpdates(j.investors)) setSuperinvestorDataVersion(getSuperinvestorDataVersion());
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
   const getActiveHoldings = useCallback(() => {
     if (selectedPortfolioId === "user") {
       const active = userPortfolios.find(p => p.id === activeUserPortfolioId) || userPortfolios[0];
       return active?.holdings || [];
     }
     return SUPERINVESTORS[selectedPortfolioId]?.holdings || [];
-  }, [selectedPortfolioId, userPortfolios, activeUserPortfolioId]);
+  }, [selectedPortfolioId, userPortfolios, activeUserPortfolioId, superinvestorDataVersion]);
 
   // Reset activeTab if superinvestor view is selected and current tab is not available
   useEffect(() => {
