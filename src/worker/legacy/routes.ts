@@ -4159,7 +4159,7 @@ Respond strictly with valid JSON conforming to this schema:
 
     try {
       const prompt = `
-Eres la API de Inteligencia Financiera para la terminal investiando.ai.
+Eres la API de Inteligencia Financiera para la terminal investiando.app.
 Tus usuarios requieren estar al tanto de las noticias MÁS RELEVANTES Y RECIENTES para los siguientes símbolos bursátiles de su portafolio/watchlist: ${targetTickers.join(", ")}.
 
 INSTRUCCIONES Y FUENTES:

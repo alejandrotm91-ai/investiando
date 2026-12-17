@@ -101,8 +101,8 @@ function broadcastHtml(name: string, message: string): string {
         </div>
       </div>
       <div style="border-top: 1px solid #1e293b; padding-top: 20px; text-align: center; font-size: 11px; color: #64748b; font-family: monospace;">
-        <p style="margin: 0 0 6px 0;">Este es un mensaje enviado directamente a tu cuenta registrada en <strong>investiando.ai</strong>.</p>
-        <p style="margin: 0; color: #475569;">© 2026 investiando.ai | Terminal de Inteligencia Financiera</p>
+        <p style="margin: 0 0 6px 0;">Este es un mensaje enviado directamente a tu cuenta registrada en <strong>investiando.app</strong>.</p>
+        <p style="margin: 0; color: #475569;">© 2026 investiando.app | Terminal de Inteligencia Financiera</p>
       </div>
     </div>`;
 }
@@ -175,6 +175,6 @@ smtpRoutes.post("/test", async (c) => {
       <h3 style="color: #10b981;">¡Correo configurado correctamente!</h3>
       <p style="font-size: 12px; color: #94a3b8;">Remitente: ${escapeHtml(emailSender(c.env))}</p>
     </div>`;
-  const sent = await deliverEmail(c.env, to, "🧪 Prueba de correo - investiando.ai", html);
+  const sent = await deliverEmail(c.env, to, "🧪 Prueba de correo - investiando.app", html);
   return sent.ok ? c.json({ success: true, provider: sent.provider }) : c.json({ error: `El envío falló (${sent.provider}): ${sent.error}` }, 502);
 });

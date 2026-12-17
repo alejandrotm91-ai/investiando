@@ -1867,7 +1867,7 @@ export default function App() {
         {/* PERSISTENT FOOTER */}
         <footer className="border-t border-slate-900/60 bg-[#0f111a]/40 py-5 px-6 flex flex-col sm:flex-row items-center justify-between text-[10px] text-slate-600 font-medium tracking-wide uppercase mt-auto">
           <div className="flex gap-4">
-            <span>investiando.ai Terminal API v2.4.1</span>
+            <span>investiando.app Terminal API v2.4.1</span>
             <span>Latency: 35ms</span>
           </div>
           <div className="flex gap-4 mt-2 sm:mt-0">

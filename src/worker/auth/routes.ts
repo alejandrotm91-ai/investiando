@@ -96,11 +96,11 @@ function appUrl(c: Context<AppEnv>): string {
 function verificationEmail(name: string, code: string, verifyUrl: string, resend: boolean): string {
   const intro = resend
     ? `Has solicitado un nuevo código de verificación para completar tu registro:`
-    : `Gracias por registrarte en investiando.ai, tu terminal de simulación y análisis de portafolios de inversión de alta precisión.</p>
+    : `Gracias por registrarte en investiando.app, tu terminal de simulación y análisis de portafolios de inversión de alta precisión.</p>
           <p style="font-size: 14px; line-height: 1.5; color: #cbd5e1;">Usa el siguiente código de verificación de 6 dígitos para activar tu cuenta en la terminal:`;
   return `
         <div style="font-family: sans-serif; max-width: 500px; margin: 0 auto; padding: 25px; border: 1px solid #1e293b; background-color: #0b0f19; color: #f8fafc; border-radius: 12px;">
-          <h2 style="color: #10b981; font-family: monospace; border-bottom: 1px solid #1e293b; padding-bottom: 12px; margin-top: 0;">investiando.ai</h2>
+          <h2 style="color: #10b981; font-family: monospace; border-bottom: 1px solid #1e293b; padding-bottom: 12px; margin-top: 0;">investiando.app</h2>
           <p style="font-size: 14px;">Hola <strong>${escapeHtml(name)}</strong>,</p>
           <p style="font-size: 14px; line-height: 1.5; color: #cbd5e1;">${intro}</p>
           <div style="background-color: #ffffff; color: #000000; font-family: monospace; font-size: 26px; font-weight: bold; text-align: center; padding: 15px; border-radius: 8px; letter-spacing: 5px; margin: 20px 0; border: 1px solid #e2e8f0;">${code}</div>
@@ -108,7 +108,7 @@ function verificationEmail(name: string, code: string, verifyUrl: string, resend
           <p style="text-align: center; margin: 25px 0;">
             <a href="${verifyUrl}" target="_blank" style="background-color: #10b981; color: #020617; text-decoration: none; padding: 12px 28px; font-weight: bold; border-radius: 8px; display: inline-block; font-size: 14px;">Verificar mi Cuenta</a>
           </p>
-          <p style="font-size: 11px; color: #64748b; margin-top: 30px; border-top: 1px solid #1e293b; padding-top: 15px; text-align: center;">Si no creaste una cuenta en investiando.ai, puedes ignorar este correo de forma segura.</p>
+          <p style="font-size: 11px; color: #64748b; margin-top: 30px; border-top: 1px solid #1e293b; padding-top: 15px; text-align: center;">Si no creaste una cuenta en investiando.app, puedes ignorar este correo de forma segura.</p>
         </div>`;
 }
 
@@ -117,20 +117,20 @@ function resetEmail(name: string, code: string): string {
       <div style="font-family: sans-serif; max-width: 500px; margin: 0 auto; padding: 25px; border: 1px solid #1e293b; background-color: #0b0f19; color: #f8fafc; border-radius: 12px;">
         <h2 style="color: #f43f5e; font-family: monospace; border-bottom: 1px solid #1e293b; padding-bottom: 12px; margin-top: 0;">Restablecer Contraseña</h2>
         <p style="font-size: 14px;">Hola <strong>${escapeHtml(name)}</strong>,</p>
-        <p style="font-size: 14px; line-height: 1.5; color: #cbd5e1;">Has solicitado restablecer la contraseña de tu terminal en investiando.ai. Usa el siguiente código de 6 dígitos:</p>
+        <p style="font-size: 14px; line-height: 1.5; color: #cbd5e1;">Has solicitado restablecer la contraseña de tu terminal en investiando.app. Usa el siguiente código de 6 dígitos:</p>
         <div style="background-color: #1e293b; color: #f43f5e; font-family: monospace; font-size: 26px; font-weight: bold; text-align: center; padding: 15px; border-radius: 8px; letter-spacing: 5px; margin: 20px 0; border: 1px solid #334155;">${code}</div>
         <p style="font-size: 12px; color: #64748b; margin-top: 25px; border-top: 1px solid #1e293b; padding-top: 15px;">Este código expirará en 15 minutos. Si no solicitaste este cambio, puedes ignorar este correo de forma segura.</p>
       </div>`;
 }
 
 function verifyLinkPage(title: string, message: string, ok: boolean): string {
-  return `<!DOCTYPE html><html><head><title>${title} - investiando.ai</title><meta charset="UTF-8" />
+  return `<!DOCTYPE html><html><head><title>${title} - investiando.app</title><meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <style>body{background:#020617;color:#f1f5f9;font-family:sans-serif;display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:16px}
 .card{background:#0f172a;border:1px solid #1e293b;padding:40px;border-radius:16px;text-align:center;max-width:400px}
 h2{color:${ok ? "#10b981" : "#ef4444"};margin-top:0}p{color:#94a3b8;font-size:14px;line-height:1.5}
 a{background:#10b981;color:#020617;text-decoration:none;padding:12px 24px;font-weight:bold;border-radius:8px;display:inline-block;margin-top:20px}</style></head>
-<body><div class="card"><h2>${title}</h2><p>${message}</p>${ok ? `<a href="/">Ir a investiando.ai</a>` : ""}</div></body></html>`;
+<body><div class="card"><h2>${title}</h2><p>${message}</p>${ok ? `<a href="/">Ir a investiando.app</a>` : ""}</div></body></html>`;
 }
 
 /** Marca el correo como verificado y completa la cartera por defecto. */
@@ -180,7 +180,7 @@ authRoutes.post("/signup", async (c) => {
   const verifyUrl = `${appUrl(c)}/api/auth/verify-link?email=${encodeURIComponent(cleanEmail)}&code=${code}`;
   // Se espera al envío para que la pantalla sepa si el correo salió (la cuenta queda creada igualmente
   // y el código se puede reenviar)
-  const sent = await deliverEmail(c.env, cleanEmail, "🔑 Verifica tu cuenta en investiando.ai", verificationEmail(String(name), code, verifyUrl, false));
+  const sent = await deliverEmail(c.env, cleanEmail, "🔑 Verifica tu cuenta en investiando.app", verificationEmail(String(name), code, verifyUrl, false));
   return c.json({ success: true, email: cleanEmail, emailSent: sent.ok });
 });
 
@@ -221,7 +221,7 @@ authRoutes.post("/resend", async (c) => {
   const code = sixDigitCode();
   await c.env.DB.prepare("UPDATE users SET verification_code = ?, code_attempts = 0, updated_at = ? WHERE email = ?").bind(code, now(), row.email).run();
   const verifyUrl = `${appUrl(c)}/api/auth/verify-link?email=${encodeURIComponent(row.email)}&code=${code}`;
-  const sent = await deliverEmail(c.env, row.email, "🔑 [Nuevo Código] Verifica tu cuenta en investiando.ai", verificationEmail(row.name, code, verifyUrl, true));
+  const sent = await deliverEmail(c.env, row.email, "🔑 [Nuevo Código] Verifica tu cuenta en investiando.app", verificationEmail(row.name, code, verifyUrl, true));
   if (!sent.ok) return c.json({ error: EMAIL_FAILED, code: "EMAIL_NOT_SENT" }, 502);
   return c.json({ success: true, message: "Verification code resent." });
 });
@@ -264,7 +264,7 @@ authRoutes.post("/forgot-request", async (c) => {
   const code = sixDigitCode();
   await c.env.DB.prepare("UPDATE users SET reset_code = ?, reset_expires = ?, code_attempts = 0, updated_at = ? WHERE email = ?")
     .bind(code, Date.now() + RESET_CODE_TTL_MS, now(), row.email).run();
-  const sent = await deliverEmail(c.env, row.email, "🔒 Restablecer Contraseña - investiando.ai", resetEmail(row.name, code));
+  const sent = await deliverEmail(c.env, row.email, "🔒 Restablecer Contraseña - investiando.app", resetEmail(row.name, code));
   if (!sent.ok) return c.json({ error: EMAIL_FAILED, code: "EMAIL_NOT_SENT" }, 502);
   return c.json({ success: true, email: row.email, message: "Código de restablecimiento enviado." });
 });

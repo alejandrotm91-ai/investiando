@@ -17,7 +17,7 @@ import {
   X
 } from "lucide-react";
 
-// Custom high-resolution vector logo for investiando.ai
+// Custom high-resolution vector logo for investiando.app
 function InvestiandoLogo({ theme = "dark" }: { theme?: "dark" | "light" }) {
   const isLight = theme === "light";
 
@@ -91,7 +91,7 @@ export default function Sidebar({
       support: "Help and Support",
       account: "Account",
       logout: "Logout",
-      logoTitle: "investiando.ai",
+      logoTitle: "investiando.app",
       yourPortfolio: "Your Portfolio",
       superinvestors: "Superinvestors"
     },
@@ -103,7 +103,7 @@ export default function Sidebar({
       support: "Ayuda y Soporte",
       account: "Mi Cuenta",
       logout: "Cerrar Sesión",
-      logoTitle: "investiando.ai",
+      logoTitle: "investiando.app",
       yourPortfolio: "Tu Portafolio",
       superinvestors: "Superinversores"
     }

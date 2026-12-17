@@ -3,7 +3,7 @@
 // User-Agent: secreto SEC_USER_AGENT (p. ej. "investiando.app contacto@tudominio.com"); sin él se
 // usa uno genérico con la dirección de la app.
 
-const DEFAULT_UA = "investiando.app research bot (https://investiando.alejandrotm91.workers.dev)";
+const DEFAULT_UA = "investiando.app research bot (https://investiando.app)";
 const GAP_MS = 160;
 let nextSlot = 0;
 

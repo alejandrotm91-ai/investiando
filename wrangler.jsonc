@@ -4,8 +4,12 @@
   "main": "src/worker/index.ts",
   "compatibility_date": "2026-10-01",
   "compatibility_flags": ["nodejs_compat"],
-  // Dirección investiando.<cuenta>.workers.dev (el dominio propio se agrega en la Fase 5)
+  // Dominio propio (investiando.app y www) y, además, investiando.<cuenta>.workers.dev
   "workers_dev": true,
+  "routes": [
+    { "pattern": "investiando.app", "custom_domain": true },
+    { "pattern": "www.investiando.app", "custom_domain": true }
+  ],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
@@ -13,6 +17,8 @@
     "run_worker_first": ["/api/*"]
   },
   "observability": { "enabled": true },
+  // Base de los enlaces de los correos (verificación, recuperación de contraseña)
+  "vars": { "APP_URL": "https://investiando.app" },
   // Las llamadas a Claude salen por un proxy con ubicación fija en EE. UU. (workers/claude-proxy):
   // las tareas programadas se ejecutan en cualquier región y desde algunas Anthropic responde 403
   "services": [{ "binding": "CLAUDE_PROXY", "service": "investiando-claude-proxy" }],

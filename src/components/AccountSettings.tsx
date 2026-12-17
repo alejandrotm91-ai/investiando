@@ -178,7 +178,7 @@ export default function AccountSettings({ language, user, theme = "dark" }: { la
     setSmtpPort("465");
     setSmtpSecure(true);
     setSmtpUser("alejandrotm91@gmail.com");
-    setSmtpFrom('"investiando.ai" <alejandrotm91@gmail.com>');
+    setSmtpFrom('"investiando.app" <alejandrotm91@gmail.com>');
     setSmtpSuccess(language === "ES" ? "Configuración de Gmail cargada. Ingresa tu Contraseña de Aplicación de 16 caracteres y guarda." : "Gmail settings applied. Enter your 16-character App Password and save.");
   };
 
@@ -601,7 +601,7 @@ export default function AccountSettings({ language, user, theme = "dark" }: { la
                 type="text"
                 value={smtpFrom}
                 onChange={(e) => setSmtpFrom(e.target.value)}
-                placeholder='"investiando.ai" <mi_correo@dominio.com>'
+                placeholder='"investiando.app" <mi_correo@dominio.com>'
                 className="w-full bg-slate-950 border border-slate-800 focus:border-blue-500/50 rounded-xl px-3 py-2 text-xs font-mono text-white placeholder-slate-600 focus:outline-none transition-colors"
               />
               <span className="text-[9px] text-slate-500 mt-1 block">
@@ -1214,7 +1214,7 @@ export default function AccountSettings({ language, user, theme = "dark" }: { la
                 type="text"
                 value={broadcastSubject}
                 onChange={(e) => setBroadcastSubject(e.target.value)}
-                placeholder={language === "ES" ? "Ej: Actualización de Portafolio e Indicadores en investiando.ai" : "Ex: Portfolio & Indicators Update on investiando.ai"}
+                placeholder={language === "ES" ? "Ej: Actualización de Portafolio e Indicadores en investiando.app" : "Ex: Portfolio & Indicators Update on investiando.app"}
                 className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-500/50 rounded-xl px-3 py-2 text-xs text-white placeholder-slate-600 focus:outline-none transition-colors"
               />
             </div>
