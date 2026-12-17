@@ -294,18 +294,25 @@ export const activityBadge = (activity: string | undefined, language: "EN" | "ES
   const kind = (m?.[1] || "").toLowerCase();
   const pct = m?.[2] ? Number(m[2]) : null;
   const pctTxt = pct === null ? "" : ` ${language === "EN" ? pct.toFixed(1) : pct.toFixed(1).replace(".", ",")}%`;
+  // Etiqueta corta (▲ / ▼ + %) para que la columna sea estrecha; la larga va en el título
   const label =
     kind === "buy" ? (language === "EN" ? "New" : "Nueva")
-    : kind === "add" ? `${language === "EN" ? "Add" : "Aumenta"}${pctTxt}`
-    : kind === "reduce" ? `${language === "EN" ? "Reduce" : "Reduce"}${pctTxt}`
+    : kind === "add" ? `▲${pctTxt}`
+    : kind === "reduce" ? `▼${pctTxt}`
     : kind === "hold" ? (language === "EN" ? "Hold" : "Mantiene")
+    : activity;
+  const title =
+    kind === "buy" ? (language === "EN" ? "New position" : "Posición nueva")
+    : kind === "add" ? `${language === "EN" ? "Added" : "Aumentó"}${pctTxt}`
+    : kind === "reduce" ? `${language === "EN" ? "Reduced" : "Redujo"}${pctTxt}`
+    : kind === "hold" ? (language === "EN" ? "Same shares" : "Mismas acciones")
     : activity;
   const cls =
     kind === "buy" ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
     : kind === "add" ? "bg-emerald-500/10 text-emerald-400 border-emerald-500/20"
     : kind === "reduce" ? "bg-rose-500/10 text-rose-400 border-rose-500/20"
     : "bg-slate-500/10 text-slate-400 border-slate-500/20";
-  return { label, cls };
+  return { label, cls, title };
 };
 
 const formatTotalDividend = (pos: Position, isReadOnly?: boolean): string => {
@@ -1121,7 +1128,7 @@ export default function HoldingsTable({
   const showActivity = !!activityByTicker && Object.keys(activityByTicker).length > 0;
   const activityOfPos = (t: string) => activityByTicker?.[activityKey(t)];
   const [viewMode, setViewMode] = useState<"table" | "cards">(() => {
-    if (typeof window !== "undefined" && window.innerWidth < 768) {
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
       return "cards";
     }
     return "table";
@@ -2219,16 +2226,40 @@ export default function HoldingsTable({
   })();
   const toggleBasisSort = (key: BasisSortKey) =>
     setBasisSort((cur) => (cur.key === key ? { key, dir: cur.dir === "desc" ? "asc" : "desc" } : { key, dir: key === "ticker" ? "asc" : "desc" }));
+  /** Columna con dos cifras apiladas ($ arriba, % abajo), cada una con su ordenación. */
+  const sortTh2 = (keyA: BasisSortKey, labelA: React.ReactNode, keyB: BasisSortKey, labelB: React.ReactNode, extra = "") => {
+    const btn = (key: BasisSortKey, label: React.ReactNode, small?: boolean) => (
+      <button
+        type="button"
+        onClick={() => toggleBasisSort(key)}
+        className={`inline-flex items-center gap-1 uppercase tracking-wide whitespace-nowrap cursor-pointer hover:text-white transition-colors ${small ? "text-[9px] md:text-[10px] opacity-90" : ""} ${basisSort.key === key ? "text-emerald-400" : ""}`}
+        title={language === "EN" ? "Sort" : "Ordenar"}
+      >
+        {label}
+        <span className="text-[9px] opacity-80">{basisSort.key === key ? (basisSort.dir === "desc" ? "▼" : "▲") : "↕"}</span>
+      </button>
+    );
+    const active = basisSort.key === keyA || basisSort.key === keyB;
+    return (
+      <th className={`py-2 px-1 md:px-2 text-right ${extra}`} aria-sort={active ? (basisSort.dir === "desc" ? "descending" : "ascending") : "none"}>
+        <div className="flex flex-col items-end leading-tight gap-0.5">
+          {btn(keyA, labelA)}
+          {btn(keyB, labelB, true)}
+        </div>
+      </th>
+    );
+  };
+
   const sortTh = (key: BasisSortKey, label: React.ReactNode, className = "py-2 px-1 md:px-2 text-right") => (
     <th className={className} aria-sort={basisSort.key === key ? (basisSort.dir === "desc" ? "descending" : "ascending") : "none"}>
       <button
         type="button"
         onClick={() => toggleBasisSort(key)}
-        className={`inline-flex items-center gap-1 uppercase tracking-wider whitespace-nowrap cursor-pointer hover:text-white transition-colors ${basisSort.key === key ? "text-emerald-400" : ""}`}
+        className={`uppercase tracking-wide leading-tight cursor-pointer hover:text-white transition-colors ${className.includes("text-right") ? "text-right" : "text-left"} ${basisSort.key === key ? "text-emerald-400" : ""}`}
         title={language === "EN" ? "Sort" : "Ordenar"}
       >
         {label}
-        <span className="text-[9px] opacity-80">{basisSort.key === key ? (basisSort.dir === "desc" ? "▼" : "▲") : "↕"}</span>
+        <span className="text-[9px] opacity-80 whitespace-nowrap">{"\u00a0"}{basisSort.key === key ? (basisSort.dir === "desc" ? "▼" : "▲") : "↕"}</span>
       </button>
     </th>
   );
@@ -3251,7 +3282,7 @@ export default function HoldingsTable({
             </div>
           )}
           <div className="overflow-x-auto">
-          <table className={`w-full text-left border-collapse ${holdingsTabMode === "valuation" ? "min-w-[950px]" : "min-w-[850px]"}`}>
+          <table className={`w-full text-left border-collapse ${holdingsTabMode === "valuation" ? "min-w-[950px]" : holdingsTabMode === "basis" ? "" : "min-w-[850px]"}`}>
             <thead>
               <tr className="border-b border-slate-800 text-slate-400 text-[10px] md:text-xs font-semibold uppercase tracking-wider">
                 {holdingsTabMode === "basis" ? (
@@ -3260,7 +3291,7 @@ export default function HoldingsTable({
                   <th className={`py-2 px-1 md:px-2 ${holdingsTabMode === "valuation" ? "w-[160px]" : ""}`}>Ticker</th>
                 )}
                 {holdingsTabMode === "basis" ? (
-                  sortTh("price", language === "EN" ? "Price" : "Precio")
+                  sortTh2("price", language === "EN" ? "Price" : "Precio", "avgCost", language === "EN" ? "Avg Cost" : "Costo Prom.")
                 ) : holdingsTabMode !== "valuation" && (
                   <th className="py-2 px-1 md:px-2 text-right">
                     {holdingsTabMode === "health"
@@ -3270,20 +3301,16 @@ export default function HoldingsTable({
                 )}
                 {holdingsTabMode === "basis" ? (
                   <>
-                    {sortTh("shares", language === "EN" ? "Shares" : "Acciones")}
-                    {sortTh("avgCost", language === "EN" ? "Avg Cost" : "Costo Prom.")}
-                    {sortTh("mktValue", language === "EN" ? "Mkt Value" : "Val. Mercado")}
+                    {sortTh2("mktValue", language === "EN" ? "Mkt Value" : "Val. Mercado", "shares", language === "EN" ? "Shares" : "Acciones")}
                     {sortTh("weight", language === "EN" ? "Weight" : "Peso")}
                     {showActivity && (
                       <th className="py-2 px-1 md:px-2 text-center whitespace-nowrap" title={activityTitle}>
-                        {language === "EN" ? "13F Activity" : "Actividad 13F"}
+                        13F
                       </th>
                     )}
-                    {sortTh("dailyPnL", language === "EN" ? "Daily P&L" : "P&L Diario")}
-                    {sortTh("chgPct", language === "EN" ? "Change %" : "Cambio %")}
-                    {sortTh("returnAmt", language === "EN" ? "Return $" : "Retorno $")}
-                    {sortTh("returnPct", language === "EN" ? "Return %" : "Retorno %")}
-                    {sortTh("dividend", language === "EN" ? "Dividend" : "Dividendo", "py-2 px-1 md:px-2 text-right text-emerald-400 font-bold whitespace-nowrap")}
+                    {sortTh2("dailyPnL", language === "EN" ? "Daily P&L" : "P&L Diario", "chgPct", language === "EN" ? "Change %" : "Cambio %", "hidden xl:table-cell")}
+                    {sortTh2("returnAmt", language === "EN" ? "Return $" : "Retorno $", "returnPct", language === "EN" ? "Return %" : "Retorno %")}
+                    {sortTh("dividend", language === "EN" ? "Dividend" : "Dividendo", "py-2 px-1 md:px-2 text-right text-emerald-400 font-bold whitespace-nowrap hidden xl:table-cell")}
                   </>
                 ) : holdingsTabMode === "valuation" ? (
                   <>
@@ -3323,7 +3350,7 @@ export default function HoldingsTable({
                       key={`g-${row.level}-${row.label}-${rowIdx}`}
                       className={sector ? "bg-slate-800/40 text-slate-100" : "bg-slate-800/15 text-slate-300"}
                     >
-                      <td colSpan={4} className={`py-2 ${sector ? "px-1 md:px-2" : "pl-5 md:pl-7 pr-2"} text-[11px] md:text-xs font-bold uppercase tracking-wider`}>
+                      <td colSpan={2} className={`py-2 ${sector ? "px-1 md:px-2" : "pl-5 md:pl-7 pr-2"} text-[11px] md:text-xs font-bold uppercase tracking-wider`}>
                         <span className={sector ? "text-emerald-400" : "text-slate-400"}>{sector ? "■" : "▸"}</span> {row.label}
                         <span className="ml-1.5 font-normal normal-case tracking-normal text-slate-500">
                           ({row.count})
@@ -3332,19 +3359,19 @@ export default function HoldingsTable({
                       <td className="py-2 px-1 md:px-2 text-right font-mono font-bold text-[11px] md:text-xs">{formatValuation(row.mktValue)}</td>
                       <td className="py-2 px-1 md:px-2 text-right font-mono text-[11px] md:text-xs">{row.weight.toFixed(1)}%</td>
                       {showActivity && <td className="py-2 px-1 md:px-2" />}
-                      <td className={`py-2 px-1 md:px-2 text-right font-mono text-[11px] md:text-xs ${row.dailyPnL >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                      <td className={`hidden xl:table-cell py-2 px-1 md:px-2 text-right font-mono text-[11px] md:text-xs whitespace-nowrap ${row.dailyPnL >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
                         {row.dailyPnL >= 0 ? "+" : ""}
                         {formatStockValue(row.dailyPnL)}
+                        {row.mktValue - row.dailyPnL > 0 && (
+                          <div className="text-[10px] opacity-80">{formatPercent((row.dailyPnL / (row.mktValue - row.dailyPnL)) * 100)}</div>
+                        )}
                       </td>
-                      <td className="py-2 px-1 md:px-2" />
-                      <td className={`py-2 px-1 md:px-2 text-right font-mono text-[11px] md:text-xs ${up ? "text-emerald-400" : "text-rose-400"}`}>
+                      <td className={`py-2 px-1 md:px-2 text-right font-mono text-[11px] md:text-xs whitespace-nowrap ${up ? "text-emerald-400" : "text-rose-400"}`}>
                         {up ? "+" : ""}
                         {formatStockValue(row.returnAmt)}
+                        <div className="text-[10px] opacity-80">{row.cost > 0 ? formatPercent((row.returnAmt / row.cost) * 100) : "—"}</div>
                       </td>
-                      <td className={`py-2 px-1 md:px-2 text-right font-mono text-[11px] md:text-xs ${up ? "text-emerald-400" : "text-rose-400"}`}>
-                        {row.cost > 0 ? formatPercent((row.returnAmt / row.cost) * 100) : "—"}
-                      </td>
-                      <td className="py-2 px-1 md:px-2 text-right font-mono text-[11px] md:text-xs text-emerald-400">{row.dividend > 0 ? formatValuation(row.dividend) : "—"}</td>
+                      <td className="hidden xl:table-cell py-2 px-1 md:px-2 text-right font-mono text-[11px] md:text-xs text-emerald-400">{row.dividend > 0 ? formatValuation(row.dividend) : "—"}</td>
                     </tr>
                   );
                 }
@@ -3396,7 +3423,7 @@ export default function HoldingsTable({
                               </span>
                             )}
                           </div>
-                          <span className="text-[10px] text-slate-400 truncate max-w-[80px] md:max-w-[120px]" title={pos.name}>
+                          <span className="text-[10px] text-slate-400 truncate max-w-[80px] md:max-w-[104px]" title={pos.name}>
                             {pos.name}
                           </span>
                         </div>
@@ -3426,8 +3453,13 @@ export default function HoldingsTable({
                             </span>
                           </div>
                         ) : (
-                          <div className="flex items-center justify-end gap-1.5 text-white font-mono">
+                          <div className="flex flex-col items-end gap-0.5 text-white font-mono">
                             <span>{formatCurrency(pos.price)}</span>
+                            {holdingsTabMode === "basis" && (
+                              <span className="text-[10px] md:text-[11px] text-slate-400" title={language === "EN" ? "Avg cost" : "Costo promedio"}>
+                                {formatCurrency(pos.avgCost)}
+                              </span>
+                            )}
                             {pos.isAfterHoursPrice && (
                               <span
                                 title={`Precio Extended Hours (${getExtendedHoursLabel(pos.marketState)} - ${pos.marketState || "CLOSED"})`}
@@ -3443,19 +3475,14 @@ export default function HoldingsTable({
 
                     {holdingsTabMode === "basis" ? (
                       <>
-                        {/* Shares */}
-                        <td className="py-2.5 px-1 md:px-2 text-right font-mono text-slate-300">
-                          {pos.isCash ? "—" : formatShares(pos.shares)}
-                        </td>
-
-                        {/* Avg Cost */}
-                        <td className="py-2.5 px-1 md:px-2 text-right font-mono text-slate-400">
-                          {pos.isCash ? "—" : formatCurrency(pos.avgCost)}
-                        </td>
-
                         {/* Market Value */}
                         <td className="py-2.5 px-1 md:px-2 text-right font-mono font-bold text-white">
                           {formatValuation(pos.mktValue)}
+                          {!pos.isCash && (
+                            <div className="text-[10px] md:text-[11px] font-normal text-slate-400" title={language === "EN" ? "Shares" : "Acciones"}>
+                              {formatShares(pos.shares)}
+                            </div>
+                          )}
                         </td>
 
                         {/* Portfolio Weight */}
@@ -3469,19 +3496,19 @@ export default function HoldingsTable({
                             {(() => {
                               const b = activityBadge(activityOfPos(pos.ticker), language);
                               return b ? (
-                                <span className={`inline-block px-1.5 py-0.5 rounded-md border text-[10px] md:text-[11px] font-semibold whitespace-nowrap ${b.cls}`}>{b.label}</span>
+                                <span className={`inline-block px-1.5 py-0.5 rounded-md border text-[10px] md:text-[11px] font-semibold whitespace-nowrap ${b.cls}`} title={b.title}>{b.label}</span>
                               ) : <span className="text-slate-500">—</span>;
                             })()}
                           </td>
                         )}
 
                         {/* Daily P&L */}
-                        <td className="py-2.5 px-1 md:px-2 text-right font-mono">
+                        <td className="hidden xl:table-cell py-2.5 px-1 md:px-2 text-right font-mono">
                           {pos.isCash ? (
                             "—"
                           ) : (
                             <span
-                              className={`inline-block px-1 md:px-2 py-0.5 md:py-1 rounded-lg text-[10px] md:text-xs font-semibold ${
+                              className={`inline-block px-1 md:px-1.5 py-0.5 rounded-md text-[10px] md:text-xs font-semibold whitespace-nowrap ${
                                 isDailyPositive
                                   ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
                                   : "bg-rose-500/10 text-rose-400 border border-rose-500/20"
@@ -3491,16 +3518,10 @@ export default function HoldingsTable({
                               {formatStockValue(pos.dailyPnL)}
                             </span>
                           )}
-                        </td>
-
-                        {/* Chg % */}
-                        <td className="py-2.5 px-1 md:px-2 text-right font-mono">
-                          {pos.isCash ? (
-                            "—"
-                          ) : (
-                            <span className={isDailyPositive ? "text-emerald-400 font-semibold" : "text-rose-400 font-semibold"}>
+                          {!pos.isCash && (
+                            <div className={`mt-0.5 text-[10px] md:text-[11px] font-semibold ${isDailyPositive ? "text-emerald-400" : "text-rose-400"}`}>
                               {formatPercent(pos.chgPct)}
-                            </span>
+                            </div>
                           )}
                         </td>
 
@@ -3510,7 +3531,7 @@ export default function HoldingsTable({
                             "—"
                           ) : (
                             <span
-                              className={`inline-block px-1 md:px-2 py-0.5 md:py-1 rounded-lg text-[10px] md:text-xs font-semibold ${
+                              className={`inline-block px-1 md:px-1.5 py-0.5 rounded-md text-[10px] md:text-xs font-semibold whitespace-nowrap ${
                                 isTotalPositive
                                   ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
                                   : "bg-rose-500/10 text-rose-400 border border-rose-500/20"
@@ -3520,21 +3541,15 @@ export default function HoldingsTable({
                               {formatStockValue(pos.returnAmt)}
                             </span>
                           )}
-                        </td>
-
-                        {/* Return % */}
-                        <td className="py-2.5 px-1 md:px-2 text-right font-mono">
-                          {pos.isCash ? (
-                            "—"
-                          ) : (
-                            <span className={isTotalPositive ? "text-emerald-400 font-semibold" : "text-rose-400 font-semibold"}>
+                          {!pos.isCash && (
+                            <div className={`mt-0.5 text-[10px] md:text-[11px] font-semibold ${isTotalPositive ? "text-emerald-400" : "text-rose-400"}`}>
                               {formatPercent(pos.returnPct)}
-                            </span>
+                            </div>
                           )}
                         </td>
 
                         {/* Dividend */}
-                        <td className="py-2.5 px-1 md:px-2 text-right font-mono font-bold text-emerald-400 whitespace-nowrap">
+                        <td className="hidden xl:table-cell py-2.5 px-1 md:px-2 text-right font-mono font-bold text-emerald-400 whitespace-nowrap">
                           {formatTotalDividend(pos, isReadOnly)}
                         </td>
                       </>
@@ -3765,8 +3780,6 @@ export default function HoldingsTable({
                   )}
                   {holdingsTabMode === "basis" ? (
                     <>
-                      <td className="py-3 px-1 md:px-2 text-right font-mono text-slate-500">—</td>
-                      <td className="py-3 px-1 md:px-2 text-right font-mono text-slate-500">—</td>
                       <td className="py-3 px-1 md:px-2 text-right font-mono text-white font-extrabold">
                         {formatValuation(totalMktValue)}
                       </td>
@@ -3774,17 +3787,15 @@ export default function HoldingsTable({
                         100.0%
                       </td>
                       {showActivity && <td className="py-3 px-1 md:px-2" />}
-                      <td className="py-3 px-1 md:px-2 text-right font-mono">
+                      <td className="hidden xl:table-cell py-3 px-1 md:px-2 text-right font-mono">
                         <span className={`inline-block px-1.5 py-0.5 rounded font-bold ${
                           totalDailyPnL >= 0 ? "text-emerald-400" : "text-rose-400"
                         }`}>
                           {totalDailyPnL >= 0 ? "+" : ""}{formatStockValue(totalDailyPnL)}
                         </span>
-                      </td>
-                      <td className="py-3 px-1 md:px-2 text-right font-mono">
-                        <span className={totalDailyPnL >= 0 ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>
+                        <div className={`text-xs ${totalDailyPnL >= 0 ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}`}>
                           {formatPercent(totalDailyPnLPercent)}
-                        </span>
+                        </div>
                       </td>
                       <td className="py-3 px-1 md:px-2 text-right font-mono">
                         <span className={`inline-block px-1.5 py-0.5 rounded font-bold ${
@@ -3792,13 +3803,11 @@ export default function HoldingsTable({
                         }`}>
                           {totalReturnAmt >= 0 ? "+" : ""}{formatStockValue(totalReturnAmt)}
                         </span>
-                      </td>
-                      <td className="py-3 px-1 md:px-2 text-right font-mono">
-                        <span className={totalReturnAmt >= 0 ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}>
+                        <div className={`text-xs ${totalReturnAmt >= 0 ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}`}>
                           {formatPercent(totalReturnPct)}
-                        </span>
+                        </div>
                       </td>
-                      <td className="py-3 px-1 md:px-2 text-right font-mono text-emerald-400 font-bold whitespace-nowrap">
+                      <td className="hidden xl:table-cell py-3 px-1 md:px-2 text-right font-mono text-emerald-400 font-bold whitespace-nowrap">
                         {formatValuation(totalDividendIncome)}
                       </td>
                     </>
@@ -3964,7 +3973,7 @@ export default function HoldingsTable({
                       </span>
                       {showActivity && (() => {
                         const b = activityBadge(activityOfPos(pos.ticker), language);
-                        return b ? <span className={`px-1.5 py-0.5 rounded-md border text-[10px] font-semibold whitespace-nowrap ${b.cls}`} title={activityTitle}>13F · {b.label}</span> : null;
+                        return b ? <span className={`px-1.5 py-0.5 rounded-md border text-[10px] font-semibold whitespace-nowrap ${b.cls}`} title={activityTitle}>13F · {b.title}</span> : null;
                       })()}
                     </div>
                   </div>
