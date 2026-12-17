@@ -795,7 +795,7 @@ No constituye asesoría de inversión.`;
 
           {/* Interactive Financial Table */}
           <div className="bg-[#0b0d14] border border-slate-800/80 rounded-3xl overflow-x-auto shadow-2xl">
-            <table className="w-full text-left text-xs font-mono border-collapse min-w-[950px]">
+            <table id="three-statement-table" className="w-full text-left text-xs font-mono border-collapse min-w-[950px]">
               <thead>
                 <tr className="bg-slate-900/90 border-b border-slate-800 text-slate-300 uppercase text-[11px]">
                   <th className="py-3 px-4 sticky left-0 bg-slate-900/95 z-10 w-72">

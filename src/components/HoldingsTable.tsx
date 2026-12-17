@@ -3108,7 +3108,7 @@ export default function HoldingsTable({
 
       {/* Insights panel will be rendered below the tickers list */}
       {holdingsTabMode === "health" && sortedPositions.length > 0 && (
-        <div className="bg-[#0a0c14]/40 border border-slate-900/40 p-6 rounded-2xl flex flex-col xl:flex-row items-center gap-6 justify-between">
+        <div id="holdings-health-summary" className="bg-[#0a0c14]/40 border border-slate-900/40 p-6 rounded-2xl flex flex-col xl:flex-row items-center gap-6 justify-between">
           <div className="flex flex-col items-center xl:items-start gap-2 xl:w-1/4">
             <span className="text-xs text-slate-500 uppercase font-bold tracking-wider">{language === "EN" ? "Portfolio Health" : "Salud del Portafolio"}</span>
             <div className="flex items-center gap-4">

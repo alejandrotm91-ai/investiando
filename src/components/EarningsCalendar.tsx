@@ -189,17 +189,17 @@ export default function EarningsCalendar({ language, positions = [], onSelectTic
   const weekDays = Array.from({ length: 7 }, (_, i) => addDays(start, i));
 
   return (
-    <div className="space-y-5">
+    <div id="earnings-view" className="space-y-5">
       {/* Pestañas */}
-      <header className="flex items-end justify-between border-b border-theme-border">
-        <div data-toggle className="flex">
+      <header className="flex items-center justify-between gap-3">
+        <div data-toggle className="flex rounded-lg border border-theme-border overflow-hidden">
           {(["calendar", "metrics"] as const).map((k) => (
             <button
               key={k}
               aria-pressed={tab === k}
               onClick={() => setTab(k)}
-              className={`px-4 py-2.5 text-sm font-bold font-mono border-b-2 -mb-px cursor-pointer transition-colors ${
-                tab === k ? "border-emerald-500 text-theme-text-bright" : "border-transparent text-theme-text-muted hover:text-theme-text-bright"
+              className={`px-4 py-2 text-sm font-bold font-mono cursor-pointer transition-colors ${
+                tab === k ? "bg-emerald-500/15 text-emerald-500" : "text-theme-text-muted hover:text-theme-text-bright"
               }`}
             >
               {k === "calendar" ? (isES ? "Calendario" : "Calendar") : isES ? "Métricas" : "Metrics"}
@@ -210,7 +210,7 @@ export default function EarningsCalendar({ language, positions = [], onSelectTic
           <button
             onClick={() => setOnlyMine(!onlyMine)}
             aria-pressed={onlyMine}
-            className={`mb-1.5 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer ${
               onlyMine ? "border-emerald-500 text-emerald-500 bg-emerald-500/10" : "border-theme-border text-theme-text-muted hover:text-theme-text-bright"
             }`}
           >

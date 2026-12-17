@@ -437,7 +437,7 @@ No constituye asesoría de inversión.`;
     <div className="space-y-6 w-full max-w-[1580px] mx-auto pb-12">
       {/* Top Banner Header */}
       {!embedded && (
-      <div className="bg-[#0f111a]/70 border border-slate-900/60 p-6 sm:p-8 rounded-3xl flex flex-col md:flex-row md:items-center md:justify-between gap-6 shadow-xl backdrop-blur-md relative overflow-hidden">
+      <div id="bogle-header-card" className="bg-[#0f111a]/70 border border-slate-900/60 p-6 sm:p-8 rounded-3xl flex flex-col md:flex-row md:items-center md:justify-between gap-6 shadow-xl backdrop-blur-md relative overflow-hidden">
         <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-emerald-500/20 via-emerald-500/70 to-emerald-500/20" />
         
         <div className="space-y-2">

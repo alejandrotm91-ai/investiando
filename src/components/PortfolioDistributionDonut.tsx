@@ -410,7 +410,7 @@ export const PortfolioDistributionDonut: React.FC<PortfolioDistributionDonutProp
           </div>
 
           {/* Right Header Badges & Actions */}
-          <div className="flex items-center gap-1.5 shrink-0">
+          <div id="portfolio-type-badges" className="flex items-center gap-1.5 shrink-0">
             {/* Health / Portfolio Type Badges */}
             {portfolioWeightedType && getTypeBadgeConfig && (
               <button

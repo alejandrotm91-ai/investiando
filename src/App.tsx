@@ -1706,7 +1706,7 @@ export default function App() {
                             {language === "EN" ? "Static Current Market Allocation" : "Asignación Estática Actual del Mercado"}
                           </span>
                         </div>
-                        <div className="flex flex-wrap gap-2">
+                        <div id="combined-weights-chips" className="flex flex-wrap gap-2">
                           {Object.entries(SUPERINVESTORS).map(([key, si]) => {
                             const val = superinvestorWeights[key] ?? 0;
                             const sumOfWeights = Object.keys(superinvestorWeights).reduce((sum, k) => sum + (superinvestorWeights[k] ?? 0), 0) || 1;

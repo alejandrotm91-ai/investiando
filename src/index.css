@@ -491,12 +491,11 @@
   border-color: var(--theme-border) !important;
 }
 
-/* Card containing 4 metric cards: same color as background */
+/* Card containing 4 metric cards: same color as background (sin rutas posicionales: alcanzaban la tabla
+   de la Watchlist y la barra "Sort by" de Superinversores y dejaban un bloque crema de esquinas rectas) */
 .light #summary-section > div:first-child > div:nth-child(2),
 .light #summary-metrics-card,
-.light .metrics-container-card,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#summary-section:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2) {
+.light .metrics-container-card {
   background-color: var(--theme-bg) !important;
   background: var(--theme-bg) !important;
   border-color: var(--theme-border) !important;
@@ -841,7 +840,8 @@ tfoot tr, .light tfoot tr {
 }
 
 /* Specific Light Mode overrides for Superinvestors Cards to have pure white background */
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(3) > div,
+/* (sin la ruta posicional main > … > div:nth-of-type(3) > div: alcanzaba a cualquier vista y daba fondo blanco
+   y sombra de esquinas rectas al panel del Resumen, al contenedor de Analysis y al de Earnings → Metrics) */
 .light #superinvestor-cards-grid > div,
 .light .superinvestor-card {
   background: #ffffff !important;
@@ -1047,7 +1047,14 @@ div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-
   border-color: transparent !important;
 }
 
-.light #performance-metrics-panel > div {
+/* La columna izquierda solo envuelve la tarjeta Benchmark: sin fondo propio (sus esquinas asomaban) */
+.light #performance-metrics-panel > div.lg\:col-span-8 {
+  background: transparent !important;
+  box-shadow: none !important;
+  border-color: transparent !important;
+}
+
+.light #performance-metrics-panel > div:not(.lg\:col-span-8) {
   background-color: var(--theme-card) !important;
   border-color: var(--theme-border) !important;
   box-shadow: 0 10px 30px -10px rgba(58, 55, 48, 0.08), 0 1px 3px rgba(58, 55, 48, 0.02) !important;
@@ -1605,4 +1612,29 @@ html.light [data-toggle]:not(#_t):not(#_t):not(#_t):not(#_t) button[aria-pressed
   @starting-style {
     .pm-panel { transform: none; }
   }
+}
+
+/* Bloques sin fondo propio que reglas posicionales antiguas pintaban con esquinas rectas (asomaban
+   detrás de las tarjetas redondeadas). Tres id para ganar a esas rutas posicionales. */
+html.light #earnings-view > div:not(#_t):not(#_t),
+html.light #portfolio-type-badges:not(#_t):not(#_t),
+html.light #combined-weights-chips:not(#_t):not(#_t) {
+  background: transparent !important;
+  box-shadow: none !important;
+}
+
+/* Columna fija del modelo de 3 estados: en las filas con fondo propio (subtotales, flujo
+   libre, caja final) la celda fija toma el de su fila en vez de quedarse blanca; las cabeceras de
+   sección (colspan) y las filas sin fondo conservan el suyo, que tapa lo que pasa por debajo */
+.light #three-statement-table tr[class*=" bg-"] > td.sticky:not([colspan]),
+.light #three-statement-table tr[class^="bg-"] > td.sticky:not([colspan]) {
+  background-color: inherit !important;
+}
+
+/* Tarjetas que antes recibían el blanco de esas rutas posicionales: ahora por id */
+html.light #bogle-header-card:not(#_t):not(#_t),
+html.light #holdings-health-summary:not(#_t):not(#_t) {
+  background: var(--theme-card) !important;
+  border-color: var(--theme-border) !important;
+  box-shadow: 0 10px 30px -10px rgba(58, 55, 48, 0.08), 0 1px 3px rgba(58, 55, 48, 0.02) !important;
 }
