@@ -236,7 +236,12 @@ export default function SummaryDashboard({
     return "text-rose-400";
   };
 
+  // 1D: barras de 5 minutos con fecha ISO; se muestran en hora de Nueva York
+  const nyTime = (iso: string) =>
+    new Date(iso).toLocaleTimeString("en-US", { timeZone: "America/New_York", hour: "numeric", minute: "2-digit", hour12: false });
+
   const formatXAxis = (tickItem: string) => {
+    if (timeframe === "1D" && tickItem.includes("T")) return nyTime(tickItem);
     try {
       const date = new Date(tickItem + "T00:00:00");
       if (isNaN(date.getTime())) return tickItem;
@@ -262,6 +267,21 @@ export default function SummaryDashboard({
 
   const customTicks = React.useMemo(() => {
     if (!chartData || chartData.length === 0) return undefined;
+
+    if (timeframe === "1D") {
+      // Una marca por hora (la primera barra de cada hora de Nueva York)
+      const seen = new Set<string>();
+      const result: string[] = [];
+      for (const item of chartData) {
+        if (!item.date || !item.date.includes("T")) continue;
+        const h = nyTime(item.date).split(":")[0];
+        if (!seen.has(h)) {
+          seen.add(h);
+          result.push(item.date);
+        }
+      }
+      return result;
+    }
 
     if (timeframe === "1W") {
       return undefined;
@@ -360,7 +380,9 @@ export default function SummaryDashboard({
 
       // Format date beautifully
       let formattedDate = label;
-      try {
+      if (typeof label === "string" && label.includes("T")) {
+        formattedDate = `${nyTime(label)} ET`;
+      } else try {
         const date = new Date(label + "T00:00:00");
         if (!isNaN(date.getTime())) {
           const months = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
@@ -373,7 +395,7 @@ export default function SummaryDashboard({
       return (
         <div className="bg-slate-955/95 backdrop-blur-md border border-slate-800 p-4 rounded-2xl shadow-2xl min-w-[210px] flex flex-col gap-2.5 z-50">
           <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-800/60 pb-2">
-            {language === "EN" ? "Date:" : "Fecha:"} {formattedDate}
+            {timeframe === "1D" ? (language === "EN" ? "Time:" : "Hora:") : (language === "EN" ? "Date:" : "Fecha:")} {formattedDate}
           </p>
           <div className="flex flex-col gap-2">
             {sortedPayload.filter((item: any) => typeof item.value === "number").map((item: any, idx: number) => {
@@ -1419,7 +1441,7 @@ export default function SummaryDashboard({
                   </select>
 
                   <div data-toggle className="bg-slate-800 p-0.5 rounded-lg flex items-center border border-slate-700 shrink-0">
-                    {["1W", "1M", "3M", "YTD", "1Y", "5Y", "10Y", "ALL"].map((tf) => (
+                    {["1D", "1W", "1M", "3M", "YTD", "1Y", "5Y", "10Y", "ALL"].map((tf) => (
                       <button aria-pressed={!!(timeframe === tf)}
                         key={tf}
                         onClick={() => setTimeframe(tf)}

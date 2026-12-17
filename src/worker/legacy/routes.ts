@@ -3881,23 +3881,61 @@ Respond strictly with valid JSON conforming to this schema:
 
       // Fetch all historical datasets in parallel
       const tickerList = Array.from(requiredTickers);
-      const datasetPromises = tickerList.map(async (ticker) => {
-        const prices = await getHistoricalData(
-          ticker,
-          startDate,
-          now,
-          interval,
-          timeframe,
-          currentPriceMap[ticker]
-        );
-        return { ticker, prices };
-      });
-
-      const fetchedDatasets = await Promise.all(datasetPromises);
       const datasets: Record<string, { date: string; close: number }[]> = {};
-      fetchedDatasets.forEach((item) => {
-        datasets[item.ticker] = item.prices;
-      });
+      // 1D: precio de referencia = cierre de la sesión anterior (la rentabilidad del día va frente a él)
+      const baseline: Record<string, number> = {};
+
+      if (timeframe === "1D") {
+        // Barras de 5 minutos de la última sesión (hora de Nueva York), como /api/chart?range=1D. Se piden
+        // 5 días para cubrir fines de semana y festivos; la última barra de la sesión anterior es el cierre
+        // de referencia. Sin datos de Yahoo, la serie queda vacía (nunca inventada).
+        const nyDay = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+        const fetched = await Promise.all(
+          tickerList.map(async (ticker) => {
+            try {
+              const r: any = await yahooFinance.chart(
+                ticker.replace(/\./g, "-"),
+                { period1: new Date(now.getTime() - 5 * 86400000), period2: now, interval: "5m", includePrePost: false },
+                { validateResult: false }
+              );
+              const bars = (r?.quotes ?? [])
+                .filter((q: any) => typeof q.close === "number" && !isNaN(q.close) && q.date)
+                .map((q: any) => {
+                  const d = new Date(q.date);
+                  return { date: d.toISOString(), day: nyDay(d), close: Number(q.close) };
+                });
+              return { ticker, bars };
+            } catch (e: any) {
+              console.log(`[portfolio chart 1D] ${ticker}: ${e?.message || e}`);
+              return { ticker, bars: [] as { date: string; day: string; close: number }[] };
+            }
+          })
+        );
+        const lastDay = fetched.reduce((m, f) => {
+          const d = f.bars.length ? f.bars[f.bars.length - 1].day : "";
+          return d > m ? d : m;
+        }, "");
+        for (const { ticker, bars } of fetched) {
+          const session = bars.filter((b) => b.day === lastDay);
+          const prev = bars.filter((b) => b.day < lastDay);
+          if (session.length && prev.length) {
+            datasets[ticker] = session.map((b) => ({ date: b.date, close: b.close }));
+            baseline[ticker] = prev[prev.length - 1].close;
+          } else {
+            datasets[ticker] = [];
+          }
+        }
+      } else {
+        const fetchedDatasets = await Promise.all(
+          tickerList.map(async (ticker) => {
+            const prices = await getHistoricalData(ticker, startDate, now, interval, timeframe, currentPriceMap[ticker]);
+            return { ticker, prices };
+          })
+        );
+        fetchedDatasets.forEach((item) => {
+          datasets[item.ticker] = item.prices;
+        });
+      }
 
       // Collect all unique dates across all datasets and sort chronologically
       const allDatesSet = new Set<string>();
@@ -3931,6 +3969,8 @@ Respond strictly with valid JSON conforming to this schema:
         if (list.length > 0) {
           lastPrice = list[0].close;
         }
+        // 1D: antes de su primera barra, el valor sigue en el cierre anterior (0 %)
+        if (baseline[ticker] !== undefined) lastPrice = baseline[ticker];
 
         // Fill all dates chronologically
         allDates.forEach((date) => {
@@ -3945,6 +3985,8 @@ Respond strictly with valid JSON conforming to this schema:
       const t0 = allDates[0];
       // Tickers con datos reales de Yahoo; los demás no se dibujan ni cuentan en la media de la cartera
       const hasData = (t: string) => (datasets[t]?.length ?? 0) > 0;
+      // Precio de partida: el del primer día del periodo o, en 1D, el cierre anterior
+      const p0 = (t: string) => baseline[t] ?? alignedPrices[t]?.[t0];
 
       // Calculate performance series
       const chartPoints = allDates.map((date) => {
@@ -3952,12 +3994,12 @@ Respond strictly with valid JSON conforming to this schema:
 
         // 1. VOO cumulative return
         const voo_t = alignedPrices["VOO"][date];
-        const voo_t0 = alignedPrices["VOO"][t0];
+        const voo_t0 = p0("VOO");
         point.voo = hasData("VOO") && voo_t0 > 0 ? ((voo_t / voo_t0) - 1.0) * 100 : null;
 
         // 2. QQQ cumulative return
         const qqq_t = alignedPrices["QQQ"][date];
-        const qqq_t0 = alignedPrices["QQQ"][t0];
+        const qqq_t0 = p0("QQQ");
         point.qqq = hasData("QQQ") && qqq_t0 > 0 ? ((qqq_t / qqq_t0) - 1.0) * 100 : null;
 
         // 3. Selection cumulative return
@@ -3979,7 +4021,7 @@ Respond strictly with valid JSON conforming to this schema:
             } else {
               const ticker = pos.ticker.toUpperCase();
               const p_t = alignedPrices[ticker] ? alignedPrices[ticker][date] : 100;
-              const p_t0 = alignedPrices[ticker] ? alignedPrices[ticker][t0] : 100;
+              const p_t0 = alignedPrices[ticker] ? p0(ticker) : 100;
               const rel = p_t0 > 0 ? (p_t / p_t0) : 1.0;
               weightedSum += w * rel;
             }
@@ -3994,7 +4036,7 @@ Respond strictly with valid JSON conforming to this schema:
         } else {
           // Individual stock performance
           const p_t = alignedPrices[targetSymbol] ? alignedPrices[targetSymbol][date] : 100;
-          const p_t0 = alignedPrices[targetSymbol] ? alignedPrices[targetSymbol][t0] : 100;
+          const p_t0 = alignedPrices[targetSymbol] ? p0(targetSymbol) : 100;
           point.selection = hasData(targetSymbol) && p_t0 > 0 ? ((p_t / p_t0) - 1.0) * 100 : null;
         }
 

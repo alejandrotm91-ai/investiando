@@ -1031,19 +1031,22 @@ export const HealthMetricsTooltip = ({
   metrics,
   raw,
   language,
-  placement = "top"
+  placement = "top",
+  align = "center"
 }: {
   title: string,
   metrics: {key: string, label: string, suffix?: string}[],
   raw?: any,
   language: string,
   placement?: "top" | "bottom"
+  // "right": anclado al borde derecho de la celda (columnas junto al borde de la tabla, para no desbordarla)
+  align?: "center" | "right"
 }) => {
   if (!raw) return null;
   const isBottom = placement === "bottom";
 
   return (
-    <div className={`health-metrics-tooltip absolute z-[100] invisible group-hover:visible opacity-0 group-hover:opacity-100 transition-all duration-200 left-1/2 -translate-x-1/2 w-48 border rounded-xl p-3 text-left pointer-events-none ${
+    <div className={`health-metrics-tooltip absolute z-[100] invisible group-hover:visible opacity-0 group-hover:opacity-100 transition-all duration-200 ${align === "right" ? "right-0" : "left-1/2 -translate-x-1/2"} w-48 border rounded-xl p-3 text-left pointer-events-none ${
       isBottom ? "top-full mt-2" : "bottom-full mb-2"
     }`}>
       <div className="tooltip-title text-[10px] font-bold uppercase mb-2 border-b pb-1.5">{title} Assumptions</div>
@@ -1059,7 +1062,7 @@ export const HealthMetricsTooltip = ({
           </div>
         ))}
       </div>
-      <div className={`absolute left-1/2 -translate-x-1/2 border-[5px] border-transparent ${
+      <div className={`absolute ${align === "right" ? "right-6" : "left-1/2 -translate-x-1/2"} border-[5px] border-transparent ${
         isBottom
           ? "arrow-top bottom-full -mb-[1px]"
           : "arrow-bottom top-full -mt-[1px]"
@@ -1712,6 +1715,27 @@ export default function HoldingsTable({
     return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(val);
   };
 
+  /** Medias de 200 y 50 sesiones apiladas (precio opcional + distancia del precio actual). */
+  const maStack = (pos: Position, withPrice = true) =>
+    pos.isCash ? (
+      "—"
+    ) : (
+      <div className={`flex flex-col gap-1 ${withPrice ? "items-end" : "items-center"}`}>
+        {([["200d", pos.twoHundredDayAverage], ["50d", pos.fiftyDayAverage]] as const).map(([lab, v]) => (
+          <div key={lab} className="inline-flex items-center justify-end gap-1.5" title={`${lab} MA`}>
+            {v ? (
+              <>
+                {withPrice && <span className="hidden xl:inline">{formatCurrency(v)}</span>}
+                <DistancePill current={pos.price} target={v} />
+              </>
+            ) : (
+              <span className="text-slate-500">—</span>
+            )}
+          </div>
+        ))}
+      </div>
+    );
+
   const getExtendedHoursLabel = (marketState?: string | null) => {
     if (marketState) {
       const ms = marketState.toUpperCase();
@@ -2249,6 +2273,16 @@ export default function HoldingsTable({
       </th>
     );
   };
+
+  /** Cabecera de dos líneas para columnas con dos cifras apiladas (Valuation / Health). */
+  const stackTh = (top: React.ReactNode, bottom: React.ReactNode, className = "py-2 px-1 md:px-2 text-right") => (
+    <th className={className}>
+      <div className={`flex flex-col leading-tight gap-0.5 ${className.includes("text-center") ? "items-center" : "items-end"}`}>
+        <span className="whitespace-nowrap">{top}</span>
+        <span className="whitespace-nowrap text-[9px] md:text-[10px] opacity-90">{bottom}</span>
+      </div>
+    </th>
+  );
 
   const sortTh = (key: BasisSortKey, label: React.ReactNode, className = "py-2 px-1 md:px-2 text-right") => (
     <th className={className} aria-sort={basisSort.key === key ? (basisSort.dir === "desc" ? "descending" : "ascending") : "none"}>
@@ -3282,9 +3316,9 @@ export default function HoldingsTable({
             </div>
           )}
           <div className="overflow-x-auto">
-          <table className={`w-full text-left border-collapse ${holdingsTabMode === "valuation" ? "min-w-[950px]" : holdingsTabMode === "basis" ? "" : "min-w-[850px]"}`}>
+          <table className="w-full text-left border-collapse">
             <thead>
-              <tr className="border-b border-slate-800 text-slate-400 text-[10px] md:text-xs font-semibold uppercase tracking-wider">
+              <tr className="border-b border-slate-800 text-slate-400 text-[10px] xl:text-xs font-semibold uppercase tracking-wide xl:tracking-wider">
                 {holdingsTabMode === "basis" ? (
                   sortTh("ticker", "Ticker", "py-2 px-1 md:px-2")
                 ) : (
@@ -3314,17 +3348,12 @@ export default function HoldingsTable({
                   </>
                 ) : holdingsTabMode === "valuation" ? (
                   <>
-                    <th className="py-2 px-1 md:px-2 text-center">P/E</th>
-                    <th className="py-2 px-1 md:px-2 text-center">Fwd P/E</th>
+                    {stackTh("P/E", "Fwd P/E", "py-2 px-1 md:px-2 text-center")}
                     <th className="py-2 px-1 md:px-2 text-center border-r border-slate-700/50">PEG</th>
-                    <th className="py-2 px-1 md:px-2 text-center">{language === "EN" ? "Avg Upside" : "Upside Prom."}</th>
-                    <th className="py-2 px-1 md:px-2 text-center border-r border-slate-700/50">{language === "EN" ? "High Upside" : "Upside Alto"}</th>
-                    <th className="py-2 px-1 md:px-2 text-right whitespace-nowrap">DCF ({dcfScenario === "bear" ? (language === "EN" ? "Bear" : "Bajista") : dcfScenario === "base" ? "Base" : language === "EN" ? "Bull" : "Alcista"})</th>
-                    <th className="py-2 px-1 md:px-2 text-center border-r border-slate-700/50">{language === "EN" ? "DCF Upside" : "Upside DCF"}</th>
-                    <th className="py-2 px-1 md:px-2 text-right whitespace-nowrap">{language === "EN" ? "Fair Value" : "Valor razonable"} ({fvRange === "ALL" ? (language === "EN" ? "All" : "Todo") : fvRange})</th>
-                    <th className="py-2 px-1 md:px-2 text-center border-r border-slate-700/50">{language === "EN" ? "FV Upside" : "Upside VR"}</th>
-                    <th className="py-2 px-1 md:px-2 text-right whitespace-nowrap">200d MA Price</th>
-                    <th className="py-2 px-1 md:px-2 text-right whitespace-nowrap">50d MA Price</th>
+                    {stackTh(language === "EN" ? "Avg Upside" : "Upside Prom.", language === "EN" ? "High Upside" : "Upside Alto", "py-2 px-1 md:px-2 text-center border-r border-slate-700/50")}
+                    {stackTh(`DCF (${dcfScenario === "bear" ? (language === "EN" ? "Bear" : "Bajista") : dcfScenario === "base" ? "Base" : language === "EN" ? "Bull" : "Alcista"})`, "Upside", "py-2 px-1 md:px-2 text-right border-r border-slate-700/50")}
+                    {stackTh(`${language === "EN" ? "Fair Value" : "Valor razonable"} (${fvRange === "ALL" ? (language === "EN" ? "All" : "Todo") : fvRange})`, "Upside", "py-2 px-1 md:px-2 text-right border-r border-slate-700/50")}
+                    {stackTh(language === "EN" ? "200d MA" : "Media 200d", language === "EN" ? "50d MA" : "Media 50d")}
                   </>
                 ) : (
                   <>
@@ -3334,8 +3363,7 @@ export default function HoldingsTable({
                     <th className="py-2 px-1 md:px-2 text-center">{language === "ES" ? "Estabilidad" : "Stability"}</th>
                     <th className="py-2 px-1 md:px-2 text-center">{language === "ES" ? "Valuación" : "Valuation"}</th>
                     <th className="py-2 px-1 md:px-2 text-left">{language === "ES" ? "Tipo" : "Type"}</th>
-                    <th className="py-2 px-1 md:px-2 text-center">200d MA</th>
-                    <th className="py-2 px-1 md:px-2 text-center">50d MA</th>
+                    {stackTh("200d MA", "50d MA", "py-2 px-1 md:px-2 text-center hidden xl:table-cell")}
                   </>
                 )}
               </tr>
@@ -3423,7 +3451,7 @@ export default function HoldingsTable({
                               </span>
                             )}
                           </div>
-                          <span className="text-[10px] text-slate-400 truncate max-w-[80px] md:max-w-[104px]" title={pos.name}>
+                          <span className="text-[10px] text-slate-400 truncate max-w-[80px] xl:max-w-[104px]" title={pos.name}>
                             {pos.name}
                           </span>
                         </div>
@@ -3558,11 +3586,9 @@ export default function HoldingsTable({
                         {/* P/E Ratio (ETF: mirando a través de su cartera) */}
                         <td className="py-2.5 px-1 md:px-2 text-center font-mono text-slate-400" title={multiplesOf(pos).title}>
                           {pos.isCash ? "—" : formatNumber(multiplesOf(pos).pe, 1)}
-                        </td>
-
-                        {/* Forward P/E */}
-                        <td className="py-2.5 px-1 md:px-2 text-center font-mono text-slate-400" title={multiplesOf(pos).title}>
-                          {pos.isCash ? "—" : formatNumber(multiplesOf(pos).fwdPe, 1)}
+                          {!pos.isCash && (
+                            <div className="text-[10px] md:text-[11px] text-slate-500" title="Fwd P/E">{formatNumber(multiplesOf(pos).fwdPe, 1)}</div>
+                          )}
                         </td>
 
                         {/* PEG Ratio */}
@@ -3570,54 +3596,33 @@ export default function HoldingsTable({
                           {pos.isCash ? "—" : formatNumber(multiplesOf(pos).peg, 2)}
                         </td>
 
-                        {/* Upside (Avg) */}
-                        <td className="py-2.5 px-1 md:px-2 text-center">
-                          <UpsidePill value={upsideAvg} />
-                        </td>
-
-                        {/* Upside (High) */}
+                        {/* Upside medio / alto de los analistas */}
                         <td className="py-2.5 px-1 md:px-2 text-center border-r border-slate-700/50">
-                          <UpsidePill value={upsideHigh} />
+                          <div className="flex flex-col items-center gap-1">
+                            <UpsidePill value={upsideAvg} />
+                            <UpsidePill value={upsideHigh} />
+                          </div>
                         </td>
 
-                        {/* DCF */}
+                        {/* DCF y su potencial */}
+                        <td className="py-2.5 px-1 md:px-2 text-right font-mono text-slate-300 whitespace-nowrap border-r border-slate-700/50">
+                          <div className="flex flex-col items-end gap-1">
+                            <ValueCell loading={!pos.isCash && valLoading && !valuationByTicker[pos.ticker.toUpperCase()]} value={pos.isCash ? null : valuationByTicker[pos.ticker.toUpperCase()]?.dcf ?? null} format={formatCurrency} />
+                            <UpsidePill value={upsideOf(pos.isCash ? null : valuationByTicker[pos.ticker.toUpperCase()]?.dcf ?? null, pos.price)} />
+                          </div>
+                        </td>
+
+                        {/* Valor razonable por múltiplos y su potencial */}
+                        <td className="py-2.5 px-1 md:px-2 text-right font-mono text-slate-300 whitespace-nowrap border-r border-slate-700/50" title={valuationByTicker[pos.ticker.toUpperCase()]?.fvMultiple ? `${language === "EN" ? "Median P/E" : "PER mediano"} ${valuationByTicker[pos.ticker.toUpperCase()]!.fvMultiple!.toFixed(1)}×` : undefined}>
+                          <div className="flex flex-col items-end gap-1">
+                            <ValueCell loading={!pos.isCash && valLoading && !valuationByTicker[pos.ticker.toUpperCase()]} value={pos.isCash ? null : valuationByTicker[pos.ticker.toUpperCase()]?.fv ?? null} format={formatCurrency} />
+                            <UpsidePill value={upsideOf(pos.isCash ? null : valuationByTicker[pos.ticker.toUpperCase()]?.fv ?? null, pos.price)} />
+                          </div>
+                        </td>
+
+                        {/* Medias de 200 y 50 sesiones */}
                         <td className="py-2.5 px-1 md:px-2 text-right font-mono text-slate-300 whitespace-nowrap">
-                          <ValueCell loading={!pos.isCash && valLoading && !valuationByTicker[pos.ticker.toUpperCase()]} value={pos.isCash ? null : valuationByTicker[pos.ticker.toUpperCase()]?.dcf ?? null} format={formatCurrency} />
-                        </td>
-                        <td className="py-2.5 px-1 md:px-2 text-center border-r border-slate-700/50">
-                          <UpsidePill value={upsideOf(pos.isCash ? null : valuationByTicker[pos.ticker.toUpperCase()]?.dcf ?? null, pos.price)} />
-                        </td>
-
-                        {/* Valor razonable por múltiplos */}
-                        <td className="py-2.5 px-1 md:px-2 text-right font-mono text-slate-300 whitespace-nowrap" title={valuationByTicker[pos.ticker.toUpperCase()]?.fvMultiple ? `${language === "EN" ? "Median P/E" : "PER mediano"} ${valuationByTicker[pos.ticker.toUpperCase()]!.fvMultiple!.toFixed(1)}×` : undefined}>
-                          <ValueCell loading={!pos.isCash && valLoading && !valuationByTicker[pos.ticker.toUpperCase()]} value={pos.isCash ? null : valuationByTicker[pos.ticker.toUpperCase()]?.fv ?? null} format={formatCurrency} />
-                        </td>
-                        <td className="py-2.5 px-1 md:px-2 text-center border-r border-slate-700/50">
-                          <UpsidePill value={upsideOf(pos.isCash ? null : valuationByTicker[pos.ticker.toUpperCase()]?.fv ?? null, pos.price)} />
-                        </td>
-
-                        {/* 200d MA */}
-                        <td className="py-2.5 px-1 md:px-2 text-right font-mono text-slate-300 whitespace-nowrap">
-                          {pos.isCash || !pos.twoHundredDayAverage ? (
-                            "—"
-                          ) : (
-                            <div className="inline-flex items-center justify-end gap-1.5">
-                              <span>{formatCurrency(pos.twoHundredDayAverage)}</span>
-                              <DistancePill current={pos.price} target={pos.twoHundredDayAverage} />
-                            </div>
-                          )}
-                        </td>
-
-                        {/* 50d MA */}
-                        <td className="py-2.5 px-1 md:px-2 text-right font-mono text-slate-300 whitespace-nowrap">
-                          {pos.isCash || !pos.fiftyDayAverage ? (
-                            "—"
-                          ) : (
-                            <div className="inline-flex items-center justify-end gap-1.5">
-                              <span>{formatCurrency(pos.fiftyDayAverage)}</span>
-                              <DistancePill current={pos.price} target={pos.fiftyDayAverage} />
-                            </div>
-                          )}
+                          {maStack(pos)}
                         </td>
                       </>
                     ) : (
@@ -3646,7 +3651,7 @@ export default function HoldingsTable({
                             <span className={`text-xs font-bold ${getScoreColorClass(scoredRow?.factors?.growth ?? null)}`}>
                               {typeof scoredRow?.factors?.growth === "number" ? scoredRow.factors.growth.toFixed(0) : "—"}
                             </span>
-                            <div className="w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
+                            <div className="w-9 xl:w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
                               <div
                                 className="bg-emerald-500 h-full rounded-full"
                                 style={{ width: `${scoredRow?.factors?.growth ?? 0}%` }}
@@ -3673,7 +3678,7 @@ export default function HoldingsTable({
                             <span className={`text-xs font-bold ${getScoreColorClass(scoredRow?.factors?.quality ?? null)}`}>
                               {typeof scoredRow?.factors?.quality === "number" ? scoredRow.factors.quality.toFixed(0) : "—"}
                             </span>
-                            <div className="w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
+                            <div className="w-9 xl:w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
                               <div
                                 className="bg-blue-500 h-full rounded-full"
                                 style={{ width: `${scoredRow?.factors?.quality ?? 0}%` }}
@@ -3700,7 +3705,7 @@ export default function HoldingsTable({
                             <span className={`text-xs font-bold ${getScoreColorClass(scoredRow?.factors?.stability ?? null)}`}>
                               {typeof scoredRow?.factors?.stability === "number" ? scoredRow.factors.stability.toFixed(0) : "—"}
                             </span>
-                            <div className="w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
+                            <div className="w-9 xl:w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
                               <div
                                 className="bg-amber-500 h-full rounded-full"
                                 style={{ width: `${scoredRow?.factors?.stability ?? 0}%` }}
@@ -3713,6 +3718,7 @@ export default function HoldingsTable({
                         <td className="py-2.5 px-1 md:px-2 text-center group relative cursor-help">
                           <HealthMetricsTooltip
                             title={language === "ES" ? "Valoración" : "Valuation"}
+                            align="right"
                             metrics={[
                               {key: "trailing_pe", label: "Trailing P/E", suffix: "x"},
                               {key: "forward_pe", label: "Forward P/E", suffix: "x"},
@@ -3727,7 +3733,7 @@ export default function HoldingsTable({
                             <span className={`text-xs font-bold ${getScoreColorClass(scoredRow?.factors?.valuation ?? null)}`}>
                               {typeof scoredRow?.factors?.valuation === "number" ? scoredRow.factors.valuation.toFixed(0) : "—"}
                             </span>
-                            <div className="w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
+                            <div className="w-9 xl:w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
                               <div
                                 className="bg-rose-500 h-full rounded-full"
                                 style={{ width: `${scoredRow?.factors?.valuation ?? 0}%` }}
@@ -3747,16 +3753,15 @@ export default function HoldingsTable({
                               className={`text-[11px] font-bold px-2.5 py-1 rounded border block w-max truncate max-w-[170px] ${getTypeBadgeConfig(scoredRow?.type).className}`}
                               title={scoredRow?.type ? `${scoredRow?.type}\n${language === 'ES' ? 'Método:' : 'Method:'} ${scoredRow?.valuationMethod}` : ""}
                             >
-                              <span className="mr-1.5 opacity-80">{getTypeBadgeConfig(scoredRow?.type).icon}</span>
-                              {scoredRow?.type || "—"}
+                              <span className="xl:mr-1.5 opacity-80">{getTypeBadgeConfig(scoredRow?.type).icon}</span>
+                              {/* Por debajo de 1280 px solo el icono (el tipo completo va en el título) */}
+                              <span className="hidden xl:inline">{scoredRow?.type || "—"}</span>
                             </span>
                           )}
                         </td>
-                        <td className="py-2.5 px-1 md:px-2 text-center">
-                          {pos.isCash ? "—" : <DistancePill current={pos.price} target={pos.twoHundredDayAverage} />}
-                        </td>
-                        <td className="py-2.5 px-1 md:px-2 text-center">
-                          {pos.isCash ? "—" : <DistancePill current={pos.price} target={pos.fiftyDayAverage} />}
+                        {/* Medias: por debajo de 1280 px solo en la vista Valuation */}
+                        <td className="py-2.5 px-1 md:px-2 text-center hidden xl:table-cell">
+                          {maStack(pos, false)}
                         </td>
                       </>
                     )}
@@ -3815,34 +3820,23 @@ export default function HoldingsTable({
                     <>
                       <td className="py-3 px-1 md:px-2 text-center font-mono text-slate-400">
                         {weightedPe !== null ? formatNumber(weightedPe, 1) : "—"}
-                      </td>
-                      <td className="py-3 px-1 md:px-2 text-center font-mono text-slate-400">
-                        {weightedFwdPe !== null ? formatNumber(weightedFwdPe, 1) : "—"}
+                        <div className="text-xs text-slate-500">{weightedFwdPe !== null ? formatNumber(weightedFwdPe, 1) : "—"}</div>
                       </td>
                       <td className="py-3 px-1 md:px-2 text-center font-mono text-slate-400 border-r border-slate-700/50">
                         {weightedPeg !== null ? formatNumber(weightedPeg, 2) : "—"}
                       </td>
-                      <td className="py-3 px-1 md:px-2 text-right font-mono text-slate-500">—</td>
-                      <td className="py-3 px-1 md:px-2 text-right font-mono text-slate-300 font-semibold">
-                        {formatValuation(totalAvgValue)}
-                      </td>
                       <td className="py-3 px-1 md:px-2 text-center border-r border-slate-700/50">
-                        <span className="inline-flex items-center gap-1 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded font-bold font-mono text-xs">
-                          <TrendingUp size={11} className="flex-shrink-0" />
-                          {totalUpsideAvgPercent.toFixed(1)}%
-                        </span>
+                        <div className="flex flex-col items-center gap-1">
+                          {[totalUpsideAvgPercent, totalUpsideHighPercent].map((v, i) => (
+                            <span key={i} title={formatValuation(i === 0 ? totalAvgValue : totalHighValue)} className="inline-flex items-center gap-1 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded font-bold font-mono text-xs">
+                              <TrendingUp size={11} className="flex-shrink-0" />
+                              {v.toFixed(1)}%
+                            </span>
+                          ))}
+                        </div>
                       </td>
-                      <td className="py-3 px-1 md:px-2 text-right font-mono text-slate-500">—</td>
-                      <td className="py-3 px-1 md:px-2 text-right font-mono text-slate-300 font-semibold">
-                        {formatValuation(totalHighValue)}
-                      </td>
-                      <td className="py-3 px-1 md:px-2 text-center border-r border-slate-700/50">
-                        <span className="inline-flex items-center gap-1 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded font-bold font-mono text-xs">
-                          <TrendingUp size={11} className="flex-shrink-0" />
-                          {totalUpsideHighPercent.toFixed(1)}%
-                        </span>
-                      </td>
-                      <td className="py-3 px-1 md:px-2 text-right font-mono text-slate-500">—</td>
+                      <td className="py-3 px-1 md:px-2 text-right font-mono text-slate-500 border-r border-slate-700/50">—</td>
+                      <td className="py-3 px-1 md:px-2 text-right font-mono text-slate-500 border-r border-slate-700/50">—</td>
                       <td className="py-3 px-1 md:px-2 text-right font-mono text-slate-500">—</td>
                     </>
                   )}
