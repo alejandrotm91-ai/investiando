@@ -3745,7 +3745,7 @@ Respond strictly with valid JSON conforming to this schema:
         const nyDay = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
         const lastDay = quotes.length ? nyDay(new Date(quotes[quotes.length - 1].date)) : null;
         const day = quotes.filter((q: any) => nyDay(new Date(q.date)) === lastDay);
-        return res.json(day.map((q: any) => ({ date: new Date(q.date).toISOString(), close: Number(q.close) })));
+        return res.json(day.map((q: any) => ({ date: new Date(q.date).toISOString(), close: Number(q.close), ...ohlcOf(q) })));
       } catch (e: any) {
         console.log(`[chart 1D] ${symbol}: ${e?.message || e}`);
         return res.json([]);
@@ -3805,6 +3805,9 @@ Respond strictly with valid JSON conforming to this schema:
             data = historicalData.map((d: any) => ({
               date: d.date instanceof Date ? d.date.toISOString().split("T")[0] : String(d.date).split("T")[0],
               close: d.close,
+              open: d.open,
+              high: d.high,
+              low: d.low,
             }));
           }
         } catch (apiError) {

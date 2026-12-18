@@ -21,28 +21,10 @@ import { getRawFeatures, buildScores, overrideFeaturesWithFinancials } from "../
 import { calculatePortfolioScoreFromMatrix, getStockScore } from "../utils/stockScoresMatrix";
 import { getCachedFinancials, getAllCachedFinancials, setCachedFinancials } from "../utils/financialsCache";
 import { useScoreBenchmarks } from "../utils/useScoreBenchmarks";
+import { CandleShape, toCandleRows, useChartMode } from "./Candles";
 
-// Vela de la selección en el gráfico Benchmark: la barra trae el rango [mínimo, máximo] en píxeles (y, height)
-// y aquí se dibujan la mecha y el cuerpo entre apertura y cierre (verde si cierra por encima de su apertura).
-function CandleShape(props: any) {
-  const { x, y, width, height, payload, light } = props;
-  const o = payload?.sOpen, c = payload?.selection, h = payload?.sHigh, l = payload?.sLow;
-  if (![o, c, h, l].every((v) => typeof v === "number" && isFinite(v)) || !isFinite(y) || !isFinite(height)) return null;
-  const top = Math.min(y, y + height), bottom = Math.max(y, y + height);
-  const span = h - l;
-  const yOf = (v: number) => (span > 0 ? top + ((h - v) / span) * (bottom - top) : top);
-  const up = c >= o;
-  const color = up ? (light ? "#0e8a5f" : "#10b981") : (light ? "#d0453d" : "#f43f5e");
-  const cx = x + width / 2;
-  const bw = Math.max(1.5, Math.min(width, 12));
-  const bTop = yOf(Math.max(o, c)), bBot = yOf(Math.min(o, c));
-  return (
-    <g>
-      <line x1={cx} x2={cx} y1={top} y2={bottom} stroke={color} strokeWidth={1} />
-      <rect x={cx - bw / 2} y={bTop} width={bw} height={Math.max(1, bBot - bTop)} fill={color} rx={bw > 4 ? 1 : 0} />
-    </g>
-  );
-}
+// Velas del Benchmark: apertura, máximo y mínimo de la selección; el cierre es `selection`
+const BENCH_KEYS = { o: "sOpen", h: "sHigh", l: "sLow", c: "selection" };
 
 const BENCHMARK_METRICS = {
   SP500: {
@@ -92,13 +74,7 @@ export default function SummaryDashboard({
   const [timeframe, setTimeframe] = useState<string>("YTD");
   const [chartData, setChartData] = useState<ChartDataPoint[]>([]);
   // Benchmark en línea o en velas (de la cartera o del valor elegido); se recuerda en el navegador
-  const [chartMode, setChartMode] = useState<"line" | "candles">(() => {
-    try { return localStorage.getItem("investiando_benchmark_mode") === "candles" ? "candles" : "line"; } catch { return "line"; }
-  });
-  const changeChartMode = (m: "line" | "candles") => {
-    setChartMode(m);
-    try { localStorage.setItem("investiando_benchmark_mode", m); } catch { /* sin almacenamiento */ }
-  };
+  const [chartMode, changeChartMode] = useChartMode("investiando_benchmark_mode");
   const [loadingChart, setLoadingChart] = useState<boolean>(false);
   const [expandedSectors, setExpandedSectors] = useState<Record<string, boolean>>({});
   const [selectedSector, setSelectedSector] = useState<string | null>(null);
@@ -301,37 +277,7 @@ export default function SummaryDashboard({
   // última; las líneas del S&P 500 y el NASDAQ-100 toman el valor del último día del grupo.
   const plotData = React.useMemo(() => {
     if (chartMode !== "candles" || chartData.length === 0) return chartData;
-    const withRange = (p: any) => ({
-      ...p,
-      range: typeof p.sLow === "number" && typeof p.sHigh === "number" && typeof p.selection === "number" ? [p.sLow, p.sHigh] : null,
-    });
-    if (chartData.length <= 90 || chartData[0].date.includes("T")) return chartData.map(withRange);
-    const monthly = timeframe === "5Y" || timeframe === "10Y" || timeframe === "ALL";
-    const keyOf = (date: string) => {
-      const d = new Date(date + "T00:00:00Z");
-      if (monthly) return `${d.getUTCFullYear()}-Q${Math.floor(d.getUTCMonth() / 3)}`;
-      const monday = new Date(d.getTime() - ((d.getUTCDay() + 6) % 7) * 86400000);
-      return monday.toISOString().slice(0, 10);
-    };
-    const groups: ChartDataPoint[][] = [];
-    let lastKey = "";
-    for (const p of chartData) {
-      const k = keyOf(p.date);
-      if (k !== lastKey) { groups.push([]); lastKey = k; }
-      groups[groups.length - 1].push(p);
-    }
-    return groups.map((g) => {
-      const first = g[0], last = g[g.length - 1];
-      const nums = (f: (p: ChartDataPoint) => number | undefined) => g.map(f).filter((v): v is number => typeof v === "number");
-      const highs = nums((p) => p.sHigh), lows = nums((p) => p.sLow);
-      return withRange({
-        ...last,
-        from: first.date,
-        sOpen: first.sOpen,
-        sHigh: highs.length ? Math.max(...highs) : undefined,
-        sLow: lows.length ? Math.min(...lows) : undefined,
-      });
-    });
+    return toCandleRows(chartData, BENCH_KEYS, timeframe === "5Y" || timeframe === "10Y" || timeframe === "ALL");
   }, [chartData, chartMode, timeframe]);
 
   const customTicks = React.useMemo(() => {
@@ -1628,7 +1574,7 @@ export default function SummaryDashboard({
                         />
                         <Tooltip content={<CustomTooltip />} />
                         {chartMode === "candles" ? (
-                          <Bar dataKey="range" name="candle" isAnimationActive={false} shape={<CandleShape light={theme === "light"} />} />
+                          <Bar dataKey="candleRange" name="candle" isAnimationActive={false} shape={<CandleShape light={theme === "light"} keys={BENCH_KEYS} />} />
                         ) : (
                         <Area
                           type="monotone"

@@ -39,8 +39,9 @@ import {
 } from "lucide-react";
 import { 
   ResponsiveContainer, 
-  AreaChart, 
+  ComposedChart, 
   Area, 
+  Bar,
   Line,
   XAxis, 
   YAxis, 
@@ -58,6 +59,11 @@ import ValuationMultiples from "./ValuationMultiples";
 import EarningsPreviewCard from "./EarningsPreviewCard";
 import KpiPanel from "./KpiPanel";
 import EtfInside from "./EtfInside";
+import { CandleShape, toCandleRows, useChartMode } from "./Candles";
+import { ChartLine, ChartCandlestick } from "lucide-react";
+
+// Velas del gráfico de precio: en dólares (cOpen…) o, al comparar con índices, en % frente al inicio del periodo
+const STOCK_CANDLE_KEYS = { o: "cOpen", h: "cHigh", l: "cLow", c: "cClose" };
 import { SearchResult } from "../types";
 import { saveUserCloudData, subscribeUserCloudData } from "../lib/cloudData";
 import { getRawFeatures, buildScores, overrideFeaturesWithFinancials, ScoredRow } from "../utils/engine";
@@ -293,7 +299,9 @@ export default function StockSearchExplorer({
 
   // Chart timeframe state
   const [chartRange, setChartRange] = useState<"1D" | "1W" | "1M" | "6M" | "YTD" | "1Y" | "5Y" | "ALL">("1M");
-  const [chartData, setChartData] = useState<Array<{ date: string; close: number }>>([]);
+  const [chartData, setChartData] = useState<Array<{ date: string; close: number; open?: number; high?: number; low?: number }>>([]);
+  // Gráfico de precio en línea o en velas; se recuerda en el navegador
+  const [chartMode, changeChartMode] = useChartMode("investiando_explorer_chart_mode");
   const [loadingChart, setLoadingChart] = useState<boolean>(false);
 
   // News state
@@ -836,11 +844,23 @@ export default function StockSearchExplorer({
   const combinedChartData = useMemo(() => {
     if (!chartData || chartData.length === 0) return [];
     
+    // Apertura, máximo y mínimo de cada barra (si Yahoo no los da, la vela queda plana en el cierre)
+    const ohlc = (d: { close: number; open?: number; high?: number; low?: number }, f: (v: number) => number) => {
+      const o = d.open ?? d.close;
+      return {
+        cOpen: f(o),
+        cHigh: f(Math.max(d.high ?? d.close, o, d.close)),
+        cLow: f(Math.min(d.low ?? d.close, o, d.close)),
+        cClose: f(d.close),
+      };
+    };
+
     if (!isComparing) {
       return chartData.map((d) => ({
         date: d.date,
         close: d.close,
         stockPrice: d.close,
+        ...ohlc(d, (v) => v),
       }));
     }
 
@@ -876,9 +896,18 @@ export default function StockSearchExplorer({
         stockReturn,
         sp500Return,
         nasdaqReturn,
+        ...ohlc(d, (v) => (baseStock > 0 ? Number((((v - baseStock) / baseStock) * 100).toFixed(2)) : 0)),
       };
     });
   }, [chartData, sp500ChartData, nasdaqChartData, compareSP500, compareNasdaq, isComparing]);
+
+  // Datos dibujados: en velas, con más de 90 barras se agrupan (diarias → semanales, mensuales → trimestrales)
+  const plotChartData = useMemo(
+    () => (chartMode === "candles" && combinedChartData.length > 0
+      ? toCandleRows(combinedChartData, STOCK_CANDLE_KEYS, chartRange === "5Y" || chartRange === "ALL")
+      : combinedChartData),
+    [combinedChartData, chartMode, chartRange]
+  );
 
   // Relative benchmark alpha performance calculations
   const benchmarkAlpha = useMemo(() => {
@@ -915,6 +944,7 @@ export default function StockSearchExplorer({
   // Marcas del eje horizontal: 1D, una por hora; resto, 6 fechas repartidas a intervalos iguales (en el
   // centro de cada sexto del gráfico, para que la primera y la última no queden cortadas en los bordes)
   const chartTicks = useMemo(() => {
+    const combinedChartData = plotChartData;
     const n = combinedChartData?.length ?? 0;
     if (!n) return undefined;
     if (chartRange === "1D") return combinedChartData.filter((d) => d.date && new Date(d.date).getUTCMinutes() === 0).map((d) => d.date);
@@ -924,7 +954,7 @@ export default function StockSearchExplorer({
     const step = Math.max(1, Math.floor(n / count));
     const start = Math.floor((n - 1 - step * (count - 1)) / 2);
     return Array.from({ length: count }, (_, k) => combinedChartData[start + k * step]?.date).filter(Boolean);
-  }, [combinedChartData, chartRange]);
+  }, [plotChartData, chartRange]);
 
   // Canal de 52 semanas: posición del precio entre el mínimo (0 %) y el máximo (100 %), cuánto está por
   // debajo del máximo y cuánto tendría que subir para volver a él
@@ -1470,6 +1500,28 @@ export default function StockSearchExplorer({
                     {/* Controles: comparar e índices y, al lado, la escala temporal (una sola fila) */}
                     <div className="flex flex-wrap xl:flex-nowrap items-center gap-2 min-w-0">
                       
+                      {/* Línea / Velas */}
+                      <div data-toggle id="explorer-chart-mode" className="flex items-center gap-0.5 bg-theme-input p-1 rounded-xl border border-theme-border">
+                        {([
+                          ["line", ChartLine, language === "EN" ? "Line" : "Línea"],
+                          ["candles", ChartCandlestick, language === "EN" ? "Candles" : "Velas"],
+                        ] as const).map(([m, Icon, label]) => (
+                          <button aria-pressed={chartMode === m}
+                            key={m}
+                            onClick={() => changeChartMode(m)}
+                            title={label}
+                            aria-label={label}
+                            className={`p-1.5 rounded-lg transition-all cursor-pointer ${
+                              chartMode === m
+                                ? "bg-emerald-500 text-slate-950 shadow-sm"
+                                : "text-theme-text-muted hover:text-theme-text-bright hover:bg-theme-card-hover"
+                            }`}
+                          >
+                            <Icon size={14} strokeWidth={2.3} />
+                          </button>
+                        ))}
+                      </div>
+
                       {/* Benchmark Overlays Toggles */}
                       <div data-toggle className="flex items-center gap-1.5 bg-theme-input p-1 rounded-xl border border-theme-border text-xs font-mono">
                         <span className="text-[10px] text-theme-text-muted px-1 uppercase font-bold flex items-center gap-1 whitespace-nowrap" title={language === "EN" ? "Compare" : "Comparar"}>
@@ -1529,7 +1581,7 @@ export default function StockSearchExplorer({
                     
                     {combinedChartData.length > 0 ? (
                       <ResponsiveContainer width="100%" height="100%">
-                        <AreaChart data={combinedChartData} margin={{ top: 10, right: 10, left: -15, bottom: 0 }}>
+                        <ComposedChart data={plotChartData} margin={{ top: 10, right: 10, left: -15, bottom: 0 }} barCategoryGap="22%">
                           <defs>
                             <linearGradient id="stockChartGrad" x1="0" y1="0" x2="0" y2="1">
                               <stop offset="5%" stopColor={chartPerformance.isPositive ? "#10b981" : "#f43f5e"} stopOpacity={isComparing ? 0.15 : 0.35} />
@@ -1584,7 +1636,21 @@ export default function StockSearchExplorer({
                               fontWeight: "600",
                               fontFamily: "monospace"
                             }}
-                            formatter={(val: any, name: any) => {
+                            formatter={(val: any, name: any, item: any) => {
+                              if (name === "candle") {
+                                const r = item?.payload || {};
+                                const fmt = (v: number) => (isComparing ? `${v >= 0 ? "+" : ""}${v.toFixed(2)}%` : `$${v.toFixed(2)}`);
+                                if (![r.cOpen, r.cHigh, r.cLow, r.cClose].every((v) => typeof v === "number")) return [null, stockData.symbol];
+                                const L = language === "EN" ? ["O", "H", "L", "C"] : ["A", "Máx", "Mín", "C"];
+                                return [
+                                  <span key="c" style={{ display: "inline-grid", gridTemplateColumns: "auto auto", columnGap: 8 }}>
+                                    {[r.cOpen, r.cHigh, r.cLow, r.cClose].map((v: number, i: number) => (
+                                      <React.Fragment key={i}><span style={{ opacity: 0.6 }}>{L[i]}</span><span>{fmt(v)}</span></React.Fragment>
+                                    ))}
+                                  </span>,
+                                  stockData.symbol,
+                                ];
+                              }
                               if (name === "stockReturn" || name === "close") {
                                 if (isComparing) {
                                   return [`${val >= 0 ? "+" : ""}${val}%`, stockData.symbol];
@@ -1599,8 +1665,13 @@ export default function StockSearchExplorer({
                               }
                               return [val, name];
                             }}
-                            labelFormatter={(label) => {
+                            labelFormatter={(label, payload: any) => {
                               try {
+                                const from = payload?.[0]?.payload?.from;
+                                if (chartMode === "candles" && from && from !== label) {
+                                  const f = (x: string) => { const [y, m, d] = x.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString(language === "EN" ? "en-US" : "es-ES", { day: "numeric", month: "short", year: "numeric" }); };
+                                  return `${f(from)} – ${f(label)}`;
+                                }
                                 if (chartRange === "1D") {
                                   const t = new Date(label).toLocaleString(language === "EN" ? "en-US" : "es-ES", { day: "numeric", month: "short", hour: "numeric", minute: "2-digit", timeZone: "America/New_York" });
                                   return `${language === "EN" ? "Time:" : "Hora:"} ${t} (NY)`;
@@ -1623,6 +1694,9 @@ export default function StockSearchExplorer({
                           {isComparing && (
                             <ReferenceLine y={0} stroke={theme === "light" ? "#94a3b8" : "#475569"} strokeDasharray="3 3" />
                           )}
+                          {chartMode === "candles" ? (
+                            <Bar dataKey="candleRange" name="candle" isAnimationActive={false} fill={theme === "light" ? "#0f172a" : "#f8fafc"} shape={<CandleShape light={theme === "light"} keys={STOCK_CANDLE_KEYS} />} />
+                          ) : (
                           <Area 
                             type="monotone" 
                             dataKey={isComparing ? "stockReturn" : "close"} 
@@ -1632,6 +1706,7 @@ export default function StockSearchExplorer({
                             fillOpacity={1} 
                             fill="url(#stockChartGrad)" 
                           />
+                          )}
                           {compareSP500 && (
                             <Line 
                               type="monotone" 
@@ -1654,7 +1729,7 @@ export default function StockSearchExplorer({
                               dot={false}
                             />
                           )}
-                        </AreaChart>
+                        </ComposedChart>
                       </ResponsiveContainer>
                     ) : (
                       <div className="h-full flex items-center justify-center text-xs text-theme-text-muted">
