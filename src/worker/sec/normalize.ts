@@ -137,7 +137,7 @@ const days = (a: string, b: string) => Math.round((t(b) - t(a)) / DAY);
 const nextDay = (d: string) => new Date(t(d) + DAY).toISOString().slice(0, 10);
 const ALLOWED = new Set(["10-K", "10-K/A", "10-Q", "10-Q/A", "10-KT", "10-KT/A"]);
 
-interface Picked { val: number; filed: string; form: string; accn: string; tag?: string }
+interface Picked { val: number; filed: string; form: string; accn: string; tag?: string; alts?: number[] }
 
 /** Último valor presentado para cada (inicio, fin) o (fin) de una etiqueta. */
 function indexTag(facts: SecFact[] | undefined, instant: boolean): Map<string, Picked> {
@@ -147,9 +147,18 @@ function indexTag(facts: SecFact[] | undefined, instant: boolean): Map<string, P
     if (instant ? f.start : !f.start) continue;
     const k = instant ? f.end : `${f.start}|${f.end}`;
     const prev = m.get(k);
-    if (!prev || f.filed > prev.filed) m.set(k, { val: f.val, filed: f.filed, form: f.form, accn: f.accn });
+    // todas las cifras distintas publicadas para el periodo (fixPerShareScale elige entre ellas)
+    const alts = prev?.alts ?? [];
+    if (!alts.includes(f.val)) alts.push(f.val);
+    if (!prev || f.filed > prev.filed) m.set(k, { val: f.val, filed: f.filed, form: f.form, accn: f.accn, alts });
+    else prev.alts = alts;
   }
   return m;
+}
+
+/** Guarda en el periodo (sin enumerar) las cifras publicadas de un BPA, para fixPerShareScale. */
+function keepAlts(p: SecPeriod, key: string, v: Picked): void {
+  if (v.alts && v.alts.length > 1) Object.defineProperty(p, `__alts_${key}`, { value: v.alts, enumerable: false, configurable: true });
 }
 
 /** Primer valor presentado para cada (inicio, fin) de una etiqueta: la cifra del informe original, antes de reexpresiones. */
@@ -360,6 +369,7 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
         const v = c.kind === "instant" ? getInst(c, fy.end) : getDur(c, fy.start, fy.end);
         if (!v) continue;
         p[c.key] = c.sign === -1 ? -Math.abs(v.val) : v.val;
+        if (c.kind === "perShare") keepAlts(p, c.key, v);
         if (v.filed > p.filed && v.form.startsWith("10-K")) Object.assign(p, { filed: v.filed, form: v.form, accn: v.accn });
         if ((c.kind === "perShare" || c.kind === "shares") && v.filed > (p.perShareFiled ?? "")) p.perShareFiled = v.filed;
       }
@@ -389,6 +399,7 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
         let direct = c.kind !== "perShare" || !isQ4 ? getDur(c, qStart, qEnd, pref) : undefined;
         if (direct) {
           p[c.key] = c.sign === -1 ? -Math.abs(direct.val) : direct.val;
+          if (c.kind === "perShare") keepAlts(p, c.key, direct);
           track(p, direct);
           if ((c.kind === "perShare" || c.kind === "shares") && direct.filed > (p.perShareFiled ?? "")) p.perShareFiled = direct.filed;
           continue;
@@ -503,6 +514,8 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
 
   annual.sort((a, b) => b.date.localeCompare(a.date));
   quarterly.sort((a, b) => b.date.localeCompare(a.date));
+  fixShareScale(quarterly);
+  fixShareScale(annual);
   return { annual: annual.slice(0, annualYears), quarterly: quarterly.slice(0, nQuarters) };
 }
 
@@ -525,7 +538,64 @@ function track(p: SecPeriod, v: Picked) {
 const round4 = (x: number) => Math.round(x * 10000) / 10000;
 
 /** Campos derivados comunes (deuda total, márgenes de Yahoo…). */
+/**
+ * BPA con la escala equivocada en el XBRL: Bloom Energy, en su 10-Q de octubre de 2025, etiquetó el
+ * BPA ×1000 (−60 en vez de −0,06 en el T3 2024) y ningún informe posterior lo corrige. Si la última
+ * cifra es 100×, 1000×… el beneficio ÷ acciones medias y otro informe del mismo periodo publicó una
+ * que sí cuadra (±2×), se usa esa. Sin otra cifra publicada no se toca: lo equivocado puede ser el
+ * beneficio (Duolingo 2021) o las acciones medias (Waters 2025-2026, ×1000) y no el BPA.
+ */
+function fixPerShareScale(p: SecPeriod): void {
+  const ni = typeof p.netIncomeCommonStockholders === "number" ? p.netIncomeCommonStockholders : typeof p.netIncome === "number" ? p.netIncome : undefined;
+  if (ni === undefined || ni === 0) return;
+  for (const [epsKey, shKey] of [["dilutedEPS", "dilutedAverageShares"], ["basicEPS", "basicAverageShares"]] as const) {
+    const eps = p[epsKey], sh = p[shKey];
+    const alts: number[] | undefined = (p as any)[`__alts_${epsKey}`];
+    if (!alts || typeof eps !== "number" || eps === 0 || typeof sh !== "number" || sh <= 0) continue;
+    const implied = ni / sh;
+    const ratio = eps / implied;
+    if (!(ratio > 50)) continue; // mismo signo y al menos 50× (el redondeo de un BPA pequeño incluido)
+    const pow = Math.round(Math.log10(ratio));
+    if (pow < 2 || Math.abs(Math.log10(ratio) - pow) > 0.15) continue;
+    const ok = alts.filter((v) => v !== eps && v / implied >= 0.5 && v / implied <= 2);
+    if (!ok.length) continue;
+    p[epsKey] = ok.sort((a, b) => Math.abs(Math.log(a / implied)) - Math.abs(Math.log(b / implied)))[0];
+    p.derived.push(epsKey);
+  }
+}
+
+/**
+ * Acciones medias con la escala equivocada en el XBRL: Waters etiquetó en sus 10-Q de 2025-2026
+ * 59.656.000.000 acciones en vez de 59.656.000 (P/S de 6.785 y P/B de 10.318 en Valoración). Se
+ * dividen por 100, 1000… si a la vez (1) beneficio ÷ BPA publicado da esa potencia de 10 y (2) con
+ * ella quedan entre 0,5× y 2× las de un periodo vecino (±2). Lo segundo evita tocar periodos donde
+ * lo equivocado es el beneficio (Duolingo T1 2021). La lista va ordenada por fecha.
+ */
+function fixShareScale(list: SecPeriod[]): void {
+  const raw = list.map((p) => ({ diluted: p.dilutedAverageShares, basic: p.basicAverageShares }));
+  list.forEach((p, i) => {
+    const ni = typeof p.netIncomeCommonStockholders === "number" ? p.netIncomeCommonStockholders : typeof p.netIncome === "number" ? p.netIncome : undefined;
+    for (const [shKey, epsKey, rk] of [["dilutedAverageShares", "dilutedEPS", "diluted"], ["basicAverageShares", "basicEPS", "basic"]] as const) {
+      const sh = raw[i][rk], eps = p[epsKey];
+      if (typeof sh !== "number" || sh <= 0 || typeof eps !== "number" || eps === 0 || !ni) continue;
+      const ratio = sh / (ni / eps);
+      if (!(ratio > 50)) continue;
+      const pow = Math.round(Math.log10(ratio));
+      if (pow < 2 || Math.abs(Math.log10(ratio) - pow) > 0.15) continue;
+      const fixed = sh / 10 ** pow;
+      const near = [i - 2, i - 1, i + 1, i + 2].some((j) => {
+        const n = raw[j]?.[rk];
+        return typeof n === "number" && n > 0 && fixed / n >= 0.5 && fixed / n <= 2;
+      });
+      if (!near) continue;
+      p[shKey] = Math.round(fixed);
+      p.derived.push(shKey);
+    }
+  });
+}
+
 function finish(p: SecPeriod): SecPeriod {
+  fixPerShareScale(p);
   const n = (k: string) => (typeof p[k] === "number" ? (p[k] as number) : undefined);
   if (p.grossProfit === undefined && n("totalRevenue") !== undefined && n("costOfRevenue") !== undefined) {
     p.grossProfit = n("totalRevenue")! - n("costOfRevenue")!;
