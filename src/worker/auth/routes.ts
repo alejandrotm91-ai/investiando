@@ -5,6 +5,8 @@ import { createSession, clearSession, readSession, verifyToken, requireUser } fr
 import { deliverEmail } from "../email";
 import { hit, hitAll, peek, clear, clientIp, tooMany, MIN, HOUR, DAY } from "../security/rateLimit";
 import { verifyTurnstile, captchaFailed, turnstileEnabled } from "../security/turnstile";
+import { emailRejection } from "../security/emailCheck";
+import { passwordRejection, PASSWORD_MIN } from "../security/passwordPolicy";
 
 // Registro, verificación, inicio de sesión, recuperación de contraseña y datos del usuario.
 // Mismo contrato (rutas, cuerpos, respuestas y códigos de error) que server.ts, pero con
@@ -209,17 +211,25 @@ authRoutes.post("/signup", async (c) => {
   if (!name || !email || !password) return c.json({ error: "Todos los campos son obligatorios" }, 400);
   const cleanEmail = cleanEmailOf(email);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) return c.json({ error: "El correo electrónico no es válido" }, 400);
-  if (String(password).length < 6) return c.json({ error: "La contraseña debe tener al menos 6 caracteres" }, 400);
+  if (String(password).length < PASSWORD_MIN) return c.json({ error: `La contraseña debe tener al menos ${PASSWORD_MIN} caracteres`, code: "WEAK_PASSWORD" }, 400);
   const ip = clientIp(c);
-  const over = await hitAll(c.env.DB, [
-    [`signup-ip:${ip}`, LIMITS.signupPerHour, HOUR],
-    [`signup-ip-day:${ip}`, LIMITS.signupPerDay, DAY],
-  ]);
-  if (over) return tooMany(c, over.retryAfter);
+  // Solo cuentan los registros que crean cuenta (equivocarse de contraseña o de correo no penaliza),
+  // pero se mira antes de nada si la IP ya llegó al límite
+  const [perHour, perDay] = await Promise.all([peek(c.env.DB, `signup-ip:${ip}`), peek(c.env.DB, `signup-ip-day:${ip}`)]);
+  if (perHour.count >= LIMITS.signupPerHour) return tooMany(c, perHour.retryAfter);
+  if (perDay.count >= LIMITS.signupPerDay) return tooMany(c, perDay.retryAfter);
   if (!(await verifyTurnstile(c, turnstileToken))) return captchaFailed(c);
+  // Correo desechable o dominio sin correo, y contraseña débil o filtrada (DNS y HIBP en paralelo)
+  const [badEmail, weak] = await Promise.all([emailRejection(cleanEmail), passwordRejection(String(password), cleanEmail)]);
+  if (badEmail) return c.json({ error: badEmail, code: "EMAIL_NOT_ALLOWED" }, 400);
+  if (weak) return c.json({ error: weak, code: "WEAK_PASSWORD" }, 400);
   if (await getUser(c, cleanEmail)) return c.json({ error: "El correo electrónico ya está registrado" }, 400);
   const mailOver = await mailBlocked(c, cleanEmail);
   if (mailOver) return mailOver;
+  await Promise.all([
+    hit(c.env.DB, `signup-ip:${ip}`, LIMITS.signupPerHour, HOUR),
+    hit(c.env.DB, `signup-ip-day:${ip}`, LIMITS.signupPerDay, DAY),
+  ]);
 
   const code = sixDigitCode();
   const id = "user_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
@@ -358,7 +368,7 @@ authRoutes.post("/forgot-request", async (c) => {
 authRoutes.post("/forgot-reset", async (c) => {
   const { email, code, newPassword } = await c.req.json().catch(() => ({} as any));
   if (!email || !code || !newPassword) return c.json({ error: "Todos los campos son obligatorios" }, 400);
-  if (String(newPassword).length < 6) return c.json({ error: "La contraseña debe tener al menos 6 caracteres" }, 400);
+  if (String(newPassword).length < PASSWORD_MIN) return c.json({ error: `La contraseña debe tener al menos ${PASSWORD_MIN} caracteres`, code: "WEAK_PASSWORD" }, 400);
   const blockedIp = await codeTriesBlocked(c);
   if (blockedIp) return blockedIp;
   const row = await getUser(c, cleanEmailOf(email));
@@ -370,6 +380,9 @@ authRoutes.post("/forgot-reset", async (c) => {
   if (!row.reset_expires || row.reset_expires < Date.now()) {
     return c.json({ error: "El código ha expirado. Por favor solicita uno nuevo." }, 400);
   }
+  // El código sigue valiendo si se rechaza la contraseña: se puede probar con otra
+  const weak = await passwordRejection(String(newPassword), row.email);
+  if (weak) return c.json({ error: weak, code: "WEAK_PASSWORD" }, 400);
   // El código prueba que controla el correo, así que también queda verificado.
   await c.env.DB.prepare(
     `UPDATE users SET password_hash = ?, reset_code = NULL, reset_expires = NULL, code_attempts = 0,

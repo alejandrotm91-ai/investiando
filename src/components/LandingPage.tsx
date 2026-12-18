@@ -157,6 +157,11 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
       return;
     }
 
+    if (password.length < 8) {
+      setError(language === "EN" ? "The password must be at least 8 characters long" : "La contraseña debe tener al menos 8 caracteres");
+      return;
+    }
+
     setLoading(true);
     setError(null);
 
@@ -299,6 +304,11 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
 
     if (newPassword !== confirmNewPassword) {
       setError(language === "EN" ? "Passwords do not match" : "Las contraseñas no coinciden");
+      return;
+    }
+
+    if (newPassword.length < 8) {
+      setError(language === "EN" ? "The password must be at least 8 characters long" : "La contraseña debe tener al menos 8 caracteres");
       return;
     }
 
@@ -560,6 +570,11 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
                     {showPassword ? <EyeOff size={14} /> : <Eye size={14} />}
                   </button>
                 </div>
+                <p className="text-[10px] text-slate-500 mt-1 text-left leading-snug">
+                  {language === "EN"
+                    ? "At least 8 characters. Avoid common or leaked passwords; a phrase of several words works well."
+                    : "Mínimo 8 caracteres. Evita contraseñas conocidas o filtradas; una frase de varias palabras funciona bien."}
+                </p>
               </div>
 
               <div>
@@ -824,6 +839,11 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
                     {showNewPassword ? <EyeOff size={14} /> : <Eye size={14} />}
                   </button>
                 </div>
+                <p className="text-[10px] text-slate-500 mt-1 text-left leading-snug">
+                  {language === "EN"
+                    ? "At least 8 characters. Avoid common or leaked passwords; a phrase of several words works well."
+                    : "Mínimo 8 caracteres. Evita contraseñas conocidas o filtradas; una frase de varias palabras funciona bien."}
+                </p>
               </div>
 
               <div>
