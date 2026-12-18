@@ -42,6 +42,17 @@ export interface SecPeriod {
   accn: string;
   source: "sec";
   derived: string[]; // campos calculados (T4 o trimestre desde acumulados)
+  /**
+   * Fecha del informe del que sale cada BPA y número de acciones. adjustForSplits (merge.ts) ajusta
+   * cada cifra por los splits posteriores a su propio informe: Apple rehízo el BPA del T3 2019 tras el
+   * split 4:1 (10-K de octubre de 2020) pero sus acciones medias solo están en informes anteriores.
+   */
+  keyFiled?: Record<string, string>;
+}
+
+/** Anota de qué informe sale una cifra por acción o de acciones. */
+function setFiled(p: SecPeriod, key: string, filed: string): void {
+  (p.keyFiled ??= {})[key] = filed;
 }
 
 type Kind = "duration" | "instant" | "perShare" | "shares";
@@ -371,6 +382,7 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
         p[c.key] = c.sign === -1 ? -Math.abs(v.val) : v.val;
         if (c.kind === "perShare") keepAlts(p, c.key, v);
         if (v.filed > p.filed && v.form.startsWith("10-K")) Object.assign(p, { filed: v.filed, form: v.form, accn: v.accn });
+        if (c.kind === "perShare" || c.kind === "shares" || c.key === "ordinarySharesNumber") setFiled(p, c.key, v.filed);
         if ((c.kind === "perShare" || c.kind === "shares") && v.filed > (p.perShareFiled ?? "")) p.perShareFiled = v.filed;
       }
       if (typeof p.netInterestIncome === "number" && typeof p.nonInterestIncome === "number" && (p.totalRevenue === undefined || p.totalRevenue < (p.netInterestIncome + p.nonInterestIncome) * 0.5)) {
@@ -417,7 +429,7 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
       for (const c of CONCEPTS) {
         if (c.kind === "instant") {
           const v = getInst(c, qEnd);
-          if (v) { p[c.key] = v.val; track(p, v); }
+          if (v) { p[c.key] = v.val; track(p, v); if (c.key === "ordinarySharesNumber") setFiled(p, c.key, v.filed); }
           continue;
         }
         // Valor directo de 3 meses
@@ -428,6 +440,7 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
           p[c.key] = c.sign === -1 ? -Math.abs(direct.val) : direct.val;
           if (c.kind === "perShare") keepAlts(p, c.key, direct);
           track(p, direct);
+          if (c.kind === "perShare" || c.kind === "shares") setFiled(p, c.key, direct.filed);
           if ((c.kind === "perShare" || c.kind === "shares") && direct.filed > (p.perShareFiled ?? "")) p.perShareFiled = direct.filed;
           continue;
         }
@@ -459,6 +472,8 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
               const nearQ3 = !splitTrace && q4 > last * 0.67 && q4 < last * 1.5 && q4 > fyV.val * 0.5 && q4 < fyV.val * 2 && (growing || (q4 > last * 0.85 && q4 < last * 1.15));
               p[c.key] = (sameUnits && q4 > fyV.val * 0.67 && q4 < fyV.val * 1.5) || nearQ3 ? q4 : fyV.val;
               p.derived.push(c.key);
+              // en las unidades del año (y de los T1-T3, que se exigen iguales): fecha del informe anual
+              setFiled(p, c.key, fyV.filed);
               if (fyV.filed > (p.perShareFiled ?? "")) p.perShareFiled = fyV.filed;
             }
           }
@@ -495,10 +510,12 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
       if (p.dilutedEPS === undefined && niCommon !== undefined && p.dilutedAverageShares > 0) {
         p.dilutedEPS = round4(niCommon / p.dilutedAverageShares);
         p.derived.push("dilutedEPS");
+        if (p.keyFiled?.dilutedAverageShares) setFiled(p, "dilutedEPS", p.keyFiled.dilutedAverageShares); // mismas unidades
       }
       if (p.basicEPS === undefined && niCommon !== undefined && p.basicAverageShares > 0) {
         p.basicEPS = round4(niCommon / p.basicAverageShares);
         p.derived.push("basicEPS");
+        if (p.keyFiled?.basicAverageShares) setFiled(p, "basicEPS", p.keyFiled.basicAverageShares);
       }
       if (typeof p.netInterestIncome === "number" && typeof p.nonInterestIncome === "number" && (p.totalRevenue === undefined || p.totalRevenue < (p.netInterestIncome + p.nonInterestIncome) * 0.5)) {
         p.totalRevenue = p.netInterestIncome + p.nonInterestIncome;
@@ -604,6 +621,7 @@ function fixPerShareScale(p: SecPeriod): void {
     if (eps === 0 && typeof sh === "number" && sh > 0 && Math.abs(ni / sh) >= 0.01) {
       p[epsKey] = round4(ni / sh);
       p.derived.push(epsKey);
+      if (p.keyFiled?.[shKey]) setFiled(p, epsKey, p.keyFiled[shKey]);
       continue;
     }
     const alts: number[] | undefined = (p as any)[`__alts_${epsKey}`];

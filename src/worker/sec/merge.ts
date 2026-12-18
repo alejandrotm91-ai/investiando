@@ -72,26 +72,62 @@ const SHARES = ["dilutedAverageShares", "basicAverageShares", "ordinarySharesNum
 export function adjustForSplits(periods: any[], splits: Split[]): any[] {
   // Solo splits de verdad (2:1, 3:2, 1:10…). Yahoo registra los spin-offs como "splits" de
   // ratio cercano a 1 (S&P Global 1057:1000) para ajustar precios; el BPA no cambia por eso.
+  // Tampoco las escisiones grandes, que Yahoo da como 1973:1000 (Dell con VMware, 2021) o 1941:1000
+  // (Liberty Global con Sunrise, 2024): un split de verdad es una fracción de números pequeños,
+  // o un entero (Ally 310:1 antes de salir a bolsa en 2014; contrasplits 1:50…).
+  const simple = (r: number) => {
+    const whole = r >= 1 ? r : 1 / r;
+    if (whole <= 1000 && Math.abs(whole - Math.round(whole)) < 1e-6) return true;
+    for (let q = 1; q <= 20; q++) {
+      const n = Math.round(r * q);
+      if (n >= 1 && n <= 100 && Math.abs(n / q - r) < 1e-6) return true;
+    }
+    return false;
+  };
   const valid = (splits || []).filter((s) => {
     if (!s || !(s.numerator > 0 && s.denominator > 0)) return false;
     const r = s.numerator / s.denominator;
-    return r >= 1.5 || r <= 2 / 3;
+    return (r >= 1.5 || r <= 2 / 3) && simple(r);
   });
   if (!valid.length) return periods;
   return periods.map((p) => {
     if (p.source !== "sec") return p;
-    // Fecha del informe del que salen BPA y acciones (no la del balance, que se repite después)
-    const filed = ts(p.perShareFiled || p.filed || p.date);
+    // Fecha del informe del que sale cada cifra (no la del balance, que se repite después). Cada una
+    // la suya: Apple rehízo el BPA del T3 2019 tras el split 4:1 pero sus acciones medias solo están en
+    // informes de antes. Sin fecha por cifra (datos guardados antes), la más reciente de BPA y acciones.
     const end = ts(p.date);
-    let factor = 1;
-    for (const s of valid) {
-      const d = ts(s.date);
-      if (d > filed && d > end) factor *= s.numerator / s.denominator;
+    const factorFor = (k: string) => {
+      const filed = ts(p.keyFiled?.[k] || p.perShareFiled || p.filed || p.date);
+      let f = 1;
+      for (const s of valid) {
+        const d = ts(s.date);
+        if (d > filed && d > end) f *= s.numerator / s.denominator;
+      }
+      return f;
+    };
+    const factors: Record<string, number> = {};
+    for (const k of [...PER_SHARE, ...SHARES]) if (typeof p[k] === "number") { const f = factorFor(k); if (f !== 1) factors[k] = f; }
+    // Algunas empresas repiten en un informe posterior al split cifras sin rehacer (Intuitive Surgical:
+    // el 10-K de 2021, tras el split 3:1, trae el BPA trimestral de 2020 sin dividir). Si BPA y
+    // beneficio ÷ acciones no cuadran y ajustando del todo la cifra que se quedó atrás sí, se ajusta.
+    let total = 1;
+    for (const s of valid) if (ts(s.date) > end) total *= s.numerator / s.denominator;
+    const ni = typeof p.netIncomeCommonStockholders === "number" ? p.netIncomeCommonStockholders : p.netIncome;
+    if (total !== 1 && typeof ni === "number" && ni !== 0) {
+      for (const [e, sh] of [["dilutedEPS", "dilutedAverageShares"], ["basicEPS", "basicAverageShares"]]) {
+        if (typeof p[e] !== "number" || !(p[sh] > 0) || p[e] === 0) continue;
+        const fe = factors[e] || 1, fs = factors[sh] || 1;
+        const implied = ni / (p[sh] * fs);
+        const close = (v: number, ref: number, tol: number) => Math.abs(v / ref - 1) <= tol;
+        if (close(p[e] / fe, implied, 0.3)) continue;
+        if (fe !== total && close(p[e] / total, implied, 0.03)) factors[e] = total;
+        else if (fs !== total && close(p[e] / fe, ni / (p[sh] * total), 0.03)) factors[sh] = total;
+      }
     }
-    if (factor === 1) return p;
-    const out = { ...p, splitAdjusted: Number(factor.toFixed(6)) };
-    for (const k of PER_SHARE) if (typeof out[k] === "number") out[k] = out[k] / factor;
-    for (const k of SHARES) if (typeof out[k] === "number") out[k] = out[k] * factor;
+    if (!Object.keys(factors).length) return p;
+    const out = { ...p, splitAdjusted: Number(Math.max(...Object.values(factors)).toFixed(6)) };
+    for (const k of PER_SHARE) if (factors[k]) out[k] = out[k] / factors[k];
+    for (const k of SHARES) if (factors[k]) out[k] = out[k] * factors[k];
     return out;
   });
 }
