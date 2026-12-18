@@ -204,6 +204,14 @@ async function isAdmin(db: D1Database, userId: string) {
   return row?.role === "admin";
 }
 
+/**
+ * ¿Puede este usuario generar informes? Desactivado para todos salvo los admin mientras
+ * AI_REPORT_ENABLED no sea "true" (con Paddle sin configurar todo el mundo es Pro y cada informe cuesta).
+ */
+async function canGenerate(c: Context<AppEnv>) {
+  return c.env.AI_REPORT_ENABLED === "true" || (await isAdmin(c.env.DB, c.get("user").id));
+}
+
 /** GET: último informe guardado de una cartera. */
 export async function getAiReport(c: Context<AppEnv>) {
   const user = c.get("user");
@@ -212,8 +220,9 @@ export async function getAiReport(c: Context<AppEnv>) {
   const row = await c.env.DB.prepare("SELECT signature, language, report, facts, created_at FROM ai_reports WHERE user_id = ? AND portfolio_id = ?")
     .bind(user.id, pid)
     .first<{ signature: string; language: string; report: string; facts: string; created_at: number }>();
-  if (!row) return c.json({ report: null });
-  return c.json({ report: JSON.parse(row.report), facts: JSON.parse(row.facts), signature: row.signature, language: row.language, createdAt: row.created_at });
+  const enabled = await canGenerate(c);
+  if (!row) return c.json({ report: null, enabled });
+  return c.json({ report: JSON.parse(row.report), facts: JSON.parse(row.facts), signature: row.signature, language: row.language, createdAt: row.created_at, enabled });
 }
 
 /**
@@ -223,6 +232,9 @@ export async function getAiReport(c: Context<AppEnv>) {
  */
 export async function postAiReport(c: Context<AppEnv>) {
   const user = c.get("user");
+  if (!(await canGenerate(c))) {
+    return c.json({ error: "El Informe IA está desactivado temporalmente.", code: "AI_REPORT_DISABLED" }, 403);
+  }
   const raw = await c.req.text();
   if (raw.length > MAX_FACTS_BYTES) return c.json({ error: "La cartera es demasiado grande para el informe." }, 413);
   let body: any;

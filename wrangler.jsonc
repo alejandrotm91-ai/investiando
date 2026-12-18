@@ -18,7 +18,10 @@
   },
   "observability": { "enabled": true },
   // Base de los enlaces de los correos (verificación, recuperación de contraseña)
-  "vars": { "APP_URL": "https://investiando.app" },
+  // AI_REPORT_ENABLED: "true" abre el Informe IA a todos los usuarios Pro; con otro valor solo lo generan los admin.
+  // TURNSTILE_SITE_KEY: clave pública del widget de Turnstile (la secreta va en `wrangler secret put
+  // TURNSTILE_SECRET_KEY`); sin las dos, el registro y el acceso no piden la verificación.
+  "vars": { "APP_URL": "https://investiando.app", "AI_REPORT_ENABLED": "false" },
   // Las llamadas a Claude salen por un proxy con ubicación fija en EE. UU. (workers/claude-proxy):
   // las tareas programadas se ejecutan en cualquier región y desde algunas Anthropic responde 403
   "services": [{ "binding": "CLAUDE_PROXY", "service": "investiando-claude-proxy" }],

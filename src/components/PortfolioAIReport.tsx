@@ -442,6 +442,8 @@ export default function PortfolioAIReport({
   const [elapsed, setElapsed] = useState(0);
   const [error, setError] = useState<string | null>(null);
   const autoTried = useRef<Set<string>>(new Set());
+  // false: el servidor tiene desactivada la generación (AI_REPORT_ENABLED); se ve el guardado, si lo hay
+  const [enabled, setEnabled] = useState(true);
   const busy = phase === "gathering" || phase === "writing";
 
   const positions = portfolio?.positions || [];
@@ -460,6 +462,7 @@ export default function PortfolioAIReport({
       .then((j) => {
         if (!alive) return;
         if (j?.report) setStored(j as Stored);
+        setEnabled(j?.enabled !== false);
         setPhase("idle");
       })
       .catch(() => alive && setPhase("idle"));
@@ -501,13 +504,13 @@ export default function PortfolioAIReport({
 
   // Se genera solo la primera vez y cuando cambian las posiciones (una vez por firma)
   useEffect(() => {
-    if (phase !== "idle" || !pricesReady) return;
+    if (phase !== "idle" || !pricesReady || !enabled) return;
     if (stored && stored.signature === signature) return;
     const key = `${portfolioId}#${signature}`;
     if (autoTried.current.has(key)) return;
     autoTried.current.add(key);
     generate();
-  }, [phase, pricesReady, stored, signature, portfolioId, generate]);
+  }, [phase, pricesReady, enabled, stored, signature, portfolioId, generate]);
 
   useEffect(() => {
     if (phase !== "writing") return;
@@ -567,6 +570,21 @@ export default function PortfolioAIReport({
     );
   }
 
+  const disabledNote = T(
+    es,
+    "The AI report is temporarily unavailable. We'll turn it back on soon.",
+    "El Informe IA está desactivado temporalmente. Volveremos a activarlo pronto."
+  );
+
+  if (!stored && !enabled) {
+    return (
+      <section className="rounded-2xl p-8 flex flex-col items-center text-center gap-4" style={card}>
+        <BrainCircuit size={30} style={{ color: p.muted }} />
+        <div className="text-sm max-w-md" style={{ color: p.text }}>{disabledNote}</div>
+      </section>
+    );
+  }
+
   if (!stored) {
     return (
       <div className="space-y-4">
@@ -616,10 +634,12 @@ export default function PortfolioAIReport({
           </div>
         </div>
         <div className="flex gap-2 shrink-0">
-          <button type="button" onClick={generate} disabled={busy || !pricesReady} className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[11px] font-bold uppercase tracking-wider disabled:opacity-50 cursor-pointer" style={{ border: `1px solid ${p.line}`, color: p.text, background: p.card }}>
-            <RefreshCw size={13} className={busy ? "animate-spin" : ""} />
-            {T(es, "Update", "Actualizar")}
-          </button>
+          {enabled && (
+            <button type="button" onClick={generate} disabled={busy || !pricesReady} className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[11px] font-bold uppercase tracking-wider disabled:opacity-50 cursor-pointer" style={{ border: `1px solid ${p.line}`, color: p.text, background: p.card }}>
+              <RefreshCw size={13} className={busy ? "animate-spin" : ""} />
+              {T(es, "Update", "Actualizar")}
+            </button>
+          )}
           <button type="button" onClick={download} className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-[11px] font-bold uppercase tracking-wider cursor-pointer" style={{ background: p.cta, color: p.ctaText }}>
             <Download size={13} />
             PDF
@@ -637,7 +657,9 @@ export default function PortfolioAIReport({
       {stale && !busy && (
         <section className="rounded-xl px-4 py-3 text-xs flex items-center gap-2" style={{ background: p.watchSoft, color: p.watch }}>
           <Eye size={14} className="shrink-0" />
-          {T(es, "Your positions changed since this report. Press Update to refresh it.", "Tus posiciones han cambiado desde este informe. Pulsa Actualizar para rehacerlo.")}
+          {enabled
+            ? T(es, "Your positions changed since this report. Press Update to refresh it.", "Tus posiciones han cambiado desde este informe. Pulsa Actualizar para rehacerlo.")
+            : `${T(es, "Your positions changed since this report.", "Tus posiciones han cambiado desde este informe.")} ${disabledNote}`}
         </section>
       )}
 

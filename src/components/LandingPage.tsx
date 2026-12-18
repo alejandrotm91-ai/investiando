@@ -1,5 +1,6 @@
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import LandingShowcase from "./LandingShowcase";
+import { Turnstile, type TurnstileHandle } from "../lib/turnstile";
 import { 
   LogIn, 
   UserPlus, 
@@ -55,6 +56,14 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmNewPassword, setShowConfirmNewPassword] = useState(false);
 
+  // Cloudflare Turnstile (anti-bots): token de un solo uso que acompaña a registro, reenvío,
+  // recuperación e inicio de sesión. Sin configurar en el servidor, captchaOn = false y no se exige.
+  const [captchaOn, setCaptchaOn] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const captchaRef = useRef<TurnstileHandle>(null);
+  const captchaPending = captchaOn && !captchaToken;
+  const renewCaptcha = () => captchaRef.current?.reset();
+
   // Lock background scroll when modal is open
   useEffect(() => {
     if (isAuthModalOpen) {
@@ -87,7 +96,7 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
       const res = await fetch("/api/auth/signin", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, turnstileToken: captchaToken }),
       });
 
       const data = await res.json();
@@ -131,6 +140,7 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
       setError(language === "EN" ? "Connection error" : "Error de conexión");
     } finally {
       setLoading(false);
+      renewCaptcha();
     }
   };
 
@@ -153,7 +163,7 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
       const res = await fetch("/api/auth/signup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, password }),
+        body: JSON.stringify({ name, email, password, turnstileToken: captchaToken }),
       });
 
       const data = await res.json();
@@ -178,6 +188,7 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
       setError(language === "EN" ? "Connection error" : "Error de conexión");
     } finally {
       setLoading(false);
+      renewCaptcha();
     }
   };
 
@@ -224,7 +235,7 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
       const res = await fetch("/api/auth/resend", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: emailToVerify }),
+        body: JSON.stringify({ email: emailToVerify, turnstileToken: captchaToken }),
       });
 
       const data = await res.json();
@@ -239,6 +250,7 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
       setError(language === "EN" ? "Connection error" : "Error de conexión");
     } finally {
       setLoading(false);
+      renewCaptcha();
     }
   };
 
@@ -257,7 +269,7 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
       const res = await fetch("/api/auth/forgot-request", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email: resetEmail }),
+        body: JSON.stringify({ email: resetEmail, turnstileToken: captchaToken }),
       });
 
       const data = await res.json();
@@ -273,6 +285,7 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
       setError(language === "EN" ? "Connection error" : "Error de conexión");
     } finally {
       setLoading(false);
+      renewCaptcha();
     }
   };
 
@@ -576,7 +589,7 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
 
             <button 
               type="submit"
-              disabled={loading}
+              disabled={loading || captchaPending}
               className="w-full mt-1 py-2.5 bg-[#10b981] hover:bg-[#059669] disabled:opacity-50 text-slate-950 font-bold rounded-xl text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-2 cursor-pointer"
             >
               {loading ? <RefreshCw size={12} className="animate-spin" /> : <UserPlus size={13} />}
@@ -653,7 +666,7 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
               <button 
                 type="button"
                 onClick={handleResendCode}
-                disabled={loading}
+                disabled={loading || captchaPending}
                 className="px-4 py-2.5 bg-slate-900 hover:bg-slate-850 border border-slate-800 text-slate-300 font-bold rounded-xl text-xs transition-colors cursor-pointer"
                 title={language === "EN" ? "Resend Verification Code" : "Reenviar Código de Verificación"}
               >
@@ -727,7 +740,7 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
 
             <button 
               type="submit"
-              disabled={loading}
+              disabled={loading || captchaPending}
               className="w-full py-2.5 bg-emerald-500 hover:bg-emerald-600 disabled:opacity-50 text-slate-950 font-bold rounded-xl text-xs uppercase tracking-wider transition-all flex items-center justify-center gap-1.5 cursor-pointer"
             >
               {loading ? <RefreshCw size={12} className="animate-spin" /> : <Mail size={13} />}
@@ -847,6 +860,19 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
               {language === "EN" ? "Reset Password" : "Restablecer Contraseña"}
             </button>
           </form>
+        )}
+
+        {/* Verificación anti-bots (Turnstile): un único widget para todas las pantallas que la usan */}
+        {(mode === "signin" || mode === "signup" || mode === "verify" || mode === "forgot_request") && (
+          <div className="mt-4 space-y-2">
+            <Turnstile ref={captchaRef} theme={theme} language={language} onToken={setCaptchaToken} onEnabled={setCaptchaOn} />
+            {captchaPending && mode !== "signin" && (
+              <p className="text-[10px] text-slate-500 text-center flex items-center justify-center gap-1.5">
+                <RefreshCw size={10} className="animate-spin" />
+                {language === "EN" ? "Checking you're not a robot…" : "Comprobando que no eres un robot…"}
+              </p>
+            )}
+          </div>
         )}
       </div>
     );

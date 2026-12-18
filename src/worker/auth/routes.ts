@@ -3,6 +3,8 @@ import type { AppEnv } from "../env";
 import { hashPassword, verifyPassword, sixDigitCode } from "./password";
 import { createSession, clearSession, readSession, verifyToken, requireUser } from "./session";
 import { deliverEmail } from "../email";
+import { hit, hitAll, peek, clear, clientIp, tooMany, MIN, HOUR, DAY } from "../security/rateLimit";
+import { verifyTurnstile, captchaFailed, turnstileEnabled } from "../security/turnstile";
 
 // Registro, verificación, inicio de sesión, recuperación de contraseña y datos del usuario.
 // Mismo contrato (rutas, cuerpos, respuestas y códigos de error) que server.ts, pero con
@@ -159,15 +161,65 @@ const TOO_MANY = "Demasiados intentos con este código. Solicita uno nuevo.";
 
 export const authRoutes = new Hono<AppEnv>();
 
+// Límites contra bots y abuso (security/rateLimit.ts). Los correos salen del Gmail de la app (unos 500
+// al día como máximo), así que también se limitan por dirección y en total.
+const LIMITS = {
+  signupPerHour: 5, // registros por IP
+  signupPerDay: 20,
+  mailPerHour: 3, // correos (registro, reenvío, recuperación) a una misma dirección
+  mailPerDay: 10,
+  mailGlobalPerDay: 300, // todos los correos de la app
+  mailRequestsPerHour: 10, // reenvíos y recuperaciones por IP
+  signinPerWindow: 30, // inicios de sesión por IP cada 15 min
+  signinFailsCaptcha: 3, // fallos con un correo a partir de los que se exige Turnstile
+  signinFailsIpCaptcha: 5, // fallos desde una IP (con cualquier correo) a partir de los que se exige
+  signinFailsLock: 10, // fallos con un correo que bloquean ese correo 15 min
+  codeTriesPerWindow: 30, // comprobaciones de código por IP cada 15 min
+};
+
+/** ¿Se puede enviar otro correo a esta dirección? Devuelve la respuesta 429 si no. */
+async function mailBlocked(c: Context<AppEnv>, email: string) {
+  const over = await hitAll(c.env.DB, [
+    [`mail:${email}`, LIMITS.mailPerHour, HOUR],
+    [`mail-day:${email}`, LIMITS.mailPerDay, DAY],
+  ]);
+  if (over) {
+    const mins = Math.ceil(over.retryAfter / 60);
+    return tooMany(c, over.retryAfter, `Ya enviamos varios correos a esta dirección. Espera ${mins} minuto${mins === 1 ? "" : "s"} antes de pedir otro.`);
+  }
+  // El tope total solo cuenta los envíos que caben en el de su dirección (insistir con una no lo agota)
+  const all = await hit(c.env.DB, "mail-global", LIMITS.mailGlobalPerDay, DAY);
+  if (!all.ok) return tooMany(c, all.retryAfter, "Hoy no podemos enviar más correos. Inténtalo de nuevo mañana o escribe a hola@investiando.app.");
+  return null;
+}
+
+/** Límite de comprobaciones de código (verificación y recuperación) por IP. */
+async function codeTriesBlocked(c: Context<AppEnv>) {
+  const r = await hit(c.env.DB, `code-ip:${clientIp(c)}`, LIMITS.codeTriesPerWindow, 15 * MIN);
+  return r.ok ? null : tooMany(c, r.retryAfter);
+}
+
+/** Configuración pública para la pantalla de acceso (clave de Turnstile). */
+authRoutes.get("/config", (c) => c.json({ turnstileSiteKey: turnstileEnabled(c.env) ? c.env.TURNSTILE_SITE_KEY : null }));
+
 const EMAIL_FAILED = "No pudimos enviar el correo en este momento. Inténtalo de nuevo en unos minutos o escribe al soporte.";
 
 authRoutes.post("/signup", async (c) => {
-  const { name, email, password } = await c.req.json().catch(() => ({} as any));
+  const { name, email, password, turnstileToken } = await c.req.json().catch(() => ({} as any));
   if (!name || !email || !password) return c.json({ error: "Todos los campos son obligatorios" }, 400);
   const cleanEmail = cleanEmailOf(email);
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)) return c.json({ error: "El correo electrónico no es válido" }, 400);
   if (String(password).length < 6) return c.json({ error: "La contraseña debe tener al menos 6 caracteres" }, 400);
+  const ip = clientIp(c);
+  const over = await hitAll(c.env.DB, [
+    [`signup-ip:${ip}`, LIMITS.signupPerHour, HOUR],
+    [`signup-ip-day:${ip}`, LIMITS.signupPerDay, DAY],
+  ]);
+  if (over) return tooMany(c, over.retryAfter);
+  if (!(await verifyTurnstile(c, turnstileToken))) return captchaFailed(c);
   if (await getUser(c, cleanEmail)) return c.json({ error: "El correo electrónico ya está registrado" }, 400);
+  const mailOver = await mailBlocked(c, cleanEmail);
+  if (mailOver) return mailOver;
 
   const code = sixDigitCode();
   const id = "user_" + crypto.randomUUID().replace(/-/g, "").slice(0, 12);
@@ -187,6 +239,8 @@ authRoutes.post("/signup", async (c) => {
 authRoutes.post("/verify", async (c) => {
   const { email, code } = await c.req.json().catch(() => ({} as any));
   if (!email || !code) return c.json({ error: "El correo y el código son obligatorios" }, 400);
+  const blockedIp = await codeTriesBlocked(c);
+  if (blockedIp) return blockedIp;
   const row = await getUser(c, cleanEmailOf(email));
   if (!row) return c.json({ error: "Usuario no encontrado" }, 400);
   if (!row.verification_code || row.verification_code !== String(code).trim()) {
@@ -202,6 +256,9 @@ authRoutes.get("/verify-link", async (c) => {
   const email = cleanEmailOf(c.req.query("email"));
   const code = String(c.req.query("code") ?? "").trim();
   if (!email || !code) return c.html(verifyLinkPage("Error de Verificación", "Faltan parámetros requeridos.", false), 400);
+  if (await codeTriesBlocked(c)) {
+    return c.html(verifyLinkPage("Demasiados intentos", "Espera unos minutos y vuelve a abrir el enlace.", false), 429);
+  }
   const row = await getUser(c, email);
   if (!row || !row.verification_code || row.verification_code !== code) {
     if (row) await failCodeAttempt(c, row);
@@ -212,11 +269,16 @@ authRoutes.get("/verify-link", async (c) => {
 });
 
 authRoutes.post("/resend", async (c) => {
-  const { email } = await c.req.json().catch(() => ({} as any));
+  const { email, turnstileToken } = await c.req.json().catch(() => ({} as any));
   if (!email) return c.json({ error: "El correo es obligatorio" }, 400);
+  const r = await hit(c.env.DB, `mailreq-ip:${clientIp(c)}`, LIMITS.mailRequestsPerHour, HOUR);
+  if (!r.ok) return tooMany(c, r.retryAfter);
+  if (!(await verifyTurnstile(c, turnstileToken))) return captchaFailed(c);
   const row = await getUser(c, cleanEmailOf(email));
   if (!row) return c.json({ error: "Usuario no registrado" }, 400);
   if (row.email_verified) return c.json({ success: true, message: "La cuenta ya está verificada." });
+  const mailOver = await mailBlocked(c, row.email);
+  if (mailOver) return mailOver;
 
   const code = sixDigitCode();
   await c.env.DB.prepare("UPDATE users SET verification_code = ?, code_attempts = 0, updated_at = ? WHERE email = ?").bind(code, now(), row.email).run();
@@ -227,17 +289,36 @@ authRoutes.post("/resend", async (c) => {
 });
 
 authRoutes.post("/signin", async (c) => {
-  const { email, password } = await c.req.json().catch(() => ({} as any));
+  const { email, password, turnstileToken } = await c.req.json().catch(() => ({} as any));
   if (!email || !password) return c.json({ error: "El correo y la contraseña son obligatorios" }, 400);
-  const row = await getUser(c, cleanEmailOf(email));
+  const db = c.env.DB;
+  const ip = clientIp(c);
+  const cleanEmail = cleanEmailOf(email);
+  const r = await hit(db, `signin-ip:${ip}`, LIMITS.signinPerWindow, 15 * MIN);
+  if (!r.ok) return tooMany(c, r.retryAfter);
+  const [fails, ipFails] = await Promise.all([peek(db, `signin-fail:${cleanEmail}`), peek(db, `signin-fail-ip:${ip}`)]);
+  if (fails.count >= LIMITS.signinFailsLock) {
+    const mins = Math.ceil(fails.retryAfter / 60);
+    return tooMany(c, fails.retryAfter, `Demasiados intentos fallidos con esta cuenta. Espera ${mins} minuto${mins === 1 ? "" : "s"} o usa "¿Olvidaste tu contraseña?".`);
+  }
+  // Tras varios fallos se exige Turnstile (antes de comprobar nada, para no dar pistas)
+  if ((fails.count >= LIMITS.signinFailsCaptcha || ipFails.count >= LIMITS.signinFailsIpCaptcha) && !(await verifyTurnstile(c, turnstileToken))) {
+    return captchaFailed(c);
+  }
+  const failed = () =>
+    Promise.all([hit(db, `signin-fail:${cleanEmail}`, 1e9, 15 * MIN), hit(db, `signin-fail-ip:${ip}`, 1e9, 15 * MIN)]);
+  const row = await getUser(c, cleanEmail);
   if (!row) {
+    await failed();
     return c.json({ error: "No encontramos una cuenta con ese correo. ¿Quieres registrarte?", code: "USER_NOT_FOUND" }, 404);
   }
   const pass = String(password);
   const ok = (await verifyPassword(pass, row.password_hash)) || (pass.trim() !== pass && (await verifyPassword(pass.trim(), row.password_hash)));
   if (!ok) {
+    await failed();
     return c.json({ error: "Contraseña incorrecta. Si olvidaste tu contraseña, usa '¿Olvidaste tu contraseña?'.", code: "WRONG_PASSWORD" }, 401);
   }
+  await clear(db, `signin-fail:${cleanEmail}`);
   // La contraseña se comprueba antes que el estado para no revelar datos de la cuenta a quien no la conoce.
   if (!row.email_verified) {
     return c.json({ error: "Tu cuenta está pendiente de verificación. Revisa tu correo y haz clic en el enlace de activación.", code: "EMAIL_NOT_VERIFIED", needsVerification: true }, 403);
@@ -256,10 +337,15 @@ authRoutes.post("/signin", async (c) => {
 });
 
 authRoutes.post("/forgot-request", async (c) => {
-  const { email } = await c.req.json().catch(() => ({} as any));
+  const { email, turnstileToken } = await c.req.json().catch(() => ({} as any));
   if (!email) return c.json({ error: "El correo es obligatorio" }, 400);
+  const r = await hit(c.env.DB, `mailreq-ip:${clientIp(c)}`, LIMITS.mailRequestsPerHour, HOUR);
+  if (!r.ok) return tooMany(c, r.retryAfter);
+  if (!(await verifyTurnstile(c, turnstileToken))) return captchaFailed(c);
   const row = await getUser(c, cleanEmailOf(email));
   if (!row) return c.json({ error: "No se encontró ningún usuario con ese correo electrónico" }, 404);
+  const mailOver = await mailBlocked(c, row.email);
+  if (mailOver) return mailOver;
 
   const code = sixDigitCode();
   await c.env.DB.prepare("UPDATE users SET reset_code = ?, reset_expires = ?, code_attempts = 0, updated_at = ? WHERE email = ?")
@@ -273,6 +359,8 @@ authRoutes.post("/forgot-reset", async (c) => {
   const { email, code, newPassword } = await c.req.json().catch(() => ({} as any));
   if (!email || !code || !newPassword) return c.json({ error: "Todos los campos son obligatorios" }, 400);
   if (String(newPassword).length < 6) return c.json({ error: "La contraseña debe tener al menos 6 caracteres" }, 400);
+  const blockedIp = await codeTriesBlocked(c);
+  if (blockedIp) return blockedIp;
   const row = await getUser(c, cleanEmailOf(email));
   if (!row) return c.json({ error: "Usuario no registrado" }, 404);
   if (!row.reset_code || row.reset_code !== String(code).trim()) {
@@ -287,6 +375,8 @@ authRoutes.post("/forgot-reset", async (c) => {
     `UPDATE users SET password_hash = ?, reset_code = NULL, reset_expires = NULL, code_attempts = 0,
        email_verified = 1, verified_at = COALESCE(verified_at, ?), updated_at = ? WHERE email = ?`
   ).bind(await hashPassword(String(newPassword)), now(), now(), row.email).run();
+  // Quien controla el correo levanta el bloqueo por intentos fallidos (que un tercero pudo provocar)
+  await clear(c.env.DB, `signin-fail:${row.email}`);
   return c.json({ success: true, message: "Contraseña actualizada exitosamente." });
 });
 

@@ -26,6 +26,11 @@ export interface Env {
   PADDLE_PRICE_ANNUAL?: string;
   PADDLE_API_KEY?: string;
   PADDLE_WEBHOOK_SECRET?: string;
+  // Cloudflare Turnstile (security/turnstile.ts): clave pública y secreta del widget. Sin las dos no se exige
+  TURNSTILE_SITE_KEY?: string;
+  TURNSTILE_SECRET_KEY?: string;
+  // Informe IA: "true" lo abre a todos los usuarios Pro; si no, solo lo generan los admin (aiReport.ts)
+  AI_REPORT_ENABLED?: string;
   // Variables opcionales
   APP_URL?: string;
 }

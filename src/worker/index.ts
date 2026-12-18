@@ -16,6 +16,8 @@ import { earningsRoutes, warmEarnings } from "./earningsCalendar";
 import { generateAiPortfolio } from "./aiPortfolio";
 import { getAiReport, postAiReport } from "./aiReport";
 import { billingRoutes, requirePro } from "./billing";
+import { aiQuota } from "./security/aiQuota";
+import { purgeExpired } from "./security/rateLimit";
 import { runSecCron } from "./sec/sync";
 import { runSegmentsCron } from "./sec/segmentSync";
 import { runPreviewsCron } from "./sec/earnings";
@@ -76,7 +78,8 @@ const AI_ROUTES = [
   "/api/portfolio/ai-report",
   "/api/watchlist/scan-sector",
 ];
-for (const path of AI_ROUTES) app.use(path, requireUser, requirePro);
+// Cupo diario por usuario y tope global (security/aiQuota.ts)
+for (const path of AI_ROUTES) app.use(path, requireUser, requirePro, aiQuota);
 
 // Cobros con Paddle: configuración, estado del plan, portal de cliente y webhook (billing.ts)
 app.route("/api/billing", billingRoutes);
@@ -115,6 +118,8 @@ export default {
     startFetchBudget(45);
     // Calendario de resultados: hoy y mañana se guardan antes de pasar (después, Nasdaq y Yahoo ya
     // no dan la hora BMO/AMC ni el nombre del evento). 2-3 conexiones como mucho.
+    // Contadores de límites de peticiones ya vencidos (D1, no gasta conexiones)
+    ctx.waitUntil(purgeExpired(env.DB).catch((e) => console.error("Límites: limpieza", e)));
     ctx.waitUntil(warmEarnings().then((r) => r && console.log("Earnings", r), (e) => console.error("Earnings error", e)));
     ctx.waitUntil(
       runSecCron(env.DB, env.SEC_USER_AGENT)
