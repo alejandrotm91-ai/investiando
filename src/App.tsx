@@ -227,21 +227,6 @@ export default function App() {
     return () => clearInterval(interval);
   }, [fetchHeaderIndices]);
 
-  const [superinvestorWeights, setSuperinvestorWeights] = useState<Record<string, number>>({
-    buffett: 30,
-    hohn: 10,
-    gates: 15,
-    ackman: 10,
-    klarman: 10,
-    tepper: 5,
-    einhorn: 5,
-    lilu: 5,
-    gerstner: 5,
-    aschenbrenner: 5,
-    wood: 0,
-    laffont: 0,
-  });
-
   useEffect(() => {
     const checkMarket = () => {
       setMarketOpen(getMarketStatus().isOpen);
@@ -687,44 +672,17 @@ export default function App() {
 
   // Sync holdings to backend calculations
   useEffect(() => {
-    if (selectedPortfolioId === "combined") {
-      const fetchCombined = async () => {
-        setLoading(true);
-        setPortfolioData(null);
-        try {
-          const response = await fetch("/api/superinvestors/combined", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ weights: superinvestorWeights }),
-          });
-          if (response.ok && response.headers.get("content-type")?.includes("application/json")) {
-            const data = await response.json();
-            registerTickerProfiles(data.positions);
-            loadFundScores(data.positions); // ETF: score de salud mirando a través
-        setPortfolioData(data);
-          } else {
-            console.warn("Notice: combined superinvestors not ready yet");
-          }
-        } catch (err) {
-          console.warn("Notice fetching combined superinvestors:", err);
-        } finally {
-          setLoading(false);
-        }
-      };
-      fetchCombined();
+    const currentActiveHoldings = getActiveHoldings();
+    if (currentActiveHoldings.length > 0) {
+      fetchQuotesAndCalculations(currentActiveHoldings);
     } else {
-      const currentActiveHoldings = getActiveHoldings();
-      if (currentActiveHoldings.length > 0) {
-        fetchQuotesAndCalculations(currentActiveHoldings);
-      } else {
-        setPortfolioData(null);
-        if (selectedPortfolioId === "user") {
-          setUserPortfolioData(null);
-        }
-        setLoading(false);
+      setPortfolioData(null);
+      if (selectedPortfolioId === "user") {
+        setUserPortfolioData(null);
       }
+      setLoading(false);
     }
-  }, [selectedPortfolioId, userPortfolios, activeUserPortfolioId, fetchQuotesAndCalculations, getActiveHoldings, superinvestorWeights]);
+  }, [selectedPortfolioId, userPortfolios, activeUserPortfolioId, fetchQuotesAndCalculations, getActiveHoldings]);
 
   const handleSelectUserPortfolio = (portfolioId: string) => {
     setActiveUserPortfolioId(portfolioId);
@@ -981,28 +939,9 @@ export default function App() {
 
   const triggerManualRefresh = () => {
     fetchHeaderIndices();
-    if (selectedPortfolioId === "combined") {
-      setRefreshing(true);
-      fetch("/api/superinvestors/combined", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ weights: superinvestorWeights }),
-      })
-        .then((res) => (res.ok && res.headers.get("content-type")?.includes("application/json") ? res.json() : null))
-        .then((data) => {
-          if (data) {
-            registerTickerProfiles(data.positions);
-            loadFundScores(data.positions); // ETF: score de salud mirando a través
-            setPortfolioData(data);
-          }
-        })
-        .catch((err) => console.warn("Notice fetching combined superinvestors:", err))
-        .finally(() => setRefreshing(false));
-    } else {
-      const activeHoldings = getActiveHoldings();
-      if (activeHoldings.length > 0) {
-        fetchQuotesAndCalculations(activeHoldings, true);
-      }
+    const activeHoldings = getActiveHoldings();
+    if (activeHoldings.length > 0) {
+      fetchQuotesAndCalculations(activeHoldings, true);
     }
   };
 
@@ -1725,42 +1664,6 @@ export default function App() {
                         })}
                       </div>
                     </div>
-
-                    {/* STATIC COMBINED WEIGHTS COMPACT PANEL */}
-                    {selectedPortfolioId === "combined" && (
-                      <div className="bg-[#0f111a]/40 border border-slate-900/40 p-4 rounded-2xl mb-6 backdrop-blur-sm space-y-3">
-                        <div className="flex items-center justify-between">
-                          <div className="flex items-center gap-1.5">
-                            <Compass className="text-emerald-400 animate-spin-slow" size={14} />
-                            <span className="text-[11px] font-bold text-slate-300 uppercase tracking-wider">
-                              {language === "EN" ? "Combined Portfolio Composition" : "Composición del Portafolio Combinado"}
-                            </span>
-                          </div>
-                          <span className="text-[10px] font-mono font-medium text-slate-500">
-                            {language === "EN" ? "Static Current Market Allocation" : "Asignación Estática Actual del Mercado"}
-                          </span>
-                        </div>
-                        <div id="combined-weights-chips" className="flex flex-wrap gap-2">
-                          {Object.entries(SUPERINVESTORS).map(([key, si]) => {
-                            const val = superinvestorWeights[key] ?? 0;
-                            const sumOfWeights = Object.keys(superinvestorWeights).reduce((sum, k) => sum + (superinvestorWeights[k] ?? 0), 0) || 1;
-                            const pct = ((val / sumOfWeights) * 100).toFixed(1);
-                            if (val === 0) return null;
-                            
-                            const lastName = (si?.name || key).split(" ").pop() || si?.name || key;
-                            
-                            return (
-                              <div key={key} className="bg-slate-950/60 border border-slate-900/60 px-3 py-1.5 rounded-xl flex items-center gap-2 text-[10px] shadow-sm hover:border-emerald-500/20 transition-all">
-                                <span className="font-bold text-slate-300">{lastName}</span>
-                                <span className="font-mono font-extrabold text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded-md">
-                                  {pct}%
-                                </span>
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </div>
-                    )}
 
                     {/* View Render Router for Superinvestor */}
                     {activeTab === "summary" && (

@@ -3,7 +3,6 @@ import { motion } from "motion/react";
 import { SUPERINVESTORS } from "../superinvestors";
 import { 
   SUPERINVESTOR_SCORES, 
-  COMBINED_SUPERINVESTOR_SCORE, 
   SuperinvestorScoreInfo 
 } from "../utils/superinvestorScore";
 import { 
@@ -316,77 +315,6 @@ export default function SuperinvestorsCardsPage({ onSelect, language, theme }: S
       {viewMode === "cards" ? (
         /* Grid of Cards */
         <div id="superinvestor-cards-grid" className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
-          {/* SPECIAL COMBINED PORTFOLIO CARD */}
-          <motion.div
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.3 }}
-            whileHover={{ y: -4, transition: { duration: 0.15 } }}
-            onClick={() => onSelect("combined")}
-            className="superinvestor-card bg-gradient-to-br from-emerald-950/20 via-[#0f111a]/80 to-emerald-950/10 hover:bg-[#111322]/80 border-2 border-emerald-500/20 hover:border-emerald-500/40 p-5 rounded-2xl shadow-lg transition-all duration-150 cursor-pointer flex flex-col justify-between group h-full relative overflow-hidden xl:col-span-1"
-          >
-            {/* Top Accent glow */}
-            <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-emerald-500/0 via-emerald-500/50 to-emerald-500/0 opacity-100" />
-
-            <div className="space-y-3.5">
-              {/* Header info */}
-              <div className="flex justify-between items-start gap-3">
-                <div className="space-y-1 min-w-0 flex-1">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <h3 className="text-base font-bold text-white tracking-tight group-hover:text-emerald-300 transition-colors">
-                      {language === "EN" ? "Combined Superinvestors" : "Superinversores Combinados"}
-                    </h3>
-                    <span className="inline-block px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider border text-emerald-400 bg-emerald-500/10 border-emerald-500/20">
-                      {language === "EN" ? "Combination" : "Combinación"}
-                    </span>
-                  </div>
-                  
-                  <div className="flex items-center gap-2 pt-0.5">
-                    <p className="text-xs text-slate-400 font-mono font-medium truncate">
-                      {language === "EN" ? "All Legend Funds Aggregated" : "Todos los Fondos Legendarios Agregados"}
-                    </p>
-                    <div 
-                      className="flex items-center shrink-0"
-                      title={`${language === "EN" ? "Portfolio Score" : "Score de Portafolio"}: ${COMBINED_SUPERINVESTOR_SCORE.score}/100`}
-                    >
-                      <ScoreDonut
-                        score={COMBINED_SUPERINVESTOR_SCORE.score}
-                        colorHex={COMBINED_SUPERINVESTOR_SCORE.colorHex}
-                        size={26}
-                        strokeWidth={3}
-                      />
-                    </div>
-                  </div>
-                </div>
-                
-                <div className="w-10 h-10 rounded-xl bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center font-mono font-bold text-sm text-emerald-400 shadow-md flex-shrink-0 group-hover:border-emerald-500/60 transition-all">
-                  Σ
-                </div>
-              </div>
-
-              <p className="text-xs text-slate-400 leading-relaxed">
-                {language === "EN"
-                  ? "Merge and analyze the aggregate portfolio of all superinvestors combined. Adjust individual fund weights to see the combined portfolio value, beta, ratios, and S&P 500 sector distributions in real time."
-                  : "Fusiona y analiza el portafolio agregado de todos los superinversores. Ajusta los pesos de cada fondo para ver el valor combinado, beta, ratios y distribución por sectores S&P 500 en tiempo real."}
-              </p>
-            </div>
-
-            {/* Card Footer action */}
-            <div className="flex items-center justify-between pt-4 mt-4 border-t border-slate-900/40">
-              <div className="flex items-center gap-1.5 text-slate-500 font-mono text-[10px] font-semibold">
-                <Briefcase size={12} className="text-emerald-400" />
-                <span>
-                  {superinvestorKeys.length} {language === "EN" ? "Portfolios" : "Portafolios"}
-                </span>
-              </div>
-              
-              <div className="flex items-center gap-1 text-xs font-bold text-emerald-400 group-hover:text-emerald-300 transition-colors">
-                <span>{language === "EN" ? "Analyze Combo" : "Analizar Combo"}</span>
-                <ArrowRight size={14} className="transform group-hover:translate-x-1 transition-transform" />
-              </div>
-            </div>
-          </motion.div>
-
           {sortedSuperinvestorKeys.map((key, index) => {
             const si = SUPERINVESTORS[key];
             const fundName = si.fund;
@@ -632,77 +560,6 @@ export default function SuperinvestorsCardsPage({ onSelect, language, theme }: S
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-900/40">
-              {/* SPECIAL COMBINED PORTFOLIO ROW */}
-              <motion.tr
-                initial={{ opacity: 0, x: -10 }}
-                animate={{ opacity: 1, x: 0 }}
-                transition={{ duration: 0.25 }}
-                onClick={() => onSelect("combined")}
-                className="bg-emerald-950/5 hover:bg-emerald-950/10 transition-colors duration-150 cursor-pointer group"
-              >
-                <td className="py-4 px-5">
-                  <div className="flex items-center gap-3">
-                    <div className="w-8 h-8 rounded-lg bg-emerald-500/10 border border-emerald-500/30 flex items-center justify-center font-mono font-bold text-xs text-emerald-400 shadow-md group-hover:border-emerald-500/60 transition-all flex-shrink-0">
-                      Σ
-                    </div>
-                    <div>
-                      <div className="flex items-center gap-2 flex-wrap">
-                        <span className="font-bold text-sm text-slate-100 group-hover:text-emerald-300 transition-colors leading-tight">
-                          {language === "EN" ? "Combined Superinvestors" : "Superinversores Combinados"}
-                        </span>
-                        <span className="inline-block px-1.5 py-0.2 rounded text-[9px] font-bold uppercase tracking-wider border text-emerald-400 bg-emerald-500/10 border-emerald-500/20">
-                          {language === "EN" ? "COMBINATION" : "COMBINACIÓN"}
-                        </span>
-                      </div>
-                      <span className="text-xs text-slate-400 font-mono mt-0.5 block leading-tight">
-                        {language === "EN" ? "All Legend Funds Aggregated" : "Todos los Fondos Legendarios Agregados"}
-                      </span>
-                    </div>
-                  </div>
-                </td>
-
-                <td className="py-4 px-5">
-                  <span className="text-xs font-mono text-slate-400">
-                    {language === "EN" ? "All Active Filings" : "Todos los 13F Activos"}
-                  </span>
-                </td>
-
-                {/* Combined Score Cell with Donut (only number) */}
-                <td className="py-4 px-5">
-                  <div className="flex items-center gap-2">
-                    <ScoreDonut
-                      score={COMBINED_SUPERINVESTOR_SCORE.score}
-                      colorHex={COMBINED_SUPERINVESTOR_SCORE.colorHex}
-                      size={26}
-                      strokeWidth={3}
-                    />
-                    <span className="font-mono text-sm font-bold text-emerald-400">
-                      {Math.ceil(COMBINED_SUPERINVESTOR_SCORE.score)}
-                    </span>
-                  </div>
-                </td>
-
-                <td className="py-4 px-5 text-right font-mono text-sm font-semibold text-slate-200">
-                  $1,000.00M
-                </td>
-
-                <td className="py-4 px-5 text-right font-mono text-sm">
-                  <span className="font-bold text-emerald-400">
-                    {language === "EN" ? "Interactive" : "Interactivo"}
-                  </span>
-                </td>
-
-                <td className="py-4 px-5">
-                  <span className="text-[9px] font-mono font-medium text-slate-400">
-                    {language === "EN" ? "Adjustable Weighted Aggregate" : "Agregado Ponderado Ajustable"}
-                  </span>
-                </td>
-
-                <td className="py-4 px-5 text-center font-mono text-sm font-medium text-slate-400">
-                  {language === "EN" ? "All" : "Todos"}
-                </td>
-              </motion.tr>
-
               {sortedSuperinvestorKeys.map((key, index) => {
                 const si = SUPERINVESTORS[key];
                 const fundName = si.fund;

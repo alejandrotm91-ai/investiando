@@ -1617,8 +1617,7 @@ html.light [data-toggle]:not(#_t):not(#_t):not(#_t):not(#_t) button[aria-pressed
 /* Bloques sin fondo propio que reglas posicionales antiguas pintaban con esquinas rectas (asomaban
    detrás de las tarjetas redondeadas). Tres id para ganar a esas rutas posicionales. */
 html.light #earnings-view > div:not(#_t):not(#_t),
-html.light #portfolio-type-badges:not(#_t):not(#_t),
-html.light #combined-weights-chips:not(#_t):not(#_t) {
+html.light #portfolio-type-badges:not(#_t):not(#_t) {
   background: transparent !important;
   box-shadow: none !important;
 }

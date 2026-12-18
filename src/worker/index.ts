@@ -57,7 +57,7 @@ app.route("/api/scores", scoreRoutes);
 app.route("/api/etf", etfRoutes);
 
 // Superinversores: carteras de sus 13F de la SEC (sec/superinvestors13f.ts). El middleware pone los
-// datos de la SEC en SUPERINVESTORS antes de las rutas antiguas (/stats, /combined).
+// datos de la SEC en SUPERINVESTORS antes de las rutas antiguas (/stats).
 app.use("/api/superinvestors/*", async (c, next) => {
   await apply13F(c.env.DB);
   await next();

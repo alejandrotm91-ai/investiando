@@ -50,7 +50,7 @@ export function calculateFundScore(si: SuperinvestorMeta): SuperinvestorScoreInf
 
 // Se recalculan cuando cambia la referencia de datos reales (scoreBenchmarks): antes se calculaban
 // una sola vez al cargar, con datos inventados
-let cache: { v: string; scores: Record<string, SuperinvestorScoreInfo>; combined: SuperinvestorScoreInfo } | null = null;
+let cache: { v: string; scores: Record<string, SuperinvestorScoreInfo> } | null = null;
 function current() {
   // Se rehace al cambiar la referencia del score o las carteras (13F nuevo de la SEC)
   const v = `${getScoreBenchmarkVersion()}:${getSuperinvestorDataVersion()}`;
@@ -59,21 +59,7 @@ function current() {
     acc[key] = calculateFundScore(SUPERINVESTORS[key]);
     return acc;
   }, {} as Record<string, SuperinvestorScoreInfo>);
-  const all = Object.values(scores);
-  const avg = Math.ceil(all.reduce((sum, s) => sum + s.score, 0) / (all.length || 1));
-  const combined: SuperinvestorScoreInfo = {
-    score: avg,
-    grade: avg >= 75 ? "A" : avg >= 65 ? "B+" : "B",
-    labelEN: "Diversified Multi-Legend Factor",
-    labelES: "Multifactor Diversificado Legendario",
-    badgeBg: "bg-emerald-500/15",
-    badgeBorder: "border-emerald-500/40",
-    badgeText: "text-emerald-400",
-    colorHex: "#34d399",
-    dominantType: "Balanced Legend Compounder",
-    topDrivers: [],
-  };
-  cache = { v, scores, combined };
+  cache = { v, scores };
   return cache;
 }
 
@@ -85,7 +71,3 @@ export const SUPERINVESTOR_SCORES: Record<string, SuperinvestorScoreInfo> = new 
   getOwnPropertyDescriptor: (_t, k) => (typeof k === "string" && k in current().scores ? { enumerable: true, configurable: true, value: current().scores[k] } : undefined),
 });
 
-/** Score combinado de todos los superinversores */
-export const COMBINED_SUPERINVESTOR_SCORE: SuperinvestorScoreInfo = new Proxy({} as SuperinvestorScoreInfo, {
-  get: (_t, k) => (current().combined as any)[k],
-});
