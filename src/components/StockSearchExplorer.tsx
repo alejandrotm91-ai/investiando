@@ -42,6 +42,7 @@ import {
   ComposedChart, 
   Area, 
   Bar,
+  Cell,
   Line,
   XAxis, 
   YAxis, 
@@ -299,7 +300,7 @@ export default function StockSearchExplorer({
 
   // Chart timeframe state
   const [chartRange, setChartRange] = useState<"1D" | "1W" | "1M" | "6M" | "YTD" | "1Y" | "5Y" | "ALL">("1M");
-  const [chartData, setChartData] = useState<Array<{ date: string; close: number; open?: number; high?: number; low?: number }>>([]);
+  const [chartData, setChartData] = useState<Array<{ date: string; close: number; open?: number; high?: number; low?: number; volume?: number; volAvg?: number; partial?: boolean }>>([]);
   // Gráfico de precio en línea o en velas; se recuerda en el navegador
   const [chartMode, changeChartMode] = useChartMode("investiando_explorer_chart_mode");
   const [loadingChart, setLoadingChart] = useState<boolean>(false);
@@ -860,6 +861,9 @@ export default function StockSearchExplorer({
         date: d.date,
         close: d.close,
         stockPrice: d.close,
+        volume: d.volume,
+        volAvg: d.volAvg,
+        partial: d.partial,
         ...ohlc(d, (v) => v),
       }));
     }
@@ -896,6 +900,9 @@ export default function StockSearchExplorer({
         stockReturn,
         sp500Return,
         nasdaqReturn,
+        volume: d.volume,
+        volAvg: d.volAvg,
+        partial: d.partial,
         ...ohlc(d, (v) => (baseStock > 0 ? Number((((v - baseStock) / baseStock) * 100).toFixed(2)) : 0)),
       };
     });
@@ -904,10 +911,56 @@ export default function StockSearchExplorer({
   // Datos dibujados: en velas, con más de 90 barras se agrupan (diarias → semanales, mensuales → trimestrales)
   const plotChartData = useMemo(
     () => (chartMode === "candles" && combinedChartData.length > 0
-      ? toCandleRows(combinedChartData, STOCK_CANDLE_KEYS, chartRange === "5Y" || chartRange === "ALL")
+      ? toCandleRows(combinedChartData, STOCK_CANDLE_KEYS, chartRange === "5Y" || chartRange === "ALL", 90, ["volume", "volAvg"])
       : combinedChartData),
     [combinedChartData, chartMode, chartRange]
   );
+
+  // Volumen bajo el gráfico de precio (Yahoo lo da en cada barra). Volumen relativo = volumen ÷ su media:
+  // 50 sesiones anteriores (diario y velas semanales), 12 meses (5Y/ALL) o la misma franja de 5 minutos en
+  // las sesiones anteriores (1D).
+  const hasVolume = useMemo(() => plotChartData.some((d: any) => typeof d.volume === "number" && d.volume > 0), [plotChartData]);
+  const volumeRows = useMemo(() => plotChartData.map((d: any) => {
+    const rel = !d.partial && typeof d.volume === "number" && typeof d.volAvg === "number" && d.volAvg > 0 ? d.volume / d.volAvg : undefined;
+    return { date: d.date, volume: d.volume, volAvg: d.volAvg, rel, up: (d.cClose ?? 0) >= (d.cOpen ?? 0) };
+  }), [plotChartData]);
+  const fmtVolume = (v: number) => {
+    const a = Math.abs(v);
+    const n = (x: number, u: string) => `${x.toLocaleString(language === "EN" ? "en-US" : "es-ES", { maximumFractionDigits: x < 10 ? 1 : 0 })}${u}`;
+    if (a >= 1e9) return n(v / 1e9, language === "EN" ? "B" : " mil M");
+    if (a >= 1e6) return n(v / 1e6, " M");
+    if (a >= 1e3) return n(v / 1e3, " K");
+    return n(v, "");
+  };
+  const volAvgLabel = chartRange === "1D"
+    ? (language === "EN" ? "avg of this time slot" : "media de esta franja")
+    : chartRange === "5Y" || chartRange === "ALL"
+      ? (language === "EN" ? "12-month avg" : "media 12 meses")
+      : (language === "EN" ? "50-session avg" : "media 50 sesiones");
+  // Tooltip del gráfico de precio: debajo de la fecha, el volumen de la barra y cuántas veces su media
+  const withVolumeLine = (payload: any, label: React.ReactNode): React.ReactNode => {
+    const r = payload?.[0]?.payload;
+    if (!r || typeof r.volume !== "number" || r.volume <= 0) return label;
+    const rel = !r.partial && typeof r.volAvg === "number" && r.volAvg > 0 ? r.volume / r.volAvg : undefined;
+    const relText = r.partial
+      ? (chartRange === "5Y" || chartRange === "ALL"
+          ? (language === "EN" ? " · month in progress" : " · mes en curso")
+          : (language === "EN" ? " · session in progress" : " · sesión en curso"))
+      : rel !== undefined
+      ? ` · ${rel.toLocaleString(language === "EN" ? "en-US" : "es-ES", { maximumFractionDigits: 1, minimumFractionDigits: 1 })}× ${volAvgLabel}`
+      : "";
+    const tag = rel === undefined ? "" : rel >= 1.5 ? (language === "EN" ? " (high)" : " (alto)") : rel <= 0.7 ? (language === "EN" ? " (low)" : " (bajo)") : "";
+    return (
+      <span>
+        {label}
+        <br />
+        <span style={{ fontWeight: 500, opacity: 0.8 }}>
+          {`Vol. ${fmtVolume(r.volume)}${relText}`}
+        </span>
+        {tag && <span style={{ fontWeight: 700, color: rel! >= 1.5 ? "#f59e0b" : undefined }}>{tag}</span>}
+      </span>
+    );
+  };
 
   // Relative benchmark alpha performance calculations
   const benchmarkAlpha = useMemo(() => {
@@ -1580,8 +1633,10 @@ export default function StockSearchExplorer({
                     )}
                     
                     {combinedChartData.length > 0 ? (
+                      <div className="h-full flex flex-col">
+                      <div className="flex-1 min-h-0">
                       <ResponsiveContainer width="100%" height="100%">
-                        <ComposedChart data={plotChartData} margin={{ top: 10, right: 10, left: -15, bottom: 0 }} barCategoryGap="22%">
+                        <ComposedChart data={plotChartData} syncId="explorer-price" margin={{ top: 10, right: 10, left: -15, bottom: 0 }} barCategoryGap="22%">
                           <defs>
                             <linearGradient id="stockChartGrad" x1="0" y1="0" x2="0" y2="1">
                               <stop offset="5%" stopColor={chartPerformance.isPositive ? "#10b981" : "#f43f5e"} stopOpacity={isComparing ? 0.15 : 0.35} />
@@ -1591,6 +1646,7 @@ export default function StockSearchExplorer({
                           <CartesianGrid strokeDasharray="3 3" stroke={theme === "light" ? "#e2e8f0" : "#1e293b"} vertical={false} />
                           <XAxis 
                             dataKey="date" 
+                            scale="band"
                             ticks={chartTicks}
                             interval={0}
                             tickLine={false} 
@@ -1665,7 +1721,7 @@ export default function StockSearchExplorer({
                               }
                               return [val, name];
                             }}
-                            labelFormatter={(label, payload: any) => {
+                            labelFormatter={(label, payload: any) => withVolumeLine(payload, (() => {
                               try {
                                 const from = payload?.[0]?.payload?.from;
                                 if (chartMode === "candles" && from && from !== label) {
@@ -1689,7 +1745,7 @@ export default function StockSearchExplorer({
                               } catch {
                                 return `${language === "EN" ? "Date:" : "Fecha:"} ${label}`;
                               }
-                            }}
+                            })())}
                           />
                           {isComparing && (
                             <ReferenceLine y={0} stroke={theme === "light" ? "#94a3b8" : "#475569"} strokeDasharray="3 3" />
@@ -1731,6 +1787,35 @@ export default function StockSearchExplorer({
                           )}
                         </ComposedChart>
                       </ResponsiveContainer>
+                      </div>
+                      {hasVolume && (
+                        <div className="h-16 shrink-0" id="explorer-volume">
+                          <ResponsiveContainer width="100%" height="100%">
+                            <ComposedChart data={volumeRows} syncId="explorer-price" margin={{ top: 4, right: 10, left: -15, bottom: 0 }} barCategoryGap="22%">
+                              <XAxis dataKey="date" scale="band" hide />
+                              <YAxis
+                                tickLine={false}
+                                axisLine={false}
+                                tickCount={3}
+                                tick={{ fill: theme === "light" ? "#64748b" : "#94a3b8", fontSize: 9 }}
+                                tickFormatter={(v) => (v > 0 ? fmtVolume(v) : "")}
+                              />
+                              <Tooltip content={() => null} cursor={{ fill: theme === "light" ? "rgba(15,23,42,0.06)" : "rgba(248,250,252,0.06)" }} />
+                              <Bar dataKey="volume" isAnimationActive={false}>
+                                {volumeRows.map((r, i) => (
+                                  <Cell
+                                    key={i}
+                                    fill={r.up ? (theme === "light" ? "#0e8a5f" : "#10b981") : (theme === "light" ? "#d0453d" : "#f43f5e")}
+                                    fillOpacity={r.rel !== undefined && r.rel >= 1.5 ? 0.95 : 0.4}
+                                  />
+                                ))}
+                              </Bar>
+                              <Line dataKey="volAvg" type="monotone" stroke={theme === "light" ? "#64748b" : "#94a3b8"} strokeWidth={1.2} strokeDasharray="3 3" dot={false} activeDot={false} isAnimationActive={false} />
+                            </ComposedChart>
+                          </ResponsiveContainer>
+                        </div>
+                      )}
+                      </div>
                     ) : (
                       <div className="h-full flex items-center justify-center text-xs text-theme-text-muted">
                         {language === "EN" ? "No historical chart points available" : "Sin datos de gráfico disponibles"}

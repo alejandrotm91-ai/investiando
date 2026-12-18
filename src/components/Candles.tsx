@@ -32,9 +32,9 @@ export function CandleShape(props: any) {
  * Prepara las filas para dibujar velas: añade `candleRange` y, con más de `maxBars` barras diarias o
  * mensuales, las agrupa (diarias → semanales desde el lunes, mensuales → trimestrales): apertura de la
  * primera, máximo y mínimo del grupo, cierre y demás campos de la última, y `from` = primera fecha.
- * Las barras intradía (fecha con hora) no se agrupan.
+ * Las barras intradía (fecha con hora) no se agrupan. Los campos de `sumKeys` (volumen) se suman.
  */
-export function toCandleRows<T extends { date: string }>(rows: T[], keys: CandleKeys, monthly: boolean, maxBars = 90): (T & { candleRange: [number, number] | null; from?: string })[] {
+export function toCandleRows<T extends { date: string }>(rows: T[], keys: CandleKeys, monthly: boolean, maxBars = 90, sumKeys: string[] = []): (T & { candleRange: [number, number] | null; from?: string })[] {
   const withRange = (p: any) => ({
     ...p,
     candleRange: typeof p[keys.l] === "number" && typeof p[keys.h] === "number" && typeof p[keys.c] === "number" ? [p[keys.l], p[keys.h]] : null,
@@ -57,8 +57,15 @@ export function toCandleRows<T extends { date: string }>(rows: T[], keys: Candle
     const first: any = g[0], last: any = g[g.length - 1];
     const nums = (key: string) => g.map((p: any) => p[key]).filter((v): v is number => typeof v === "number");
     const highs = nums(keys.h), lows = nums(keys.l);
+    // Campos que se suman en el grupo (volumen y su media): solo si todas las barras los tienen
+    const sums: Record<string, number | undefined> = {};
+    for (const k of sumKeys) {
+      const v = nums(k);
+      sums[k] = v.length === g.length ? v.reduce((a, b) => a + b, 0) : undefined;
+    }
     return withRange({
       ...last,
+      ...sums,
       from: first.date,
       [keys.o]: first[keys.o],
       [keys.h]: highs.length ? Math.max(...highs) : undefined,

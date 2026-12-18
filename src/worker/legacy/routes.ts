@@ -35,15 +35,33 @@ const yahooFinance: any = new Proxy({}, {
 // Apertura, máximo y mínimo de una barra de Yahoo (solo si son números válidos; si no, la vela usa el cierre)
 const ohlcOf = (q: any) => {
   const n = (v: any) => (typeof v === "number" && isFinite(v) && v > 0 ? v : undefined);
-  return { open: n(q.open), high: n(q.high), low: n(q.low) };
+  return { open: n(q.open), high: n(q.high), low: n(q.low), volume: typeof q.volume === "number" && isFinite(q.volume) && q.volume >= 0 ? q.volume : undefined };
 };
+
+/**
+ * Volumen medio de referencia de cada barra (para el volumen relativo): media de las `n` barras anteriores con
+ * volumen (> 0). Solo se calcula si hay al menos `min` barras previas; si no, queda sin dato.
+ */
+function trailingVolumeAvg(volumes: (number | undefined)[], n: number, min: number): (number | undefined)[] {
+  const out: (number | undefined)[] = [];
+  const win: number[] = [];
+  let sum = 0;
+  for (const v of volumes) {
+    out.push(win.length >= min ? sum / win.length : undefined);
+    if (typeof v === "number" && v > 0) {
+      win.push(v); sum += v;
+      if (win.length > n) sum -= win.shift()!;
+    }
+  }
+  return out;
+}
 
 async function fetchSafeChartHistory(
   symbol: string,
   startDate: Date,
   now: Date,
   interval: "1d" | "1wk" | "1mo" = "1d"
-): Promise<{ date: string | Date; close: number; open?: number; high?: number; low?: number }[]> {
+): Promise<{ date: string | Date; close: number; open?: number; high?: number; low?: number; volume?: number }[]> {
   const yahooSymbol = symbol.replace(/\./g, "-");
   try {
     if (yahooFinance && typeof yahooFinance.chart === "function") {
@@ -3744,8 +3762,40 @@ Respond strictly with valid JSON conforming to this schema:
         const quotes = (r?.quotes ?? []).filter((q: any) => typeof q.close === "number" && !isNaN(q.close) && q.date);
         const nyDay = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "America/New_York" });
         const lastDay = quotes.length ? nyDay(new Date(quotes[quotes.length - 1].date)) : null;
+        // Yahoo da a veces en una barra de 5 minutos el volumen acumulado del día en lugar del de la barra
+        // (p. ej. 98 M a las 11:40 cuando cada barra ronda 3 M): una barra con ≥ 70 % de todo lo negociado
+        // antes ese día (a partir de la 4.ª) se queda sin volumen
+        {
+          let curDay = "", run = 0, idx = 0;
+          for (const q of quotes) {
+            const dd = nyDay(new Date(q.date));
+            if (dd !== curDay) { curDay = dd; run = 0; idx = 0; }
+            const v = typeof q.volume === "number" && q.volume > 0 ? q.volume : 0;
+            if (idx >= 3 && run > 0 && v >= 0.7 * run) q.volume = undefined;
+            else run += v;
+            idx++;
+          }
+        }
         const day = quotes.filter((q: any) => nyDay(new Date(q.date)) === lastDay);
-        return res.json(day.map((q: any) => ({ date: new Date(q.date).toISOString(), close: Number(q.close), ...ohlcOf(q) })));
+        // Volumen de referencia de cada barra de 5 minutos: media de la misma franja horaria (hora de Nueva
+        // York) en las sesiones anteriores (el volumen intradía no es uniforme: es alto al abrir y al cerrar)
+        const slot = (d: Date) => d.toLocaleTimeString("en-GB", { timeZone: "America/New_York", hour: "2-digit", minute: "2-digit" });
+        const slotVols: Record<string, number[]> = {};
+        for (const q of quotes) {
+          const d = new Date(q.date);
+          if (nyDay(d) === lastDay || !(typeof q.volume === "number" && q.volume > 0)) continue;
+          (slotVols[slot(d)] ||= []).push(q.volume);
+        }
+        return res.json(day.map((q: any) => {
+          const d = new Date(q.date);
+          const prev = slotVols[slot(d)];
+          return {
+            date: d.toISOString(),
+            close: Number(q.close),
+            ...ohlcOf(q),
+            volAvg: prev && prev.length >= 2 ? prev.reduce((a, b) => a + b, 0) / prev.length : undefined,
+          };
+        }));
       } catch (e: any) {
         console.log(`[chart 1D] ${symbol}: ${e?.message || e}`);
         return res.json([]);
@@ -3800,15 +3850,47 @@ Respond strictly with valid JSON conforming to this schema:
       
       if (symbol !== "CASH" && symbol !== "PORTFOLIO") {
         try {
-          const historicalData = await fetchSafeChartHistory(symbol, startDate, now, interval);
+          // Se piden barras anteriores al periodo para calcular el volumen medio desde la primera barra:
+          // 50 sesiones en las series diarias (~80 días naturales) y 12 meses en las mensuales
+          const lookback = new Date(startDate);
+          if (interval === "1mo") lookback.setMonth(lookback.getMonth() - 13);
+          else lookback.setDate(lookback.getDate() - 80);
+          const historicalData = await fetchSafeChartHistory(symbol, lookback, now, interval);
           if (historicalData && historicalData.length > 0) {
-            data = historicalData.map((d: any) => ({
+            const rows: { date: string; close: number; open?: number; high?: number; low?: number; volume?: number; partial?: boolean }[] = historicalData.map((d: any) => ({
               date: d.date instanceof Date ? d.date.toISOString().split("T")[0] : String(d.date).split("T")[0],
               close: d.close,
               open: d.open,
               high: d.high,
               low: d.low,
+              volume: d.volume,
             }));
+            const nowNY = now.toLocaleString("sv-SE", { timeZone: "America/New_York" }); // "AAAA-MM-DD HH:MM:SS"
+            if (interval === "1mo" && rows.length >= 2) {
+              // Yahoo añade tras la barra del mes en curso otra con la sesión de hoy: se funde en la del mes
+              // (último cierre, máximo y mínimo) para no duplicar la vela ni mostrar el volumen de un solo día
+              const last = rows[rows.length - 1], prev = rows[rows.length - 2];
+              if (last.date.slice(0, 7) === prev.date.slice(0, 7)) {
+                prev.close = last.close;
+                if (typeof last.high === "number") prev.high = Math.max(prev.high ?? last.high, last.high);
+                if (typeof last.low === "number") prev.low = Math.min(prev.low ?? last.low, last.low);
+                rows.pop();
+              }
+            }
+            // La barra en curso (mes actual, o la sesión de hoy antes del cierre) tiene volumen incompleto:
+            // se marca para no compararla con la media
+            const lastRow = rows[rows.length - 1];
+            if (lastRow) {
+              if (interval === "1mo") lastRow.partial = lastRow.date.slice(0, 7) === nowNY.slice(0, 7);
+              else lastRow.partial = lastRow.date === nowNY.slice(0, 10) && nowNY.slice(11, 16) < "16:00";
+            }
+            const avgs = interval === "1mo"
+              ? trailingVolumeAvg(rows.map((r) => r.volume), 12, 6)
+              : trailingVolumeAvg(rows.map((r) => r.volume), 50, 20);
+            const startKey = startDate.toISOString().split("T")[0];
+            data = rows
+              .map((r, i) => ({ ...r, volAvg: avgs[i] }))
+              .filter((r) => r.date >= startKey);
           }
         } catch (apiError) {
           console.log(`[chart] ${symbol}: Yahoo falló (${(apiError as any)?.message || apiError})`);
