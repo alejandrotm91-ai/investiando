@@ -384,6 +384,32 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
     const ends = [...fy.quarterEnds, ...(isComplete ? [fy.end] : [])];
     let prevEnd: string | null = null;
     const qVals: Record<string, number>[] = [];
+    /**
+     * Cifra trimestral etiquetada con las fechas de otro trimestre: Duolingo, en su 10-Q de agosto de
+     * 2022, dio la pérdida del T2 2021 (−0,18 M$) con las fechas del T1 (−13,47 M$ en el 10-Q de mayo).
+     * Firma del error: la última cifra publicada es idéntica a la del trimestre vecino y otra publicada
+     * para el mismo periodo cuadra con los acumulados (T1 = semestre − T2; resto = acumulado − el
+     * anterior). Sin esa firma no se toca: una reexpresión (escisiones de Danaher o AT&T) cambia el
+     * trimestre sin cuadrar con acumulados antiguos y es la cifra buena.
+     */
+    const additiveCheck = (c: ConceptDef, direct: Picked, qi: number, qEnd: string, pref?: string): Picked => {
+      const prevQ = qi > 0 ? getDur(c, qi > 1 ? nextDay(ends[qi - 2]) : fy.start, ends[qi - 1], pref) : undefined;
+      const nextQ = ends[qi + 1] ? getDur(c, nextDay(qEnd), ends[qi + 1], pref) : undefined;
+      if (direct.val !== prevQ?.val && direct.val !== nextQ?.val) return direct;
+      let expected: number | undefined;
+      if (qi > 0) {
+        const cum = getDur(c, fy.start, qEnd, pref), cp = getDur(c, fy.start, ends[qi - 1], pref);
+        if (cum && cp) expected = cum.val - cp.val;
+      } else if (nextQ && ends[1]) {
+        const cumN = getDur(c, fy.start, ends[1], pref);
+        if (cumN && !(nextQ.alts && nextQ.alts.length > 1)) expected = cumN.val - nextQ.val;
+      }
+      if (expected === undefined) return direct;
+      const tol = Math.max(1000, Math.abs(expected) * 0.002);
+      if (Math.abs(direct.val - expected) <= tol) return direct;
+      const alt = direct.alts!.find((v) => Math.abs(v - expected!) <= tol);
+      return alt === undefined ? direct : { ...direct, val: alt };
+    };
     ends.forEach((qEnd, qi) => {
       const qStart = prevEnd ? nextDay(prevEnd) : fy.start;
       const isQ4 = qEnd === fy.end;
@@ -397,6 +423,7 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
         // Valor directo de 3 meses
         const pref = fyTag.get(c.key);
         let direct = c.kind !== "perShare" || !isQ4 ? getDur(c, qStart, qEnd, pref) : undefined;
+        if (direct && c.kind === "duration" && direct.alts && direct.alts.length > 1) direct = additiveCheck(c, direct, qi, qEnd, pref);
         if (direct) {
           p[c.key] = c.sign === -1 ? -Math.abs(direct.val) : direct.val;
           if (c.kind === "perShare") keepAlts(p, c.key, direct);
@@ -415,7 +442,22 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
               // (Nvidia FY2024: unos antes y otros después del 10:1); entonces, la media anual
               const sameUnits = prev.every((x) => x > fyV.val * 0.67 && x < fyV.val * 1.5);
               const q4 = 4 * fyV.val - prev.reduce((s, x) => s + x, 0);
-              p[c.key] = sameUnits && q4 > fyV.val * 0.67 && q4 < fyV.val * 1.5 ? q4 : fyV.val;
+              // Año de salida a bolsa o de una gran ampliación (Duolingo 2021: 12,9 M de acciones en el
+              // T1 y 29,5 M en el T3): los trimestres no se parecen a la media anual, pero el T4 calculado
+              // vale si cuadra con el T3 (con un split, en cambio, no: Nvidia FY2025 daría 1,9× el T3)
+              // Un split deja rastro: el mismo periodo publicado con dos cifras de acciones (antes y
+              // después; Amphenol 2023, Fastenal 2018, Palo Alto FY2024) y entonces no se usa
+              const picks = [fyV, ...ends.slice(0, 3).map((e, i) => getDur(c, i ? nextDay(ends[i - 1]) : fy.start, e))];
+              const splitTrace = picks.some((pk) => {
+                const a = (pk?.alts ?? []).filter((x) => x > 0);
+                return a.length > 1 && Math.max(...a) / Math.min(...a) >= 1.3;
+              });
+              const last = prev[2];
+              // y, si el T4 se aleja más de un 15 % del T3, las acciones deben venir creciendo en el año
+              // (Blackstone 2018, estable en 1.206 M, daba 1.729 M en el T4)
+              const growing = prev[2] >= prev[0] * 1.1;
+              const nearQ3 = !splitTrace && q4 > last * 0.67 && q4 < last * 1.5 && q4 > fyV.val * 0.5 && q4 < fyV.val * 2 && (growing || (q4 > last * 0.85 && q4 < last * 1.15));
+              p[c.key] = (sameUnits && q4 > fyV.val * 0.67 && q4 < fyV.val * 1.5) || nearQ3 ? q4 : fyV.val;
               p.derived.push(c.key);
               if (fyV.filed > (p.perShareFiled ?? "")) p.perShareFiled = fyV.filed;
             }
@@ -514,8 +556,7 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
 
   annual.sort((a, b) => b.date.localeCompare(a.date));
   quarterly.sort((a, b) => b.date.localeCompare(a.date));
-  fixShareScale(quarterly);
-  fixShareScale(annual);
+  fixShareScale(quarterly, annual);
   return { annual: annual.slice(0, annualYears), quarterly: quarterly.slice(0, nQuarters) };
 }
 
@@ -546,10 +587,25 @@ const round4 = (x: number) => Math.round(x * 10000) / 10000;
  * beneficio (Duolingo 2021) o las acciones medias (Waters 2025-2026, ×1000) y no el BPA.
  */
 function fixPerShareScale(p: SecPeriod): void {
+  // "Beneficio para accionistas" de otra entidad (Rocket Lab 2021: +4.863 $ de la SPAC Vector con el
+  // mismo CIK, frente a −16,7 M$ de beneficio neto): si no cuadra con BPA × acciones y el neto sí, el neto
+  if (typeof p.netIncomeCommonStockholders === "number" && typeof p.netIncome === "number" && typeof p.dilutedEPS === "number" && Math.abs(p.dilutedEPS) >= 0.05 && p.dilutedAverageShares > 0) {
+    const fits = (x: number) => { const r = p.dilutedEPS / (x / p.dilutedAverageShares); return r > 0.5 && r < 2; };
+    if (!fits(p.netIncomeCommonStockholders) && fits(p.netIncome)) {
+      p.netIncomeCommonStockholders = p.netIncome;
+      p.derived.push("netIncomeCommonStockholders");
+    }
+  }
   const ni = typeof p.netIncomeCommonStockholders === "number" ? p.netIncomeCommonStockholders : typeof p.netIncome === "number" ? p.netIncome : undefined;
   if (ni === undefined || ni === 0) return;
   for (const [epsKey, shKey] of [["dilutedEPS", "dilutedAverageShares"], ["basicEPS", "basicAverageShares"]] as const) {
     const eps = p[epsKey], sh = p[shKey];
+    // BPA publicado como 0 con beneficio (Okta T3 FY2025, Plug Power T3 2026): beneficio ÷ acciones
+    if (eps === 0 && typeof sh === "number" && sh > 0 && Math.abs(ni / sh) >= 0.01) {
+      p[epsKey] = round4(ni / sh);
+      p.derived.push(epsKey);
+      continue;
+    }
     const alts: number[] | undefined = (p as any)[`__alts_${epsKey}`];
     if (!alts || typeof eps !== "number" || eps === 0 || typeof sh !== "number" || sh <= 0) continue;
     const implied = ni / sh;
@@ -565,33 +621,68 @@ function fixPerShareScale(p: SecPeriod): void {
 }
 
 /**
- * Acciones medias con la escala equivocada en el XBRL: Waters etiquetó en sus 10-Q de 2025-2026
- * 59.656.000.000 acciones en vez de 59.656.000 (P/S de 6.785 y P/B de 10.318 en Valoración). Se
- * dividen por 100, 1000… si a la vez (1) beneficio ÷ BPA publicado da esa potencia de 10 y (2) con
- * ella quedan entre 0,5× y 2× las de un periodo vecino (±2). Lo segundo evita tocar periodos donde
- * lo equivocado es el beneficio (Duolingo T1 2021). La lista va ordenada por fecha.
+ * Acciones medias con la escala equivocada en el XBRL (en miles o millones, o ×1000): Waters 2025-2026
+ * (59.656.000.000), McDonald's 2021-2026 (708,3), Coca-Cola 2017 (4.334), ConocoPhillips y Garmin
+ * (miles)… Daban P/S, P/B o EV/EBITDA absurdos en Valoración. Si beneficio ÷ BPA publicado da las
+ * acciones × una potencia de 10 (≥ 100), se corrigen cuando con ella cuadran con el periodo coherente
+ * más cercano (±0,5-2×) o, si la empresa no tiene ninguno, con BPA × acciones = beneficio dentro del
+ * redondeo del BPA. Sin eso no se tocan: lo equivocado puede ser el beneficio (Duolingo T1 2021).
  */
-function fixShareScale(list: SecPeriod[]): void {
-  const raw = list.map((p) => ({ diluted: p.dilutedAverageShares, basic: p.basicAverageShares }));
-  list.forEach((p, i) => {
-    const ni = typeof p.netIncomeCommonStockholders === "number" ? p.netIncomeCommonStockholders : typeof p.netIncome === "number" ? p.netIncome : undefined;
-    for (const [shKey, epsKey, rk] of [["dilutedAverageShares", "dilutedEPS", "diluted"], ["basicAverageShares", "basicEPS", "basic"]] as const) {
-      const sh = raw[i][rk], eps = p[epsKey];
-      if (typeof sh !== "number" || sh <= 0 || typeof eps !== "number" || eps === 0 || !ni) continue;
-      const ratio = sh / (ni / eps);
-      if (!(ratio > 50)) continue;
-      const pow = Math.round(Math.log10(ratio));
-      if (pow < 2 || Math.abs(Math.log10(ratio) - pow) > 0.15) continue;
-      const fixed = sh / 10 ** pow;
-      const near = [i - 2, i - 1, i + 1, i + 2].some((j) => {
-        const n = raw[j]?.[rk];
-        return typeof n === "number" && n > 0 && fixed / n >= 0.5 && fixed / n <= 2;
-      });
-      if (!near) continue;
-      p[shKey] = Math.round(fixed);
-      p.derived.push(shKey);
+function fixShareScale(quarterly: SecPeriod[], annual: SecPeriod[]): void {
+  const all = [...quarterly, ...annual];
+  const niOf = (p: SecPeriod) => (typeof p.netIncomeCommonStockholders === "number" ? p.netIncomeCommonStockholders : typeof p.netIncome === "number" ? p.netIncome : undefined);
+  for (const [shKey, epsKey] of [["dilutedAverageShares", "dilutedEPS"], ["basicAverageShares", "basicEPS"]] as const) {
+    const ratioOf = (p: SecPeriod): number | undefined => {
+      const sh = p[shKey], eps = p[epsKey], ni = niOf(p);
+      if (typeof sh !== "number" || sh <= 0 || typeof eps !== "number" || Math.abs(eps) < 0.05 || !ni) return undefined;
+      return sh / (ni / eps);
+    };
+    // referencias: periodos coherentes con cifras publicadas (no el T4 calculado con las acciones del año)
+    const published = (p: SecPeriod) => !p.derived.includes(shKey) && !p.derived.includes(epsKey);
+    const refs = all.filter((p) => { const r = ratioOf(p); return published(p) && r !== undefined && r > 0.5 && r < 2; }).map((p) => ({ t: t(p.date), sh: p[shKey] as number }));
+    const fixes: [SecPeriod, number][] = [];
+    for (const p of all) {
+      if (!published(p)) continue;
+      const r = ratioOf(p);
+      if (r === undefined || r <= 0) continue;
+      const pow = Math.round(Math.log10(r));
+      if (Math.abs(pow) < 2 || Math.abs(Math.log10(r) - pow) > 0.15) continue;
+      const fixed = (p[shKey] as number) / 10 ** pow;
+      const near = refs.length ? refs.reduce((a, b) => (Math.abs(b.t - t(p.date)) < Math.abs(a.t - t(p.date)) ? b : a)) : undefined;
+      let ok: boolean;
+      if (near && Math.abs(near.t - t(p.date)) < 5 * 365 * DAY) ok = fixed / near.sh >= 0.5 && fixed / near.sh <= 2;
+      else {
+        const eps = p[epsKey] as number, implied = niOf(p)! / eps;
+        ok = Math.abs(fixed / implied - 1) <= 0.006 / Math.abs(eps) + 0.01;
+      }
+      if (ok) fixes.push([p, 10 ** pow]);
     }
-  });
+    for (const [p, f] of fixes) { p[shKey] = Math.round((p[shKey] as number) / f); p.derived.push(shKey); }
+    // El T4 calculado (4 × año − T1-T3, o la media del año) hereda la escala del año: mismo factor y
+    // su BPA, que es beneficio ÷ esas acciones, se rehace
+    // BPA demasiado pequeño para comprobarlo (Nuvation Bio T1 2026: 0,01 $): acciones a 300× o más
+    // (potencia de 10 exacta) de las de un periodo coherente o corregido de menos de un año
+    const trusted = [...refs, ...fixes.map(([p]) => ({ t: t(p.date), sh: p[shKey] as number }))];
+    for (const p of all) {
+      const sh = p[shKey];
+      if (!published(p) || typeof sh !== "number" || sh <= 0 || fixes.some(([x]) => x === p) || !trusted.length) continue;
+      const near = trusted.reduce((a, b) => (Math.abs(b.t - t(p.date)) < Math.abs(a.t - t(p.date)) ? b : a));
+      if (Math.abs(near.t - t(p.date)) > 365 * DAY) continue;
+      const lr = Math.log10(sh / near.sh), pow = Math.round(lr);
+      if (Math.abs(lr) < 2.5 || Math.abs(lr - pow) > 0.1) continue;
+      p[shKey] = Math.round(sh / 10 ** pow);
+      p.derived.push(shKey);
+      fixes.push([p, 10 ** pow]);
+    }
+    for (const [a, f] of fixes) {
+      if (a.periodType !== "annual") continue;
+      const q4 = quarterly.find((q) => q.date === a.date && q.derived.includes(shKey) && typeof q[shKey] === "number");
+      if (!q4 || fixes.some(([p]) => p === q4)) continue;
+      q4[shKey] = Math.round((q4[shKey] as number) / f);
+      const ni = niOf(q4);
+      if (q4.derived.includes(epsKey) && ni !== undefined && q4[shKey] > 0) q4[epsKey] = round4(ni / q4[shKey]);
+    }
+  }
 }
 
 function finish(p: SecPeriod): SecPeriod {
