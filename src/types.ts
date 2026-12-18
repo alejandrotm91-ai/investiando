@@ -80,6 +80,10 @@ export interface ChartDataPoint {
   selection?: number;
   voo?: number;
   qqq?: number;
+  // Velas de la selección (rentabilidad en % frente al inicio del periodo): apertura, máximo y mínimo; el cierre es `selection`
+  sOpen?: number;
+  sHigh?: number;
+  sLow?: number;
 }
 
 export interface ChatMessage {

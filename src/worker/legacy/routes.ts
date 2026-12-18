@@ -32,12 +32,18 @@ const yahooFinance: any = new Proxy({}, {
  * Universal safe helper to fetch historical/chart data using modern chart() endpoint first,
  * falling back gracefully to historical().
  */
+// Apertura, máximo y mínimo de una barra de Yahoo (solo si son números válidos; si no, la vela usa el cierre)
+const ohlcOf = (q: any) => {
+  const n = (v: any) => (typeof v === "number" && isFinite(v) && v > 0 ? v : undefined);
+  return { open: n(q.open), high: n(q.high), low: n(q.low) };
+};
+
 async function fetchSafeChartHistory(
   symbol: string,
   startDate: Date,
   now: Date,
   interval: "1d" | "1wk" | "1mo" = "1d"
-): Promise<{ date: string | Date; close: number }[]> {
+): Promise<{ date: string | Date; close: number; open?: number; high?: number; low?: number }[]> {
   const yahooSymbol = symbol.replace(/\./g, "-");
   try {
     if (yahooFinance && typeof yahooFinance.chart === "function") {
@@ -56,6 +62,7 @@ async function fetchSafeChartHistory(
           .map((q: any) => ({
             date: q.date,
             close: Number(q.close),
+            ...ohlcOf(q),
           }));
       }
     }
@@ -80,6 +87,7 @@ async function fetchSafeChartHistory(
           .map((h: any) => ({
             date: h.date,
             close: Number(h.close || h.adjClose),
+            ...(h.close ? ohlcOf(h) : {}),
           }));
       }
     }
@@ -280,7 +288,7 @@ async function getHistoricalData(
   interval: "1d" | "1wk" | "1mo",
   timeframe: string,
   currentPrice?: number
-): Promise<{ date: string; close: number }[]> {
+): Promise<{ date: string; close: number; open?: number; high?: number; low?: number }[]> {
   const ticker = symbol.toUpperCase();
   
   if (ticker !== "CASH" && ticker !== "PORTFOLIO") {
@@ -291,6 +299,9 @@ async function getHistoricalData(
         return historicalData.map((d: any) => ({
           date: d.date instanceof Date ? d.date.toISOString().split("T")[0] : String(d.date).split("T")[0],
           close: Number(d.close || 100),
+          open: d.open,
+          high: d.high,
+          low: d.low,
         }));
       }
     } catch (apiError) {
@@ -3881,7 +3892,8 @@ Respond strictly with valid JSON conforming to this schema:
 
       // Fetch all historical datasets in parallel
       const tickerList = Array.from(requiredTickers);
-      const datasets: Record<string, { date: string; close: number }[]> = {};
+      type Bar = { date: string; close: number; open?: number; high?: number; low?: number };
+      const datasets: Record<string, Bar[]> = {};
       // 1D: precio de referencia = cierre de la sesión anterior (la rentabilidad del día va frente a él)
       const baseline: Record<string, number> = {};
 
@@ -3902,12 +3914,12 @@ Respond strictly with valid JSON conforming to this schema:
                 .filter((q: any) => typeof q.close === "number" && !isNaN(q.close) && q.date)
                 .map((q: any) => {
                   const d = new Date(q.date);
-                  return { date: d.toISOString(), day: nyDay(d), close: Number(q.close) };
+                  return { date: d.toISOString(), day: nyDay(d), close: Number(q.close), ...ohlcOf(q) };
                 });
               return { ticker, bars };
             } catch (e: any) {
               console.log(`[portfolio chart 1D] ${ticker}: ${e?.message || e}`);
-              return { ticker, bars: [] as { date: string; day: string; close: number }[] };
+              return { ticker, bars: [] as (Bar & { day: string })[] };
             }
           })
         );
@@ -3919,7 +3931,7 @@ Respond strictly with valid JSON conforming to this schema:
           const session = bars.filter((b) => b.day === lastDay);
           const prev = bars.filter((b) => b.day < lastDay);
           if (session.length && prev.length) {
-            datasets[ticker] = session.map((b) => ({ date: b.date, close: b.close }));
+            datasets[ticker] = session.map(({ day, ...b }) => b);
             baseline[ticker] = prev[prev.length - 1].close;
           } else {
             datasets[ticker] = [];
@@ -3981,6 +3993,20 @@ Respond strictly with valid JSON conforming to this schema:
         });
       });
 
+      // Barras reales por fecha (para las velas): en una fecha sin barra el valor no se mueve (O=H=L=C)
+      const barAt: Record<string, Record<string, Bar>> = {};
+      tickerList.forEach((ticker) => {
+        barAt[ticker] = {};
+        (datasets[ticker] || []).forEach((b) => { barAt[ticker][b.date] = b; });
+      });
+      // Apertura, máximo, mínimo y cierre de un valor en una fecha, relativos a su precio de partida
+      const relOHLC = (t: string, date: string, base: number) => {
+        const c = alignedPrices[t][date];
+        const b = barAt[t]?.[date];
+        const o = b?.open ?? c;
+        return { o: o / base, h: Math.max(b?.high ?? c, o, c) / base, l: Math.min(b?.low ?? c, o, c) / base, c: c / base };
+      };
+
       // Base date (t0) is the first date
       const t0 = allDates[0];
       // Tickers con datos reales de Yahoo; los demás no se dibujan ni cuentan en la media de la cartera
@@ -4007,6 +4033,9 @@ Respond strictly with valid JSON conforming to this schema:
           // Weighted average of all positions
           let totalWeight = 0;
           let weightedSum = 0;
+          // Velas de la cartera: apertura y cierre exactos (media ponderada); máximo y mínimo = media de los de
+          // cada posición, que es una cota (no todas tocan su máximo a la vez)
+          let wO = 0, wH = 0, wL = 0;
 
           positions.forEach((pos: any) => {
             const w = pos.weight || 0;
@@ -4015,6 +4044,7 @@ Respond strictly with valid JSON conforming to this schema:
             if (pos.isCash || pos.ticker.toUpperCase() === "CASH") {
               // Cash performance is flat (relative performance = 1.0)
               weightedSum += w * 1.0;
+              wO += w; wH += w; wL += w;
             } else if (!hasData(pos.ticker.toUpperCase())) {
               // Sin datos: fuera de la media (su peso se reparte entre el resto)
               totalWeight -= w;
@@ -4024,6 +4054,8 @@ Respond strictly with valid JSON conforming to this schema:
               const p_t0 = alignedPrices[ticker] ? p0(ticker) : 100;
               const rel = p_t0 > 0 ? (p_t / p_t0) : 1.0;
               weightedSum += w * rel;
+              const r = p_t0 > 0 && alignedPrices[ticker] ? relOHLC(ticker, date, p_t0) : { o: 1, h: 1, l: 1, c: 1 };
+              wO += w * r.o; wH += w * r.h; wL += w * r.l;
             }
           });
 
@@ -4031,17 +4063,29 @@ Respond strictly with valid JSON conforming to this schema:
           // Si ninguna posición (salvo el efectivo) tiene datos, no hay rentabilidad que dibujar
           const anyData = positions.some((pos: any) => !(pos.isCash || String(pos.ticker).toUpperCase() === "CASH") && hasData(String(pos.ticker).toUpperCase()));
           point.selection = anyData ? (v_port - 1.0) * 100 : null;
+          if (anyData && totalWeight > 0) {
+            point.sOpen = (wO / totalWeight - 1) * 100;
+            point.sHigh = (wH / totalWeight - 1) * 100;
+            point.sLow = (wL / totalWeight - 1) * 100;
+          }
         } else if (targetSymbol === "CASH") {
           point.selection = 0.0;
+          point.sOpen = point.sHigh = point.sLow = 0;
         } else {
           // Individual stock performance
           const p_t = alignedPrices[targetSymbol] ? alignedPrices[targetSymbol][date] : 100;
           const p_t0 = alignedPrices[targetSymbol] ? p0(targetSymbol) : 100;
           point.selection = hasData(targetSymbol) && p_t0 > 0 ? ((p_t / p_t0) - 1.0) * 100 : null;
+          if (point.selection !== null) {
+            const r = relOHLC(targetSymbol, date, p_t0);
+            point.sOpen = (r.o - 1) * 100;
+            point.sHigh = (r.h - 1) * 100;
+            point.sLow = (r.l - 1) * 100;
+          }
         }
 
         // Round to 2 decimal places
-        for (const k of ["voo", "qqq", "selection"]) point[k] = typeof point[k] === "number" ? Number(point[k].toFixed(2)) : null;
+        for (const k of ["voo", "qqq", "selection", "sOpen", "sHigh", "sLow"]) if (k in point) point[k] = typeof point[k] === "number" ? Number(point[k].toFixed(2)) : null;
 
         return point;
       });

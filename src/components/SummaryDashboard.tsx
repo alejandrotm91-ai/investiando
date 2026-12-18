@@ -1,8 +1,9 @@
 import React, { useState, useEffect } from "react";
 import { PortfolioData, ChartDataPoint, Position } from "../types";
 import {
-  AreaChart,
+  ComposedChart,
   Area,
+  Bar,
   XAxis,
   YAxis,
   CartesianGrid,
@@ -13,13 +14,35 @@ import {
   Cell,
   Legend,
 } from "recharts";
-import { TrendingUp, TrendingDown, DollarSign, Wallet, ArrowUpRight, ArrowDownRight, Activity, Calendar, Loader2, PieChart as PieChartIcon, ChevronDown, ChevronRight, BarChart3, Rocket, Eye, EyeOff, X } from "lucide-react";
+import { TrendingUp, TrendingDown, DollarSign, Wallet, ArrowUpRight, ArrowDownRight, Activity, Calendar, Loader2, PieChart as PieChartIcon, ChevronDown, ChevronRight, BarChart3, Rocket, Eye, EyeOff, X, ChartLine, ChartCandlestick } from "lucide-react";
 import { getTickerSector, getSectorSpanish, getSectorColor, getTickerBeta, weightedBetaOf, getTickerSubsector, getDividendPerShare } from "./HoldingsTable";
 import { PortfolioDistributionDonut } from "./PortfolioDistributionDonut";
 import { getRawFeatures, buildScores, overrideFeaturesWithFinancials } from "../utils/engine";
 import { calculatePortfolioScoreFromMatrix, getStockScore } from "../utils/stockScoresMatrix";
 import { getCachedFinancials, getAllCachedFinancials, setCachedFinancials } from "../utils/financialsCache";
 import { useScoreBenchmarks } from "../utils/useScoreBenchmarks";
+
+// Vela de la selección en el gráfico Benchmark: la barra trae el rango [mínimo, máximo] en píxeles (y, height)
+// y aquí se dibujan la mecha y el cuerpo entre apertura y cierre (verde si cierra por encima de su apertura).
+function CandleShape(props: any) {
+  const { x, y, width, height, payload, light } = props;
+  const o = payload?.sOpen, c = payload?.selection, h = payload?.sHigh, l = payload?.sLow;
+  if (![o, c, h, l].every((v) => typeof v === "number" && isFinite(v)) || !isFinite(y) || !isFinite(height)) return null;
+  const top = Math.min(y, y + height), bottom = Math.max(y, y + height);
+  const span = h - l;
+  const yOf = (v: number) => (span > 0 ? top + ((h - v) / span) * (bottom - top) : top);
+  const up = c >= o;
+  const color = up ? (light ? "#0e8a5f" : "#10b981") : (light ? "#d0453d" : "#f43f5e");
+  const cx = x + width / 2;
+  const bw = Math.max(1.5, Math.min(width, 12));
+  const bTop = yOf(Math.max(o, c)), bBot = yOf(Math.min(o, c));
+  return (
+    <g>
+      <line x1={cx} x2={cx} y1={top} y2={bottom} stroke={color} strokeWidth={1} />
+      <rect x={cx - bw / 2} y={bTop} width={bw} height={Math.max(1, bBot - bTop)} fill={color} rx={bw > 4 ? 1 : 0} />
+    </g>
+  );
+}
 
 const BENCHMARK_METRICS = {
   SP500: {
@@ -68,6 +91,14 @@ export default function SummaryDashboard({
   }, [portfolio?.positions]);
   const [timeframe, setTimeframe] = useState<string>("YTD");
   const [chartData, setChartData] = useState<ChartDataPoint[]>([]);
+  // Benchmark en línea o en velas (de la cartera o del valor elegido); se recuerda en el navegador
+  const [chartMode, setChartMode] = useState<"line" | "candles">(() => {
+    try { return localStorage.getItem("investiando_benchmark_mode") === "candles" ? "candles" : "line"; } catch { return "line"; }
+  });
+  const changeChartMode = (m: "line" | "candles") => {
+    setChartMode(m);
+    try { localStorage.setItem("investiando_benchmark_mode", m); } catch { /* sin almacenamiento */ }
+  };
   const [loadingChart, setLoadingChart] = useState<boolean>(false);
   const [expandedSectors, setExpandedSectors] = useState<Record<string, boolean>>({});
   const [selectedSector, setSelectedSector] = useState<string | null>(null);
@@ -265,7 +296,46 @@ export default function SummaryDashboard({
     }
   };
 
+  // Datos del gráfico. En velas, con más de 90 barras se agrupan (diarias → semanales, mensuales →
+  // trimestrales) para que cada vela se vea: apertura de la primera, máximo y mínimo del grupo y cierre de la
+  // última; las líneas del S&P 500 y el NASDAQ-100 toman el valor del último día del grupo.
+  const plotData = React.useMemo(() => {
+    if (chartMode !== "candles" || chartData.length === 0) return chartData;
+    const withRange = (p: any) => ({
+      ...p,
+      range: typeof p.sLow === "number" && typeof p.sHigh === "number" && typeof p.selection === "number" ? [p.sLow, p.sHigh] : null,
+    });
+    if (chartData.length <= 90 || chartData[0].date.includes("T")) return chartData.map(withRange);
+    const monthly = timeframe === "5Y" || timeframe === "10Y" || timeframe === "ALL";
+    const keyOf = (date: string) => {
+      const d = new Date(date + "T00:00:00Z");
+      if (monthly) return `${d.getUTCFullYear()}-Q${Math.floor(d.getUTCMonth() / 3)}`;
+      const monday = new Date(d.getTime() - ((d.getUTCDay() + 6) % 7) * 86400000);
+      return monday.toISOString().slice(0, 10);
+    };
+    const groups: ChartDataPoint[][] = [];
+    let lastKey = "";
+    for (const p of chartData) {
+      const k = keyOf(p.date);
+      if (k !== lastKey) { groups.push([]); lastKey = k; }
+      groups[groups.length - 1].push(p);
+    }
+    return groups.map((g) => {
+      const first = g[0], last = g[g.length - 1];
+      const nums = (f: (p: ChartDataPoint) => number | undefined) => g.map(f).filter((v): v is number => typeof v === "number");
+      const highs = nums((p) => p.sHigh), lows = nums((p) => p.sLow);
+      return withRange({
+        ...last,
+        from: first.date,
+        sOpen: first.sOpen,
+        sHigh: highs.length ? Math.max(...highs) : undefined,
+        sLow: lows.length ? Math.min(...lows) : undefined,
+      });
+    });
+  }, [chartData, chartMode, timeframe]);
+
   const customTicks = React.useMemo(() => {
+    const chartData = plotData;
     if (!chartData || chartData.length === 0) return undefined;
 
     if (timeframe === "1D") {
@@ -294,6 +364,9 @@ export default function SummaryDashboard({
         result.push(chartData[i].date);
       }
       if (chartData.length > 0 && result[result.length - 1] !== chartData[chartData.length - 1].date) {
+        // Si la última marca cae muy cerca de la fecha final, se sustituye (las etiquetas se pisaban)
+        const lastIdx = Math.floor((chartData.length - 1) / step) * step;
+        if (chartData.length - 1 - lastIdx < step / 2 && result.length > 1) result.pop();
         result.push(chartData[chartData.length - 1].date);
       }
       return result;
@@ -322,7 +395,7 @@ export default function SummaryDashboard({
     }
 
     return undefined;
-  }, [chartData, timeframe]);
+  }, [plotData, timeframe]);
 
   const latestReturns = React.useMemo(() => {
     if (!chartData || chartData.length === 0) return null;
@@ -392,11 +465,44 @@ export default function SummaryDashboard({
         // ignore
       }
 
+      const row = payload[0]?.payload || {};
+      const fmtDay = (d: string) => {
+        const dt = new Date(d + "T00:00:00");
+        const months = language === "EN"
+          ? ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+          : ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+        return isNaN(dt.getTime()) ? d : `${dt.getDate()} ${months[dt.getMonth()]} ${dt.getFullYear()}`;
+      };
+      if (chartMode === "candles" && row.from && row.from !== label) formattedDate = `${fmtDay(row.from)} – ${fmtDay(label)}`;
+      const showCandle = chartMode === "candles" && [row.sOpen, row.sHigh, row.sLow, row.selection].every((v) => typeof v === "number");
+      const pct = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
       return (
         <div className="bg-slate-955/95 backdrop-blur-md border border-slate-800 p-4 rounded-2xl shadow-2xl min-w-[210px] flex flex-col gap-2.5 z-50">
           <p className="text-[10px] font-bold text-slate-500 uppercase tracking-wider border-b border-slate-800/60 pb-2">
             {timeframe === "1D" ? (language === "EN" ? "Time:" : "Hora:") : (language === "EN" ? "Date:" : "Fecha:")} {formattedDate}
           </p>
+          {showCandle && (
+            <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] border-b border-slate-800/60 pb-2">
+              {([
+                [language === "EN" ? "Open" : "Apertura", row.sOpen],
+                [language === "EN" ? "High" : "Máximo", row.sHigh],
+                [language === "EN" ? "Low" : "Mínimo", row.sLow],
+                [language === "EN" ? "Close" : "Cierre", row.selection],
+              ] as [string, number][]).map(([k, v]) => (
+                <div key={k} className="flex justify-between gap-2">
+                  <span className="text-slate-500">{k}</span>
+                  <span className={`font-mono font-semibold ${v >= 0 ? "text-emerald-400" : "text-rose-400"}`}>{pct(v)}</span>
+                </div>
+              ))}
+              {chartSymbol === "PORTFOLIO" && (
+                <p className="col-span-2 text-[9.5px] text-slate-500 leading-snug pt-1">
+                  {language === "EN"
+                    ? "Portfolio high/low: weighted average of each position's, an approximation."
+                    : "Máximo/mínimo de la cartera: media ponderada de los de cada posición, aproximados."}
+                </p>
+              )}
+            </div>
+          )}
           <div className="flex flex-col gap-2">
             {sortedPayload.filter((item: any) => typeof item.value === "number").map((item: any, idx: number) => {
               const isSelection = item.name === "selection";
@@ -1410,11 +1516,31 @@ export default function SummaryDashboard({
             {/* Performance Area Chart */}
             <div className="bg-slate-900 border border-slate-800 rounded-3xl p-4 sm:p-6 flex flex-col justify-between shadow-2xl">
               <div>
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 sm:gap-4 mb-5 sm:mb-6">
-                <div>
+                <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-3 sm:gap-x-4 sm:gap-y-3 mb-5 sm:mb-6">
+                <div className="flex items-center gap-3">
                   <h3 className="text-base sm:text-lg font-display font-semibold text-white tracking-wide">
                     BENCHMARK
                   </h3>
+                  <div data-toggle className="bg-slate-800 p-0.5 rounded-lg flex items-center border border-slate-700 shrink-0" id="benchmark-chart-mode">
+                    {([
+                      ["line", ChartLine, language === "EN" ? "Line" : "Línea"],
+                      ["candles", ChartCandlestick, language === "EN" ? "Candles" : "Velas"],
+                    ] as const).map(([m, Icon, label]) => (
+                      <button aria-pressed={chartMode === m}
+                        key={m}
+                        onClick={() => changeChartMode(m)}
+                        title={label}
+                        aria-label={label}
+                        className={`p-1 rounded-md transition-all cursor-pointer shrink-0 ${
+                          chartMode === m
+                            ? "bg-emerald-500 text-slate-950 shadow-lg shadow-emerald-500/10"
+                            : "text-slate-400 hover:text-slate-200"
+                        }`}
+                      >
+                        <Icon size={12} strokeWidth={2.4} />
+                      </button>
+                    ))}
+                  </div>
                 </div>
 
                 {/* Chart selectors */}
@@ -1473,7 +1599,7 @@ export default function SummaryDashboard({
                 <div className="h-[280px] w-full flex flex-col justify-between">
                   <div className="h-[240px] w-full">
                     <ResponsiveContainer width="100%" height="100%">
-                      <AreaChart data={chartData} margin={{ top: 10, right: 10, left: -15, bottom: 0 }}>
+                      <ComposedChart data={plotData} margin={{ top: 10, right: 10, left: -15, bottom: 0 }} barCategoryGap="22%">
                         <defs>
                           <linearGradient id="selectionColor" x1="0" y1="0" x2="0" y2="1">
                             <stop offset="5%" stopColor={theme === "light" ? "#0e6245" : "#ffffff"} stopOpacity={0.15} />
@@ -1501,6 +1627,9 @@ export default function SummaryDashboard({
                           dx={-5}
                         />
                         <Tooltip content={<CustomTooltip />} />
+                        {chartMode === "candles" ? (
+                          <Bar dataKey="range" name="candle" isAnimationActive={false} shape={<CandleShape light={theme === "light"} />} />
+                        ) : (
                         <Area
                           type="monotone"
                           dataKey="selection"
@@ -1511,6 +1640,7 @@ export default function SummaryDashboard({
                           name="selection"
                           className={theme === "light" ? "drop-shadow-[0_0_10px_rgba(14,98,69,0.15)]" : "drop-shadow-[0_0_10px_rgba(255,255,255,0.15)]"}
                         />
+                        )}
                         <Area
                           type="monotone"
                           dataKey="voo"
@@ -1529,7 +1659,7 @@ export default function SummaryDashboard({
                           fill="none"
                           name="qqq"
                         />
-                      </AreaChart>
+                      </ComposedChart>
                     </ResponsiveContainer>
                   </div>
 
