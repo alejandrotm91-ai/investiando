@@ -15,7 +15,7 @@ import { superinvestorRoutes } from "./superinvestorRoutes";
 import { earningsRoutes, warmEarnings } from "./earningsCalendar";
 import { generateAiPortfolio } from "./aiPortfolio";
 import { getAiReport, postAiReport } from "./aiReport";
-import { billingRoutes, requirePro } from "./billing";
+import { billingRoutes, requirePro, requirePaidPro } from "./billing";
 import { aiQuota } from "./security/aiQuota";
 import { purgeExpired } from "./security/rateLimit";
 import { runSecCron } from "./sec/sync";
@@ -79,6 +79,9 @@ const AI_ROUTES = [
   "/api/watchlist/scan-sector",
 ];
 // Cupo diario por usuario y tope global (security/aiQuota.ts)
+// Crear carteras con IA: solo Pro de verdad (suscripción o admin), también mientras Paddle no esté activo.
+// Antes del cupo para que un rechazo no lo gaste.
+app.use("/api/portfolio/generate-ai", requireUser, requirePaidPro);
 for (const path of AI_ROUTES) app.use(path, requireUser, requirePro, aiQuota);
 
 // Cobros con Paddle: configuración, estado del plan, portal de cliente y webhook (billing.ts)

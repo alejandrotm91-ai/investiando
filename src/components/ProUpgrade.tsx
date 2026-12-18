@@ -70,6 +70,7 @@ export function PricingModal({ language, theme, user }: { language: Lang; theme:
     valuation: ["La valoración es parte de Pro", "Valuation is part of Pro"],
     portfolio: ["Simulación y Análisis son parte de Pro", "Simulation and Analysis are part of Pro"],
     ai: ["Las funciones con IA son parte de Pro", "AI features are part of Pro"],
+    aiPortfolio: ["Crear carteras con IA es parte de Pro", "Building portfolios with AI is part of Pro"],
     portfolios: ["Con Pro puedes tener 2 carteras", "Pro lets you keep 2 portfolios"],
   };
   const sub = reason && reasonLine[reason] ? reasonLine[reason][es ? 0 : 1] : es ? "Acceso completo a Investiando" : "Full access to Investiando";
@@ -236,9 +237,9 @@ export function ProGate({ language, theme, feature, title, children }: { languag
 }
 
 /** Insignia pequeña para pestañas y botones Pro (solo en el plan gratuito). */
-export function ProBadge({ theme }: { theme: Theme }) {
-  const { isPro } = usePlan();
-  if (isPro) return null;
+export function ProBadge({ theme, paidOnly }: { theme: Theme; paidOnly?: boolean }) {
+  const { isPro, isPaidPro } = usePlan();
+  if (paidOnly ? isPaidPro : isPro) return null;
   const p = palette(theme);
   return (
     <span className="inline-flex items-center gap-0.5 rounded-md px-1 py-px text-[9px] font-black tracking-wider" style={{ background: p.accentSoft, color: p.accent }}>

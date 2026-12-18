@@ -94,6 +94,9 @@ export function usePlan() {
     info,
     loading: state.loading,
     isPro: !info || info.plan === "pro",
+    // Pro de verdad (suscripción o admin): sin Paddle configurado todo el mundo es "pro", pero crear
+    // carteras con IA sigue cerrado. Mientras no se sabe, true (el servidor responde 402 igualmente).
+    isPaidPro: !info || (info.plan === "pro" && info.reason !== "unconfigured"),
     upgradeOpen: state.upgradeOpen,
     upgradeReason: state.upgradeReason,
   };
@@ -113,7 +116,7 @@ export function installProInterceptor() {
       res
         .clone()
         .json()
-        .then((j) => j?.code === "PRO_REQUIRED" && openUpgrade("ai"))
+        .then((j) => j?.code === "PRO_REQUIRED" && openUpgrade(typeof j.feature === "string" ? j.feature : "ai"))
         .catch(() => {});
     }
     return res;

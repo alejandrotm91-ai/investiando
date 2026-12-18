@@ -76,6 +76,20 @@ export const requirePro: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
 };
 
+/**
+ * Pro de verdad: suscripción o admin. Sin Paddle configurado todo el mundo cuenta como Pro
+ * (`requirePro`), pero estas rutas siguen cerradas (crear carteras con IA). Va después de requireUser.
+ */
+export const requirePaidPro: MiddlewareHandler<AppEnv> = async (c, next) => {
+  const user = c.get("user") ?? (await readSession(c));
+  if (!user) return c.json({ error: "Sesión no iniciada o vencida." }, 401);
+  const p = await planOf(c.env, user);
+  if (p.plan !== "pro" || p.reason === "unconfigured") {
+    return c.json({ error: "Crear carteras con IA es una función del plan Pro.", code: "PRO_REQUIRED", feature: "aiPortfolio" }, 402);
+  }
+  await next();
+};
+
 // ---------------------------------------------------------------- webhook
 
 /** Firma de Paddle: cabecera "ts=…;h1=…", HMAC-SHA256 de "ts:cuerpo" con el secreto del destino. */

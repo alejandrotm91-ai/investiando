@@ -254,7 +254,15 @@ export default function App() {
   // User session state variables
   const [user, setUser] = useState<{ id: string; name: string; email: string } | null>(null);
   // Plan (gratuito / Pro con Paddle): se consulta al iniciar sesión; un 402 de la API abre el selector
-  const { isPro } = usePlan();
+  const { isPro, isPaidPro } = usePlan();
+  // Crear carteras con IA: solo Pro de verdad (también con Paddle sin configurar); si no, selector de planes
+  const openCreateAI = () => {
+    if (!isPaidPro) {
+      openUpgrade("aiPortfolio");
+      return;
+    }
+    setShowCreateAIModal(true);
+  };
   useEffect(() => {
     installProInterceptor();
     if (user?.id) refreshPlan();
@@ -1457,11 +1465,12 @@ export default function App() {
 
                         <div className="flex flex-col sm:flex-row items-center gap-3 w-full justify-center max-w-md">
                           <button
-                            onClick={() => setShowCreateAIModal(true)}
+                            onClick={openCreateAI}
                             className="w-full sm:w-auto px-5 py-3 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/20 transition-all cursor-pointer hover:scale-[1.02]"
                           >
                             <Sparkles size={16} />
                             <span>{language === "EN" ? "Create with AI Allocation" : "Crear Portafolio con IA"}</span>
+                            <ProBadge theme={theme} paidOnly />
                           </button>
 
                           <button
@@ -1915,7 +1924,7 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   setShowAddPortfolioModal(false);
-                  setShowCreateAIModal(true);
+                  openCreateAI();
                 }}
                 className={`text-left p-4 sm:p-5 rounded-2xl border transition-all cursor-pointer flex flex-col justify-between group hover:scale-[1.02] ${
                   theme === "light"
@@ -1928,8 +1937,11 @@ export default function App() {
                     <div className="w-10 h-10 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-emerald-400 group-hover:scale-110 transition-transform">
                       <Sparkles size={20} />
                     </div>
-                    <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
-                      {language === "EN" ? "AI Smart" : "Con IA"}
+                    <span className="flex items-center gap-1.5">
+                      <ProBadge theme={theme} paidOnly />
+                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 border border-emerald-500/30">
+                        {language === "EN" ? "AI Smart" : "Con IA"}
+                      </span>
                     </span>
                   </div>
                   <h4 className={`text-base font-bold mb-1.5 ${theme === "light" ? "text-emerald-950" : "text-white"}`}>
@@ -2206,12 +2218,13 @@ export default function App() {
                 type="button"
                 onClick={() => {
                   setShowNoPortfoliosModal(false);
-                  setShowCreateAIModal(true);
+                  openCreateAI();
                 }}
                 className="w-full sm:w-auto flex-1 px-5 py-3.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm flex items-center justify-center gap-2 shadow-lg shadow-emerald-500/25 transition-all cursor-pointer hover:scale-[1.02]"
               >
                 <Sparkles size={16} />
                 <span>{language === "EN" ? "Create with AI Allocation" : "Crear Portafolio con IA"}</span>
+                <ProBadge theme={theme} paidOnly />
               </button>
 
               <button
