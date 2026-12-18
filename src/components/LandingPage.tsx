@@ -58,10 +58,11 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
 
   // Cloudflare Turnstile (anti-bots): token de un solo uso que acompaña a registro, reenvío,
   // recuperación e inicio de sesión. Sin configurar en el servidor, captchaOn = false y no se exige.
-  const [captchaOn, setCaptchaOn] = useState(false);
+  // null = aún no se sabe si el servidor lo exige (hasta que responde /api/auth/config): se espera igual
+  const [captchaOn, setCaptchaOn] = useState<boolean | null>(null);
   const [captchaToken, setCaptchaToken] = useState<string | null>(null);
   const captchaRef = useRef<TurnstileHandle>(null);
-  const captchaPending = captchaOn && !captchaToken;
+  const captchaPending = captchaOn !== false && !captchaToken;
   const renewCaptcha = () => captchaRef.current?.reset();
 
   // Lock background scroll when modal is open
