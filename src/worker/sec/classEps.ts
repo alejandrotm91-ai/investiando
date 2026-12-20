@@ -111,7 +111,10 @@ function readTwoClass(byTag: Map<string, SecFact[]>, nis: (start: string, end: s
     const eps = { ...u, val: Math.round((dps.val + u.val) * 100) / 100 };
     const total = eps.val * shD.val;
     // Lo repartido a acciones restringidas no vencidas sale del beneficio para comunes: 60-103 %
-    if (!nis(u.start!, u.end).some((n) => n > 0 && total / n >= 0.6 && total / n <= 1.03)) continue;
+    // Dividendo mayor que el beneficio (Ares T1 2025: 1,12 $ declarados y −1,12 $ no distribuido): el BPA
+    // publicado es 0 aunque el beneficio para comunes sea positivo; vale si ese beneficio no llega al dividendo.
+    const zeroByDividend = eps.val === 0 && dps.val > 0 && nis(u.start!, u.end).some((n) => n >= 0 && n < dps.val * shD.val);
+    if (!zeroByDividend && !nis(u.start!, u.end).some((n) => n > 0 && total / n >= 0.6 && total / n <= 1.03)) continue;
     (out.EarningsPerShareDiluted ||= []).push(eps);
     (out.EarningsPerShareBasic ||= []).push(eps);
     (out.WeightedAverageNumberOfDilutedSharesOutstanding ||= []).push(shD);
