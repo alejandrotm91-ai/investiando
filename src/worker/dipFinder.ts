@@ -210,11 +210,15 @@ export const dipRoutes = new Hono<AppEnv>();
 
 dipRoutes.get("/", async (c) => {
   const db = c.env.DB;
-  const extra = String(c.req.query("extra") || "")
-    .split(",")
-    .map((s) => normTicker(s))
-    .filter((s) => /^[A-Z0-9-]{1,10}$/.test(s))
-    .slice(0, 12);
+  const parse = (q: string | undefined) =>
+    String(q || "")
+      .split(",")
+      .map((s) => normTicker(s))
+      .filter((s) => /^[A-Z0-9-]{1,10}$/.test(s))
+      .slice(0, 60);
+  // ?only=T1,T2: solo esas filas (Stock Matrix de Holdings); las que no estén en el universo se añaden como extra
+  const only = parse(c.req.query("only"));
+  const extra = [...new Set([...parse(c.req.query("extra")), ...only])];
   try {
     let bases = await loadBases(db);
     // Universo: cálculo completo, 5 minutos en memoria
@@ -230,7 +234,7 @@ dipRoutes.get("/", async (c) => {
     // Valores fuera del universo
     const pending: string[] = [];
     const missing: string[] = [];
-    const want = extra.filter((t) => !have.has(t));
+    const want = extra.filter((t) => !have.has(t)).slice(0, 12);
     if (want.length) {
       let built = 0;
       for (const t of want) {
@@ -261,7 +265,7 @@ dipRoutes.get("/", async (c) => {
       sectorMed3m: resultMemo.meta.sectorMed,
       pending,
       missing,
-      rows,
+      rows: only.length ? rows.filter((r) => only.includes(r.t)) : rows,
     });
   } catch (e: any) {
     console.error("dipfinder", e);

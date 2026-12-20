@@ -10,8 +10,9 @@ import { dcfPerShare, epsFairValue, FV_RANGES, type DcfScenario, type FvRange } 
 import { expectedAnnualReturn, type ExpectedReturn } from "../utils/expectedReturn";
 import { getCachedFinancials, getAllCachedFinancials, setCachedFinancials } from "../utils/financialsCache";
 import { CompanyFinancials } from "./CompanyFinancials";
-import { Table, LayoutGrid, Edit, Plus, Trash2, Search, Loader2, Briefcase, PieChart, PieChart as PieChartIcon, TrendingUp, TrendingDown, Sparkles, Activity, Rocket, Target, ChevronDown, ChevronRight, Info, Award, BarChart3, FileText, Percent, Layers, BrainCircuit } from "lucide-react";
+import { Table, LayoutGrid, Edit, Plus, Trash2, Search, Loader2, Briefcase, PieChart, PieChart as PieChartIcon, TrendingUp, TrendingDown, Sparkles, Activity, Rocket, Target, ChevronDown, ChevronRight, Info, Award, BarChart3, FileText, Percent, Layers, BrainCircuit, ChartScatter } from "lucide-react";
 import { ProBadge } from "./ProUpgrade";
+import PortfolioStockMatrix from "./PortfolioStockMatrix";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, LineChart, Line, ReferenceLine, ComposedChart, BarChart, Bar, Cell } from "recharts";
 
 import { TICKER_CLASSIFICATION, SECTOR_SUBSECTORS } from "../data/tickerClassification";
@@ -1140,6 +1141,7 @@ export default function HoldingsTable({
   const [holdingsTabMode, setHoldingsTabMode] = useState<"basis" | "valuation" | "health" | "financials">(initialTabMode || "basis");
   // Basis: orden por columna (de mayor a menor al primer clic) y agrupación por sector / subsector
   const [basisSort, setBasisSort] = useState<{ key: BasisSortKey; dir: "desc" | "asc" }>({ key: "mktValue", dir: "desc" });
+  const [matrixOpen, setMatrixOpen] = useState(false);
   const [groupBy, setGroupBy] = useState<{ sector: boolean; subsector: boolean }>(() => {
     try {
       const v = localStorage.getItem("investiando_holdings_groupby");
@@ -2265,7 +2267,7 @@ export default function HoldingsTable({
     );
     const active = basisSort.key === keyA || basisSort.key === keyB;
     return (
-      <th className={`py-2 px-1 md:px-2 text-right ${extra}`} aria-sort={active ? (basisSort.dir === "desc" ? "descending" : "ascending") : "none"}>
+      <th className={`py-2 px-1 md:px-1.5 2xl:px-2 text-right ${extra}`} aria-sort={active ? (basisSort.dir === "desc" ? "descending" : "ascending") : "none"}>
         <div className="flex flex-col items-end leading-tight gap-0.5">
           {btn(keyA, labelA)}
           {btn(keyB, labelB, true)}
@@ -2275,7 +2277,7 @@ export default function HoldingsTable({
   };
 
   /** Cabecera de dos líneas para columnas con dos cifras apiladas (Valuation / Health). */
-  const stackTh = (top: React.ReactNode, bottom: React.ReactNode, className = "py-2 px-1 md:px-2 text-right") => (
+  const stackTh = (top: React.ReactNode, bottom: React.ReactNode, className = "py-2 px-1 md:px-1.5 2xl:px-2 text-right") => (
     <th className={className}>
       <div className={`flex flex-col leading-tight gap-0.5 ${className.includes("text-center") ? "items-center" : "items-end"}`}>
         <span className="whitespace-nowrap">{top}</span>
@@ -2284,7 +2286,7 @@ export default function HoldingsTable({
     </th>
   );
 
-  const sortTh = (key: BasisSortKey, label: React.ReactNode, className = "py-2 px-1 md:px-2 text-right") => (
+  const sortTh = (key: BasisSortKey, label: React.ReactNode, className = "py-2 px-1 md:px-1.5 2xl:px-2 text-right") => (
     <th className={className} aria-sort={basisSort.key === key ? (basisSort.dir === "desc" ? "descending" : "ascending") : "none"}>
       <button
         type="button"
@@ -3264,7 +3266,17 @@ export default function HoldingsTable({
       ) : viewMode === "table" ? (
         <>
           {holdingsTabMode === "basis" && (
-            <nav id="holdings-groupby" aria-label={language === "EN" ? "Group positions" : "Agrupar posiciones"} className="flex justify-end relative" style={{ marginBottom: 8 }}>
+            <nav id="holdings-groupby" aria-label={language === "EN" ? "Group positions" : "Agrupar posiciones"} className="flex justify-end items-center gap-2 relative" style={{ marginBottom: 8 }}>
+              <button
+                type="button"
+                id="holdings-stock-matrix"
+                onClick={() => setMatrixOpen(true)}
+                title={language === "EN" ? "Earnings growth vs. price change of your stocks" : "Crecimiento del beneficio frente a la variación del precio de tus acciones"}
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-800/60 text-xs font-bold text-slate-300 hover:text-white cursor-pointer"
+              >
+                <ChartScatter size={13} />
+                Stock Matrix
+              </button>
               <button
                 type="button"
                 onClick={() => setGroupMenuOpen((o) => !o)}
@@ -3315,20 +3327,21 @@ export default function HoldingsTable({
               )}
             </nav>
           )}
-        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl overflow-hidden">
+        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-4 2xl:p-6 shadow-2xl overflow-hidden">
           <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-800 text-slate-400 text-[10px] xl:text-xs font-semibold uppercase tracking-wide xl:tracking-wider">
                 {holdingsTabMode === "basis" ? (
-                  sortTh("ticker", "Ticker", "py-2 px-1 md:px-2")
+                  sortTh("ticker", "Ticker", "py-2 px-1 md:px-1.5 2xl:px-2")
                 ) : (
-                  <th className={`py-2 px-1 md:px-2 ${holdingsTabMode === "valuation" ? "w-[160px]" : ""}`}>Ticker</th>
+                  <th className={`py-2 px-1 md:px-1.5 2xl:px-2 ${holdingsTabMode === "valuation" ? "w-[160px]" : ""}`}>Ticker</th>
                 )}
+                {holdingsTabMode === "basis" && sortTh("shares", language === "EN" ? "Shares" : "Acciones")}
                 {holdingsTabMode === "basis" ? (
                   sortTh2("price", language === "EN" ? "Price" : "Precio", "avgCost", language === "EN" ? "Avg Cost" : "Costo Prom.")
                 ) : holdingsTabMode !== "valuation" && (
-                  <th className="py-2 px-1 md:px-2 text-right">
+                  <th className="py-2 px-1 md:px-1.5 2xl:px-2 text-right">
                     {holdingsTabMode === "health"
                       ? "Piotroski F-Score"
                       : (language === "EN" ? "Price" : "Precio")}
@@ -3336,35 +3349,35 @@ export default function HoldingsTable({
                 )}
                 {holdingsTabMode === "basis" ? (
                   <>
-                    {sortTh2("mktValue", language === "EN" ? "Mkt Value" : "Val. Mercado", "shares", language === "EN" ? "Shares" : "Acciones")}
+                    {sortTh("mktValue", language === "EN" ? "Mkt Value" : "Val. Mercado")}
                     {sortTh("weight", language === "EN" ? "Weight" : "Peso")}
                     {showActivity && (
-                      <th className="py-2 px-1 md:px-2 text-center whitespace-nowrap" title={activityTitle}>
+                      <th className="py-2 px-1 md:px-1.5 2xl:px-2 text-center whitespace-nowrap" title={activityTitle}>
                         13F
                       </th>
                     )}
                     {sortTh2("dailyPnL", language === "EN" ? "Daily P&L" : "P&L Diario", "chgPct", language === "EN" ? "Change %" : "Cambio %", "hidden xl:table-cell")}
                     {sortTh2("returnAmt", language === "EN" ? "Return $" : "Retorno $", "returnPct", language === "EN" ? "Return %" : "Retorno %")}
-                    {sortTh("dividend", language === "EN" ? "Dividend" : "Dividendo", "py-2 px-1 md:px-2 text-right text-emerald-400 font-bold whitespace-nowrap hidden xl:table-cell")}
+                    {sortTh("dividend", language === "EN" ? "Dividend" : "Dividendo", "py-2 px-1 md:px-1.5 2xl:px-2 text-right text-emerald-400 font-bold whitespace-nowrap hidden xl:table-cell")}
                   </>
                 ) : holdingsTabMode === "valuation" ? (
                   <>
-                    {stackTh("P/E", "Fwd P/E", "py-2 px-1 md:px-2 text-center")}
-                    <th className="py-2 px-1 md:px-2 text-center border-r border-slate-700/50">PEG</th>
-                    {stackTh(language === "EN" ? "Avg Upside" : "Upside Prom.", language === "EN" ? "High Upside" : "Upside Alto", "py-2 px-1 md:px-2 text-center border-r border-slate-700/50")}
-                    {stackTh(`DCF (${dcfScenario === "bear" ? (language === "EN" ? "Bear" : "Bajista") : dcfScenario === "base" ? "Base" : language === "EN" ? "Bull" : "Alcista"})`, "Upside", "py-2 px-1 md:px-2 text-right border-r border-slate-700/50")}
-                    {stackTh(`${language === "EN" ? "Fair Value" : "Valor razonable"} (${fvRange === "ALL" ? (language === "EN" ? "All" : "Todo") : fvRange})`, "Upside", "py-2 px-1 md:px-2 text-right border-r border-slate-700/50")}
+                    {stackTh("P/E", "Fwd P/E", "py-2 px-1 md:px-1.5 2xl:px-2 text-center")}
+                    <th className="py-2 px-1 md:px-1.5 2xl:px-2 text-center border-r border-slate-700/50">PEG</th>
+                    {stackTh(language === "EN" ? "Avg Upside" : "Upside Prom.", language === "EN" ? "High Upside" : "Upside Alto", "py-2 px-1 md:px-1.5 2xl:px-2 text-center border-r border-slate-700/50")}
+                    {stackTh(`DCF (${dcfScenario === "bear" ? (language === "EN" ? "Bear" : "Bajista") : dcfScenario === "base" ? "Base" : language === "EN" ? "Bull" : "Alcista"})`, "Upside", "py-2 px-1 md:px-1.5 2xl:px-2 text-right border-r border-slate-700/50")}
+                    {stackTh(`${language === "EN" ? "Fair Value" : "Valor razonable"} (${fvRange === "ALL" ? (language === "EN" ? "All" : "Todo") : fvRange})`, "Upside", "py-2 px-1 md:px-1.5 2xl:px-2 text-right border-r border-slate-700/50")}
                     {stackTh(language === "EN" ? "200d MA" : "Media 200d", language === "EN" ? "50d MA" : "Media 50d")}
                   </>
                 ) : (
                   <>
-                    <th className="py-2 px-1 md:px-2 text-center">Score</th>
-                    <th className="py-2 px-1 md:px-2 text-center">{language === "ES" ? "Crecimiento" : "Growth"}</th>
-                    <th className="py-2 px-1 md:px-2 text-center">{language === "ES" ? "Calidad" : "Quality"}</th>
-                    <th className="py-2 px-1 md:px-2 text-center">{language === "ES" ? "Estabilidad" : "Stability"}</th>
-                    <th className="py-2 px-1 md:px-2 text-center">{language === "ES" ? "Valuación" : "Valuation"}</th>
-                    <th className="py-2 px-1 md:px-2 text-left">{language === "ES" ? "Tipo" : "Type"}</th>
-                    {stackTh("200d MA", "50d MA", "py-2 px-1 md:px-2 text-center hidden xl:table-cell")}
+                    <th className="py-2 px-1 md:px-1.5 2xl:px-2 text-center">Score</th>
+                    <th className="py-2 px-1 md:px-1.5 2xl:px-2 text-center">{language === "ES" ? "Crecimiento" : "Growth"}</th>
+                    <th className="py-2 px-1 md:px-1.5 2xl:px-2 text-center">{language === "ES" ? "Calidad" : "Quality"}</th>
+                    <th className="py-2 px-1 md:px-1.5 2xl:px-2 text-center">{language === "ES" ? "Estabilidad" : "Stability"}</th>
+                    <th className="py-2 px-1 md:px-1.5 2xl:px-2 text-center">{language === "ES" ? "Valuación" : "Valuation"}</th>
+                    <th className="py-2 px-1 md:px-1.5 2xl:px-2 text-left">{language === "ES" ? "Tipo" : "Type"}</th>
+                    {stackTh("200d MA", "50d MA", "py-2 px-1 md:px-1.5 2xl:px-2 text-center hidden xl:table-cell")}
                   </>
                 )}
               </tr>
@@ -3379,28 +3392,28 @@ export default function HoldingsTable({
                       key={`g-${row.level}-${row.label}-${rowIdx}`}
                       className={sector ? "bg-slate-800/40 text-slate-100" : "bg-slate-800/15 text-slate-300"}
                     >
-                      <td colSpan={2} className={`py-1 ${sector ? "px-1 md:px-2" : "pl-5 md:pl-7 pr-2"} text-[11px] md:text-xs font-bold uppercase tracking-wider`}>
+                      <td colSpan={holdingsTabMode === "basis" ? 3 : 2} className={`py-1 ${sector ? "px-1 md:px-1.5 2xl:px-2" : "pl-5 md:pl-7 pr-2"} text-[11px] md:text-xs font-bold uppercase tracking-wider`}>
                         <span className={sector ? "text-emerald-400" : "text-slate-400"}>{sector ? "■" : "▸"}</span> {row.label}
                         <span className="ml-1.5 font-normal normal-case tracking-normal text-slate-500">
                           ({row.count})
                         </span>
                       </td>
-                      <td className="py-1 px-1 md:px-2 text-right font-mono font-bold text-[11px] md:text-xs">{formatValuation(row.mktValue)}</td>
-                      <td className="py-1 px-1 md:px-2 text-right font-mono text-[11px] md:text-xs">{row.weight.toFixed(1)}%</td>
-                      {showActivity && <td className="py-1 px-1 md:px-2" />}
-                      <td className={`hidden xl:table-cell py-1 px-1 md:px-2 text-right font-mono text-[11px] md:text-xs whitespace-nowrap ${row.dailyPnL >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                      <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-right font-mono font-bold text-[11px] md:text-xs">{formatValuation(row.mktValue)}</td>
+                      <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-right font-mono text-[11px] md:text-xs">{row.weight.toFixed(1)}%</td>
+                      {showActivity && <td className="py-1 px-1 md:px-1.5 2xl:px-2" />}
+                      <td className={`hidden xl:table-cell py-1 px-1 md:px-1.5 2xl:px-2 text-right font-mono text-[11px] md:text-xs whitespace-nowrap ${row.dailyPnL >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
                         {row.dailyPnL >= 0 ? "+" : ""}
                         {formatStockValue(row.dailyPnL)}
                         {row.mktValue - row.dailyPnL > 0 && (
-                          <div className="text-[10px] opacity-80">{formatPercent((row.dailyPnL / (row.mktValue - row.dailyPnL)) * 100)}</div>
+                          <span className="ml-1.5 text-[10px] opacity-80">{formatPercent((row.dailyPnL / (row.mktValue - row.dailyPnL)) * 100)}</span>
                         )}
                       </td>
-                      <td className={`py-1 px-1 md:px-2 text-right font-mono text-[11px] md:text-xs whitespace-nowrap ${up ? "text-emerald-400" : "text-rose-400"}`}>
+                      <td className={`py-1 px-1 md:px-1.5 2xl:px-2 text-right font-mono text-[11px] md:text-xs whitespace-nowrap ${up ? "text-emerald-400" : "text-rose-400"}`}>
                         {up ? "+" : ""}
                         {formatStockValue(row.returnAmt)}
-                        <div className="text-[10px] opacity-80">{row.cost > 0 ? formatPercent((row.returnAmt / row.cost) * 100) : "—"}</div>
+                        <span className="ml-1.5 text-[10px] opacity-80">{row.cost > 0 ? formatPercent((row.returnAmt / row.cost) * 100) : "—"}</span>
                       </td>
-                      <td className="hidden xl:table-cell py-1 px-1 md:px-2 text-right font-mono text-[11px] md:text-xs text-emerald-400">{row.dividend > 0 ? formatValuation(row.dividend) : "—"}</td>
+                      <td className="hidden xl:table-cell py-1 px-1 md:px-1.5 2xl:px-2 text-right font-mono text-[11px] md:text-xs text-emerald-400">{row.dividend > 0 ? formatValuation(row.dividend) : "—"}</td>
                     </tr>
                   );
                 }
@@ -3435,7 +3448,7 @@ export default function HoldingsTable({
                       } ${selectedTicker === pos.ticker ? "bg-white/10 backdrop-blur-xl border-y border-white/20 shadow-[0_4px_30px_rgba(0,0,0,0.1)] font-semibold relative z-10" : ""}`}
                     >
                     {/* Ticker Symbol & Name */}
-                    <td className="py-1 px-1 md:px-2">
+                    <td className="py-1 px-1 md:px-1.5 2xl:px-2">
                       <div className="flex items-center gap-2.5">
                         <CompanyLogo ticker={pos.ticker} name={pos.name} isCash={pos.isCash} size="md" />
                         <div className="flex flex-col">
@@ -3459,9 +3472,16 @@ export default function HoldingsTable({
                       </div>
                     </td>
 
+                    {/* Acciones (solo Basis), a la izquierda del precio */}
+                    {holdingsTabMode === "basis" && (
+                      <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-right font-mono text-slate-300 whitespace-nowrap">
+                        {pos.isCash ? "—" : formatShares(pos.shares)}
+                      </td>
+                    )}
+
                     {/* Price or Piotroski Score (depending on tab mode) */}
                     {holdingsTabMode !== "valuation" && (
-                      <td className="py-1 px-1 md:px-2 text-right font-mono">
+                      <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-right font-mono">
                         {pos.isCash ? (
                           "—"
                         ) : holdingsTabMode === "health" ? (
@@ -3508,23 +3528,18 @@ export default function HoldingsTable({
                     {holdingsTabMode === "basis" ? (
                       <>
                         {/* Market Value */}
-                        <td className="py-1 px-1 md:px-2 text-right font-mono font-bold text-white">
+                        <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-right font-mono font-bold text-white">
                           {formatValuation(pos.mktValue)}
-                          {!pos.isCash && (
-                            <div className="text-[10px] md:text-[11px] font-normal text-slate-400" title={language === "EN" ? "Shares" : "Acciones"}>
-                              {formatShares(pos.shares)}
-                            </div>
-                          )}
                         </td>
 
                         {/* Portfolio Weight */}
-                        <td className="py-1 px-1 md:px-2 text-right font-mono text-emerald-400 font-bold">
+                        <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-right font-mono text-emerald-400 font-bold">
                           {formatNumber(pos.weight, 1)}%
                         </td>
 
                         {/* Actividad 13F (superinversores) */}
                         {showActivity && (
-                          <td className="py-1 px-1 md:px-2 text-center">
+                          <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-center">
                             {(() => {
                               const b = activityBadge(activityOfPos(pos.ticker), language);
                               return b ? (
@@ -3535,60 +3550,60 @@ export default function HoldingsTable({
                         )}
 
                         {/* Daily P&L */}
-                        <td className="hidden xl:table-cell py-1 px-1 md:px-2 text-right font-mono">
+                        <td className="hidden xl:table-cell py-1 px-1 md:px-1.5 2xl:px-2 text-right font-mono">
                           {pos.isCash ? (
                             "—"
                           ) : (
-                            <span
-                              className={`inline-block px-1 md:px-1.5 py-px leading-tight rounded-md text-[10px] md:text-xs font-semibold whitespace-nowrap ${
-                                isDailyPositive
-                                  ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-                                  : "bg-rose-500/10 text-rose-400 border border-rose-500/20"
-                              }`}
-                            >
-                              {isDailyPositive ? "+" : ""}
-                              {formatStockValue(pos.dailyPnL)}
-                            </span>
-                          )}
-                          {!pos.isCash && (
-                            <div className={`leading-tight text-[10px] md:text-[11px] font-semibold ${isDailyPositive ? "text-emerald-400" : "text-rose-400"}`}>
-                              {formatPercent(pos.chgPct)}
+                            <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+                              <span
+                                className={`inline-block px-1 md:px-1.5 py-px leading-tight rounded-md text-[10px] md:text-xs font-semibold ${
+                                  isDailyPositive
+                                    ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                                    : "bg-rose-500/10 text-rose-400 border border-rose-500/20"
+                                }`}
+                              >
+                                {isDailyPositive ? "+" : ""}
+                                {formatStockValue(pos.dailyPnL)}
+                              </span>
+                              <span className={`text-[10px] md:text-[11px] font-semibold ${isDailyPositive ? "text-emerald-400" : "text-rose-400"}`}>
+                                {formatPercent(pos.chgPct)}
+                              </span>
                             </div>
                           )}
                         </td>
 
                         {/* Return $ */}
-                        <td className="py-1 px-1 md:px-2 text-right font-mono">
+                        <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-right font-mono">
                           {pos.isCash ? (
                             "—"
                           ) : (
-                            <span
-                              className={`inline-block px-1 md:px-1.5 py-px leading-tight rounded-md text-[10px] md:text-xs font-semibold whitespace-nowrap ${
-                                isTotalPositive
-                                  ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
-                                  : "bg-rose-500/10 text-rose-400 border border-rose-500/20"
-                              }`}
-                            >
-                              {isTotalPositive ? "+" : ""}
-                              {formatStockValue(pos.returnAmt)}
-                            </span>
-                          )}
-                          {!pos.isCash && (
-                            <div className={`leading-tight text-[10px] md:text-[11px] font-semibold ${isTotalPositive ? "text-emerald-400" : "text-rose-400"}`}>
-                              {formatPercent(pos.returnPct)}
+                            <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+                              <span
+                                className={`inline-block px-1 md:px-1.5 py-px leading-tight rounded-md text-[10px] md:text-xs font-semibold ${
+                                  isTotalPositive
+                                    ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
+                                    : "bg-rose-500/10 text-rose-400 border border-rose-500/20"
+                                }`}
+                              >
+                                {isTotalPositive ? "+" : ""}
+                                {formatStockValue(pos.returnAmt)}
+                              </span>
+                              <span className={`text-[10px] md:text-[11px] font-semibold ${isTotalPositive ? "text-emerald-400" : "text-rose-400"}`}>
+                                {formatPercent(pos.returnPct)}
+                              </span>
                             </div>
                           )}
                         </td>
 
                         {/* Dividend */}
-                        <td className="hidden xl:table-cell py-1 px-1 md:px-2 text-right font-mono font-bold text-emerald-400 whitespace-nowrap">
+                        <td className="hidden xl:table-cell py-1 px-1 md:px-1.5 2xl:px-2 text-right font-mono font-bold text-emerald-400 whitespace-nowrap">
                           {formatTotalDividend(pos, isReadOnly)}
                         </td>
                       </>
                     ) : holdingsTabMode === "valuation" ? (
                       <>
                         {/* P/E Ratio (ETF: mirando a través de su cartera) */}
-                        <td className="py-1 px-1 md:px-2 text-center font-mono text-slate-400" title={multiplesOf(pos).title}>
+                        <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-center font-mono text-slate-400" title={multiplesOf(pos).title}>
                           {pos.isCash ? "—" : formatNumber(multiplesOf(pos).pe, 1)}
                           {!pos.isCash && (
                             <div className="text-[10px] md:text-[11px] text-slate-500" title="Fwd P/E">{formatNumber(multiplesOf(pos).fwdPe, 1)}</div>
@@ -3596,12 +3611,12 @@ export default function HoldingsTable({
                         </td>
 
                         {/* PEG Ratio */}
-                        <td className="py-1 px-1 md:px-2 text-center font-mono text-slate-400 border-r border-slate-700/50" title={multiplesOf(pos).title}>
+                        <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-center font-mono text-slate-400 border-r border-slate-700/50" title={multiplesOf(pos).title}>
                           {pos.isCash ? "—" : formatNumber(multiplesOf(pos).peg, 2)}
                         </td>
 
                         {/* Upside medio / alto de los analistas */}
-                        <td className="py-1 px-1 md:px-2 text-center border-r border-slate-700/50">
+                        <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-center border-r border-slate-700/50">
                           <div className="flex flex-col items-center gap-1">
                             <UpsidePill value={upsideAvg} />
                             <UpsidePill value={upsideHigh} />
@@ -3609,7 +3624,7 @@ export default function HoldingsTable({
                         </td>
 
                         {/* DCF y su potencial */}
-                        <td className="py-1 px-1 md:px-2 text-right font-mono text-slate-300 whitespace-nowrap border-r border-slate-700/50">
+                        <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-right font-mono text-slate-300 whitespace-nowrap border-r border-slate-700/50">
                           <div className="flex flex-col items-end gap-1">
                             <ValueCell loading={!pos.isCash && valLoading && !valuationByTicker[pos.ticker.toUpperCase()]} value={pos.isCash ? null : valuationByTicker[pos.ticker.toUpperCase()]?.dcf ?? null} format={formatCurrency} />
                             <UpsidePill value={upsideOf(pos.isCash ? null : valuationByTicker[pos.ticker.toUpperCase()]?.dcf ?? null, pos.price)} />
@@ -3617,7 +3632,7 @@ export default function HoldingsTable({
                         </td>
 
                         {/* Valor razonable por múltiplos y su potencial */}
-                        <td className="py-1 px-1 md:px-2 text-right font-mono text-slate-300 whitespace-nowrap border-r border-slate-700/50" title={valuationByTicker[pos.ticker.toUpperCase()]?.fvMultiple ? `${language === "EN" ? "Median P/E" : "PER mediano"} ${valuationByTicker[pos.ticker.toUpperCase()]!.fvMultiple!.toFixed(1)}×` : undefined}>
+                        <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-right font-mono text-slate-300 whitespace-nowrap border-r border-slate-700/50" title={valuationByTicker[pos.ticker.toUpperCase()]?.fvMultiple ? `${language === "EN" ? "Median P/E" : "PER mediano"} ${valuationByTicker[pos.ticker.toUpperCase()]!.fvMultiple!.toFixed(1)}×` : undefined}>
                           <div className="flex flex-col items-end gap-1">
                             <ValueCell loading={!pos.isCash && valLoading && !valuationByTicker[pos.ticker.toUpperCase()]} value={pos.isCash ? null : valuationByTicker[pos.ticker.toUpperCase()]?.fv ?? null} format={formatCurrency} />
                             <UpsidePill value={upsideOf(pos.isCash ? null : valuationByTicker[pos.ticker.toUpperCase()]?.fv ?? null, pos.price)} />
@@ -3625,21 +3640,21 @@ export default function HoldingsTable({
                         </td>
 
                         {/* Medias de 200 y 50 sesiones */}
-                        <td className="py-1 px-1 md:px-2 text-right font-mono text-slate-300 whitespace-nowrap">
+                        <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-right font-mono text-slate-300 whitespace-nowrap">
                           {maStack(pos)}
                         </td>
                       </>
                     ) : (
                       <>
                         {/* Score */}
-                        <td className="py-1 px-1 md:px-2 text-center">
+                        <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-center">
                           <span className={`inline-block px-2 py-1 rounded text-xs font-black ${getScoreBgClass(scoredRow?.scores?.balanced ?? null)}`}>
                             {typeof scoredRow?.scores?.balanced === "number" ? scoredRow.scores.balanced.toFixed(0) : "—"}
                           </span>
                         </td>
 
                         {/* Growth */}
-                        <td className="py-1 px-1 md:px-2 text-center group relative cursor-help">
+                        <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-center group relative cursor-help">
                           <HealthMetricsTooltip
                             title={language === "ES" ? "Crecimiento" : "Growth"}
                             metrics={[
@@ -3665,7 +3680,7 @@ export default function HoldingsTable({
                         </td>
 
                         {/* Quality */}
-                        <td className="py-1 px-1 md:px-2 text-center group relative cursor-help">
+                        <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-center group relative cursor-help">
                           <HealthMetricsTooltip
                             title={language === "ES" ? "Calidad" : "Quality"}
                             metrics={[
@@ -3692,7 +3707,7 @@ export default function HoldingsTable({
                         </td>
 
                         {/* Stability */}
-                        <td className="py-1 px-1 md:px-2 text-center group relative cursor-help">
+                        <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-center group relative cursor-help">
                           <HealthMetricsTooltip
                             title={language === "ES" ? "Estabilidad" : "Stability"}
                             metrics={[
@@ -3719,7 +3734,7 @@ export default function HoldingsTable({
                         </td>
 
                         {/* Valuation */}
-                        <td className="py-1 px-1 md:px-2 text-center group relative cursor-help">
+                        <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-center group relative cursor-help">
                           <HealthMetricsTooltip
                             title={language === "ES" ? "Valoración" : "Valuation"}
                             align="right"
@@ -3747,7 +3762,7 @@ export default function HoldingsTable({
                         </td>
 
                         {/* Type */}
-                        <td className="py-1 px-1 md:px-2 text-left">
+                        <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-left">
                           {pos.isCash ? (
                             <span className="text-[11px] font-bold text-slate-500 bg-slate-900 px-2 py-1 rounded border border-slate-800 block w-max truncate max-w-[150px]">
                               —
@@ -3764,7 +3779,7 @@ export default function HoldingsTable({
                           )}
                         </td>
                         {/* Medias: por debajo de 1280 px solo en la vista Valuation */}
-                        <td className="py-1 px-1 md:px-2 text-center hidden xl:table-cell">
+                        <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-center hidden xl:table-cell">
                           {maStack(pos, false)}
                         </td>
                       </>
@@ -3781,55 +3796,60 @@ export default function HoldingsTable({
                 <tr
                   className="border-t-2 border-slate-800 bg-transparent text-slate-100 font-bold text-[16px]"
                 >
-                  <td className="py-3 px-1 md:px-2 font-display tracking-wider font-extrabold uppercase text-slate-400">
+                  <td className="py-3 px-1 md:px-1.5 2xl:px-2 font-display tracking-wider font-extrabold uppercase text-slate-400">
                     {language === "EN" ? "TOTAL PORTFOLIO" : "TOTAL GENERAL"}
                   </td>
+                  {holdingsTabMode === "basis" && <td className="py-3 px-1 md:px-1.5 2xl:px-2" />}
                   {holdingsTabMode !== "valuation" && (
-                    <td className="py-3 px-1 md:px-2 text-right font-mono text-slate-500">—</td>
+                    <td className="py-3 px-1 md:px-1.5 2xl:px-2 text-right font-mono text-slate-500">—</td>
                   )}
                   {holdingsTabMode === "basis" ? (
                     <>
-                      <td className="py-3 px-1 md:px-2 text-right font-mono text-white font-extrabold">
+                      <td className="py-3 px-1 md:px-1.5 2xl:px-2 text-right font-mono text-white font-extrabold">
                         {formatValuation(totalMktValue)}
                       </td>
-                      <td className="py-3 px-1 md:px-2 text-right font-mono text-emerald-400 font-extrabold">
+                      <td className="py-3 px-1 md:px-1.5 2xl:px-2 text-right font-mono text-emerald-400 font-extrabold">
                         100.0%
                       </td>
-                      {showActivity && <td className="py-3 px-1 md:px-2" />}
-                      <td className="hidden xl:table-cell py-3 px-1 md:px-2 text-right font-mono">
-                        <span className={`inline-block px-1.5 py-0.5 rounded font-bold ${
-                          totalDailyPnL >= 0 ? "text-emerald-400" : "text-rose-400"
-                        }`}>
-                          {totalDailyPnL >= 0 ? "+" : ""}{formatStockValue(totalDailyPnL)}
-                        </span>
-                        <div className={`text-xs ${totalDailyPnL >= 0 ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}`}>
-                          {formatPercent(totalDailyPnLPercent)}
+                      {showActivity && <td className="py-3 px-1 md:px-1.5 2xl:px-2" />}
+                      <td className="hidden xl:table-cell py-3 px-1 md:px-1.5 2xl:px-2 text-right font-mono">
+                        <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+                          <span className={`inline-block py-0.5 rounded font-bold ${
+                            totalDailyPnL >= 0 ? "text-emerald-400" : "text-rose-400"
+                          }`}>
+                            {totalDailyPnL >= 0 ? "+" : ""}{formatStockValue(totalDailyPnL)}
+                          </span>
+                          <span className={`text-xs font-bold ${totalDailyPnL >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                            {formatPercent(totalDailyPnLPercent)}
+                          </span>
                         </div>
                       </td>
-                      <td className="py-3 px-1 md:px-2 text-right font-mono">
-                        <span className={`inline-block px-1.5 py-0.5 rounded font-bold ${
-                          totalReturnAmt >= 0 ? "text-emerald-400" : "text-rose-400"
-                        }`}>
-                          {totalReturnAmt >= 0 ? "+" : ""}{formatStockValue(totalReturnAmt)}
-                        </span>
-                        <div className={`text-xs ${totalReturnAmt >= 0 ? "text-emerald-400 font-bold" : "text-rose-400 font-bold"}`}>
-                          {formatPercent(totalReturnPct)}
+                      <td className="py-3 px-1 md:px-1.5 2xl:px-2 text-right font-mono">
+                        <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
+                          <span className={`inline-block py-0.5 rounded font-bold ${
+                            totalReturnAmt >= 0 ? "text-emerald-400" : "text-rose-400"
+                          }`}>
+                            {totalReturnAmt >= 0 ? "+" : ""}{formatStockValue(totalReturnAmt)}
+                          </span>
+                          <span className={`text-xs font-bold ${totalReturnAmt >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                            {formatPercent(totalReturnPct)}
+                          </span>
                         </div>
                       </td>
-                      <td className="hidden xl:table-cell py-3 px-1 md:px-2 text-right font-mono text-emerald-400 font-bold whitespace-nowrap">
+                      <td className="hidden xl:table-cell py-3 px-1 md:px-1.5 2xl:px-2 text-right font-mono text-emerald-400 font-bold whitespace-nowrap">
                         {formatValuation(totalDividendIncome)}
                       </td>
                     </>
                   ) : (
                     <>
-                      <td className="py-3 px-1 md:px-2 text-center font-mono text-slate-400">
+                      <td className="py-3 px-1 md:px-1.5 2xl:px-2 text-center font-mono text-slate-400">
                         {weightedPe !== null ? formatNumber(weightedPe, 1) : "—"}
                         <div className="text-xs text-slate-500">{weightedFwdPe !== null ? formatNumber(weightedFwdPe, 1) : "—"}</div>
                       </td>
-                      <td className="py-3 px-1 md:px-2 text-center font-mono text-slate-400 border-r border-slate-700/50">
+                      <td className="py-3 px-1 md:px-1.5 2xl:px-2 text-center font-mono text-slate-400 border-r border-slate-700/50">
                         {weightedPeg !== null ? formatNumber(weightedPeg, 2) : "—"}
                       </td>
-                      <td className="py-3 px-1 md:px-2 text-center border-r border-slate-700/50">
+                      <td className="py-3 px-1 md:px-1.5 2xl:px-2 text-center border-r border-slate-700/50">
                         <div className="flex flex-col items-center gap-1">
                           {[totalUpsideAvgPercent, totalUpsideHighPercent].map((v, i) => (
                             <span key={i} title={formatValuation(i === 0 ? totalAvgValue : totalHighValue)} className="inline-flex items-center gap-1 bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded font-bold font-mono text-xs">
@@ -3839,9 +3859,9 @@ export default function HoldingsTable({
                           ))}
                         </div>
                       </td>
-                      <td className="py-3 px-1 md:px-2 text-right font-mono text-slate-500 border-r border-slate-700/50">—</td>
-                      <td className="py-3 px-1 md:px-2 text-right font-mono text-slate-500 border-r border-slate-700/50">—</td>
-                      <td className="py-3 px-1 md:px-2 text-right font-mono text-slate-500">—</td>
+                      <td className="py-3 px-1 md:px-1.5 2xl:px-2 text-right font-mono text-slate-500 border-r border-slate-700/50">—</td>
+                      <td className="py-3 px-1 md:px-1.5 2xl:px-2 text-right font-mono text-slate-500 border-r border-slate-700/50">—</td>
+                      <td className="py-3 px-1 md:px-1.5 2xl:px-2 text-right font-mono text-slate-500">—</td>
                     </>
                   )}
                 </tr>
@@ -3850,6 +3870,18 @@ export default function HoldingsTable({
           </table>
           </div>
         </div>
+        {matrixOpen && (
+          <PortfolioStockMatrix
+            tickers={positions.filter((p) => !p.isCash && !/ETF|MUTUALFUND/i.test(p.quoteType || "")).map((p) => p.ticker)}
+            language={language === "ES" ? "ES" : "EN"}
+            theme={theme === "dark" ? "dark" : "light"}
+            onClose={() => setMatrixOpen(false)}
+            onPick={(t) => {
+              setMatrixOpen(false);
+              setSelectedTicker(positions.find((p) => p.ticker.toUpperCase() === t.toUpperCase())?.ticker ?? t);
+            }}
+          />
+        )}
         </>
       ) : (
         /* Cards Grid View */
