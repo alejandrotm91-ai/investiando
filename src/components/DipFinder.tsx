@@ -293,11 +293,6 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
             x: xv,
             y: yv,
             score: r.score,
-            detail: [
-              `${es ? "PER" : "P/E"} ${fx(r.pe.v)} · ${es ? "mediana 5a" : "5-yr median"} ${fx(r.pe.med5)}`,
-              `Dip Score ${r.score}`,
-              ...(r.q.label ? [`${T.qLabel}: ${r.q.label}`] : []),
-            ],
           } as ScatterPoint;
         })
         .filter((p): p is ScatterPoint => !!p),

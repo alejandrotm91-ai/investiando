@@ -11,7 +11,6 @@ export interface ScatterPoint {
   x: number; // fracción (0,25 = +25 %)
   y: number;
   score?: number;
-  detail?: string[]; // líneas extra del tooltip
 }
 
 interface Props {
@@ -240,30 +239,23 @@ export default function EarningsPriceScatter({ points, language, theme, xLabel, 
           <div
             className="absolute pointer-events-none rounded-xl px-3 py-2 text-xs shadow-xl"
             style={{
-              left: Math.min(Math.max(hp.x + R + 8, 8), w - 230),
-              top: Math.max(hp.y - 40, 4),
-              width: 220,
+              ...(hp.x + R + 8 + 290 > w ? { right: Math.max(w - (hp.x - R - 8), 8) } : { left: hp.x + R + 8 }),
+              top: Math.max(hp.y - 24, 4),
+              maxWidth: Math.min(290, w - 16),
+              whiteSpace: narrow ? "normal" : "nowrap",
               background: C.tip,
               border: `1px solid ${C.tipBorder}`,
               zIndex: 30,
             }}
           >
-            <div className="font-bold" style={{ color: C.strong }}>
-              {hovered.t} {hovered.name ? <span className="font-normal" style={{ color: C.text }}>· {hovered.name}</span> : null}
-            </div>
-            <div className="flex justify-between mt-1" style={{ color: C.text }}>
+            <div className="flex justify-between gap-3" style={{ color: C.text }}>
               <span>{xLabel}</span>
               <b className="font-mono" style={{ color: hovered.x >= 0 ? "#10b981" : "#f43f5e" }}>{fmtPct(hovered.x * 100)}</b>
             </div>
-            <div className="flex justify-between" style={{ color: C.text }}>
+            <div className="flex justify-between gap-3 mt-0.5" style={{ color: C.text }}>
               <span>{yLabel}</span>
               <b className="font-mono" style={{ color: hovered.y >= 0 ? "#10b981" : "#f43f5e" }}>{fmtPct(hovered.y * 100)}</b>
             </div>
-            {hovered.detail?.map((d) => (
-              <div key={d} style={{ color: C.text }} className="mt-0.5">
-                {d}
-              </div>
-            ))}
           </div>
         )}
       </div>
