@@ -4,6 +4,13 @@
 //   - Visa (V cotiza en Clase A): BPA diluido y acciones diluidas de la Clase A "as-converted", que
 //     ya incluyen las B y C convertidas (beneficio total ÷ acciones Clase A ≈ BPA Clase A).
 //   - Berkshire (BRK-B): BPA básico por "acción equivalente Clase B" (no tiene dilución).
+//   - Hershey (HSY, desde 2015): acción común con la Clase B convertida en el diluido.
+//   - Baker Hughes (BKR, desde 2025) y KKR: Clase A / acción común. KKR calcula el BPA sobre el
+//     beneficio disponible para comunes (después de dividendos preferentes), que también vale.
+//   - Ares (ARES): no etiqueta el BPA total, solo el dividendo declarado y el BPA no distribuido de
+//     la Clase A + sin voto (método de dos clases: BPA = dividendo + no distribuido; 0,21 $ en el T3
+//     2026 = 1,35 − 1,14) y las "unidades" medias. Se valida contra el beneficio para comunes, que
+//     incluye lo repartido a acciones restringidas no consolidadas (60-103 %).
 //
 // Se lee el XBRL del informe original de los periodos sin BPA (como mucho MAX_FILINGS por
 // sincronización, del más reciente al más antiguo; cada 10-Q/10-K trae también el año anterior) y
@@ -19,15 +26,23 @@ import type { Filing } from "./sync";
 interface ClassDef {
   member: string; // miembro del eje StatementClassOfStockAxis, sin prefijo
   diluted: boolean; // false: solo publica BPA básico (sin dilución), que vale también como diluido
+  twoClass?: boolean; // BPA = dividendo declarado + BPA no distribuido; acciones en "unidades" (Ares)
 }
 export const CLASS_EPS: Record<string, ClassDef> = {
   V: { member: "CommonClassAMember", diluted: true },
   "BRK-B": { member: "EquivalentClassBMember", diluted: false },
+  HSY: { member: "CommonStockMember", diluted: true },
+  BKR: { member: "CommonClassAMember", diluted: true },
+  KKR: { member: "CommonStockMember", diluted: true },
+  ARES: { member: "ClassACommonStockAndNonVotingCommonStockMember", diluted: true, twoClass: true },
 };
 
 const MAX_FILINGS = 6;
 const NI_TAGS = ["NetIncomeLoss", "NetIncomeLossAvailableToCommonStockholdersBasic", "ProfitLoss"];
+// Cifras con las que se valida BPA × acciones (cualquiera que cuadre)
+const CHECK_TAGS = [...NI_TAGS, "NetIncomeLossAvailableToCommonStockholdersDiluted"];
 const SRC_TAGS = ["EarningsPerShareDiluted", "EarningsPerShareBasic", "WeightedAverageNumberOfDilutedSharesOutstanding", "WeightedAverageNumberOfSharesOutstandingBasic"];
+const TWO_CLASS_TAGS = ["CommonStockDividendsPerShareDeclared", "EarningsPerShareBasicUndistributed", "WeightedAverageLimitedPartnershipUnitsOutstandingDiluted", "WeightedAverageLimitedPartnershipUnitsOutstanding"];
 
 interface Cache { checked: string[]; facts: Record<string, SecFact[]> }
 
@@ -57,23 +72,19 @@ function originalFiling(merged: CompanyFacts, end: string, skip: Set<string>): F
 
 /** Cifras de la clase que cuadran con el beneficio neto del informe, con las etiquetas de destino. */
 export function readFiling(xml: string, filing: Filing, def: ClassDef): Record<string, SecFact[]> {
-  const byTag = parseClassFacts(xml, filing, def.member, SRC_TAGS);
+  const byTag = parseClassFacts(xml, filing, def.member, def.twoClass ? TWO_CLASS_TAGS : SRC_TAGS);
   const gaap = parseXbrlInstance(xml, filing)["us-gaap"] ?? {};
-  const ni = (start: string, end: string) => {
-    for (const t of NI_TAGS) {
-      const f = gaap[t]?.units?.USD?.find((x) => x.start === start && x.end === end);
-      if (f) return f.val;
-    }
-    return undefined;
-  };
+  const nis = (start: string, end: string) =>
+    CHECK_TAGS.map((t) => gaap[t]?.units?.USD?.find((x) => x.start === start && x.end === end)?.val).filter((v): v is number => typeof v === "number" && v !== 0);
+  if (def.twoClass) return readTwoClass(byTag, nis);
+  const ni = (start: string, end: string, total: number) => nis(start, end).some((n) => Math.abs(total / n - 1) <= 0.03);
   const epsTag = def.diluted ? "EarningsPerShareDiluted" : "EarningsPerShareBasic";
   const shTag = def.diluted ? "WeightedAverageNumberOfDilutedSharesOutstanding" : "WeightedAverageNumberOfSharesOutstandingBasic";
   const out: Record<string, SecFact[]> = {};
   const add = (tag: string, f: SecFact) => (out[tag] ||= []).push(f);
   for (const eps of byTag.get(epsTag) ?? []) {
     const sh = byTag.get(shTag)?.find((x) => x.start === eps.start && x.end === eps.end);
-    const n = ni(eps.start!, eps.end);
-    if (!sh || !n || sh.val <= 0 || Math.abs((eps.val * sh.val) / n - 1) > 0.03) continue;
+    if (!sh || sh.val <= 0 || !ni(eps.start!, eps.end, eps.val * sh.val)) continue;
     add("EarningsPerShareDiluted", eps);
     add("WeightedAverageNumberOfDilutedSharesOutstanding", sh);
     if (def.diluted) {
@@ -84,6 +95,27 @@ export function readFiling(xml: string, filing: Filing, def: ClassDef): Record<s
       add("EarningsPerShareBasic", eps);
       add("WeightedAverageNumberOfSharesOutstandingBasic", sh);
     }
+  }
+  return out;
+}
+
+/** Método de dos clases (Ares): BPA = dividendo declarado + BPA no distribuido de la clase. */
+function readTwoClass(byTag: Map<string, SecFact[]>, nis: (start: string, end: string) => number[]): Record<string, SecFact[]> {
+  const out: Record<string, SecFact[]> = {};
+  const same = (a: SecFact) => (b: SecFact) => b.start === a.start && b.end === a.end;
+  for (const u of byTag.get("EarningsPerShareBasicUndistributed") ?? []) {
+    const dps = byTag.get("CommonStockDividendsPerShareDeclared")?.find(same(u));
+    const shD = byTag.get("WeightedAverageLimitedPartnershipUnitsOutstandingDiluted")?.find(same(u));
+    const shB = byTag.get("WeightedAverageLimitedPartnershipUnitsOutstanding")?.find(same(u)) ?? shD;
+    if (!dps || !shD || shD.val <= 0 || !shB) continue;
+    const eps = { ...u, val: Math.round((dps.val + u.val) * 100) / 100 };
+    const total = eps.val * shD.val;
+    // Lo repartido a acciones restringidas no vencidas sale del beneficio para comunes: 60-103 %
+    if (!nis(u.start!, u.end).some((n) => n > 0 && total / n >= 0.6 && total / n <= 1.03)) continue;
+    (out.EarningsPerShareDiluted ||= []).push(eps);
+    (out.EarningsPerShareBasic ||= []).push(eps);
+    (out.WeightedAverageNumberOfDilutedSharesOutstanding ||= []).push(shD);
+    (out.WeightedAverageNumberOfSharesOutstandingBasic ||= []).push(shB);
   }
   return out;
 }
