@@ -1,0 +1,269 @@
+// Dip Finder (Stock Explorer → Dip Finder): acciones que cotizan por debajo de su valoración habitual
+// sin que el negocio se haya roto. Cálculo puro en dipCore.ts.
+//
+// - Base por empresa (tabla dip_base, migración 0013): estados de la SEC (capa 1) + cierres mensuales de
+//   10 años, splits y dividendos de Yahoo (1 conexión por empresa). La calcula una tarea programada propia
+//   (DIP_CRON en wrangler.jsonc, con sus 50 conexiones) para el universo de la capa SEC: la primera vez
+//   y después cada 20 h o cuando la empresa presenta un 10-Q/10-K.
+// - GET /api/dipfinder: precio actual (spark de Yahoo, 20 valores por llamada) sobre esa base, puntuación,
+//   mediana del sector a 3 meses y compras de los superinversores del último 13F. ?extra=T1,T2 añade valores
+//   fuera del universo (se calcula su base al momento si la capa 1 ya está cargada; como mucho 5).
+
+import { Hono } from "hono";
+import type { AppEnv } from "./env";
+import { getSecFinancials, secForModels, normTicker } from "./sec/sync";
+import { sparkQuotes, type SparkQuote } from "./spark";
+import { latest13F } from "./sec/superinvestors13f";
+import { SUPERINVESTORS } from "../data/superinvestors";
+import { TICKER_CLASSIFICATION } from "../data/tickerClassification";
+import { gicsSector } from "../utils/scoreMetrics";
+import { computeDipBase, scoreDip, liveStats, type ChartInput, type DipBase, type DipRow } from "./dipCore";
+
+const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
+const HOUR = 3600000;
+export const DIP_CRON = "5,15,25,35,45,55 * * * *";
+
+async function fetchMonthlyChart(ticker: string): Promise<ChartInput | null> {
+  const url = `https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?range=10y&interval=1mo&events=div%7Csplit`;
+  const r = await fetch(url, { headers: { "User-Agent": UA, Accept: "application/json" } });
+  if (!r.ok) return null;
+  const j: any = await r.json().catch(() => null);
+  const res = j?.chart?.result?.[0];
+  if (!res?.timestamp?.length) return null;
+  return {
+    timestamps: res.timestamp,
+    closes: res.indicators?.quote?.[0]?.close ?? [],
+    splits: Object.values(res.events?.splits ?? {}).map((s: any) => ({ date: new Date(s.date * 1000).toISOString(), numerator: Number(s.numerator), denominator: Number(s.denominator) })),
+    dividends: Object.values(res.events?.dividends ?? {})
+      .map((d: any) => ({ t: d.date * 1000, amount: Number(d.amount) }))
+      .filter((d) => Number.isFinite(d.amount) && d.amount > 0),
+  };
+}
+
+const classOf = (t: string) => TICKER_CLASSIFICATION[t] || TICKER_CLASSIFICATION[t.replace(/-/g, ".")];
+
+/** Calcula y guarda la base de una empresa. */
+export async function buildDipBase(db: D1Database, ticker: string): Promise<{ base: DipBase | null; error?: string }> {
+  const t = normTicker(ticker);
+  let base: DipBase | null = null;
+  let error: string | undefined;
+  let secSyncedAt: number | null = null;
+  try {
+    const sec = await getSecFinancials(db, t, { syncIfMissing: false });
+    secSyncedAt = sec?.syncedAt ?? null;
+    if (!sec || sec.quarterly.length < 4) error = "no_sec";
+    else {
+      const chart = await fetchMonthlyChart(t);
+      if (!chart) error = "no_prices";
+      else {
+        const cls = classOf(t);
+        base = computeDipBase({ ticker: t, name: sec.name, sector: gicsSector(cls?.sector), subsector: cls?.subsector ?? null, quarterly: sec.quarterly, annual: sec.annual, chart });
+        if (!base) error = "insufficient_data";
+      }
+    }
+  } catch (e: any) {
+    error = String(e?.message || e).slice(0, 200);
+  }
+  await db
+    .prepare(
+      `INSERT INTO dip_base (ticker, computed_at, sec_synced_at, data, error) VALUES (?, ?, ?, ?, ?)
+       ON CONFLICT(ticker) DO UPDATE SET computed_at = excluded.computed_at, sec_synced_at = excluded.sec_synced_at,
+         data = COALESCE(excluded.data, dip_base.data), error = excluded.error`,
+    )
+    .bind(t, Date.now(), secSyncedAt, base ? JSON.stringify(base) : null, error ?? null)
+    .run();
+  memo = null;
+  return { base, error };
+}
+
+/** Tarea programada: bases nuevas o caducadas del universo (1 conexión a Yahoo por empresa). */
+export async function runDipCron(db: D1Database, max = 30): Promise<Record<string, unknown>> {
+  const now = Date.now();
+  const rows = await db
+    .prepare(
+      `SELECT c.ticker FROM sec_companies c LEFT JOIN dip_base d ON d.ticker = c.ticker
+       WHERE c.in_universe = 1 AND c.synced_at > 0 AND c.quarterly IS NOT NULL
+         AND (d.ticker IS NULL
+           OR (d.error IS NULL AND d.computed_at < ?)
+           OR (d.error IS NOT NULL AND d.computed_at < ?)
+           OR (c.synced_at > COALESCE(d.sec_synced_at, 0) AND d.computed_at < ?))
+       ORDER BY COALESCE(d.computed_at, 0) ASC LIMIT ?`,
+    )
+    .bind(now - 20 * HOUR, now - 3 * HOUR, now - HOUR, max)
+    .all<{ ticker: string }>();
+  const list = (rows.results || []).map((r) => r.ticker);
+  let ok = 0;
+  const errors: Record<string, string> = {};
+  for (let i = 0; i < list.length; i += 4) {
+    await Promise.all(
+      list.slice(i, i + 4).map(async (t) => {
+        const r = await buildDipBase(db, t);
+        if (r.base) ok++;
+        else errors[t] = r.error || "error";
+      }),
+    );
+  }
+  return { checked: list.length, ok, ...(Object.keys(errors).length ? { errors } : {}) };
+}
+
+// ---------- Lectura ---------------------------------------------------------------------------
+
+let memo: { at: number; bases: Map<string, { base: DipBase; universe: boolean; at: number }> } | null = null;
+
+async function loadBases(db: D1Database) {
+  if (memo && Date.now() - memo.at < 10 * 60 * 1000) return memo.bases;
+  const r = await db
+    .prepare(`SELECT d.ticker, d.data, d.computed_at, COALESCE(c.in_universe, 0) AS u FROM dip_base d LEFT JOIN sec_companies c ON c.ticker = d.ticker WHERE d.data IS NOT NULL`)
+    .all<{ ticker: string; data: string; computed_at: number; u: number }>();
+  const bases = new Map<string, { base: DipBase; universe: boolean; at: number }>();
+  for (const row of r.results || []) {
+    try {
+      bases.set(row.ticker, { base: JSON.parse(row.data), universe: row.u === 1, at: row.computed_at });
+    } catch {
+      // fila dañada: se recalcula en la próxima ejecución
+    }
+  }
+  memo = { at: Date.now(), bases };
+  return bases;
+}
+
+// Precio actual (spark) por valor, 10 minutos
+const live = new Map<string, { at: number; q: SparkQuote }>();
+async function livePrices(tickers: string[]): Promise<Map<string, SparkQuote>> {
+  const now = Date.now();
+  const stale = tickers.filter((t) => !(live.get(t) && now - live.get(t)!.at < 10 * 60 * 1000));
+  if (stale.length) {
+    const got = await sparkQuotes(stale, "1y").catch(() => ({} as Record<string, SparkQuote>));
+    for (const [k, q] of Object.entries(got)) live.set(normTicker(k), { at: now, q });
+  }
+  const out = new Map<string, SparkQuote>();
+  for (const t of tickers) {
+    const hit = live.get(t);
+    if (hit) out.set(t, hit.q);
+  }
+  return out;
+}
+
+/** Superinversores que compraron o aumentaron (≥ 5 %) en su último 13F, por ticker. */
+async function smartMoney(db: D1Database): Promise<Map<string, { name: string; act: string }[]>> {
+  const out = new Map<string, { name: string; act: string }[]>();
+  const data = await latest13F(db).catch(() => ({} as Awaited<ReturnType<typeof latest13F>>));
+  for (const [key, inv] of Object.entries(data)) {
+    const name = (SUPERINVESTORS as any)[key]?.name || key;
+    for (const h of inv.holdings || []) {
+      const act = String(h.activity || "");
+      const m = /^Add ([\d.]+)%/.exec(act);
+      if (act !== "Buy" && !(m && Number(m[1]) >= 5)) continue;
+      const t = normTicker(h.ticker);
+      const list = out.get(t) || [];
+      list.push({ name, act: act === "Buy" ? "new" : `+${Math.round(Number(m![1]))}%` });
+      out.set(t, list);
+    }
+  }
+  return out;
+}
+
+const median = (xs: number[]) => {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+
+let resultMemo: { at: number; rows: DipRow[]; meta: any } | null = null;
+
+async function computeRows(db: D1Database, tickers: string[], bases: Map<string, { base: DipBase }>, sectorMed?: Record<string, number>) {
+  const [prices, smart] = await Promise.all([livePrices(tickers), smartMoney(db)]);
+  const prepared: { base: DipBase; price: number; closes: number[]; high52?: number; stale: boolean }[] = [];
+  const recompute: string[] = [];
+  for (const t of tickers) {
+    const b = bases.get(t)?.base;
+    if (!b) continue;
+    const q = prices.get(t);
+    const price = q?.regularMarketPrice ?? b.priceAt ?? 0;
+    if (!(price > 0)) continue;
+    // Un split posterior al cálculo de la base dejaría las cifras por acción en otra escala
+    if (q && b.priceAt && (price / b.priceAt < 0.45 || price / b.priceAt > 2.2)) {
+      recompute.push(t);
+      continue;
+    }
+    prepared.push({ base: b, price, closes: q?.closes ?? [], high52: q?.fiftyTwoWeekHigh, stale: !q });
+  }
+  let med = sectorMed;
+  if (!med) {
+    const bySector: Record<string, number[]> = {};
+    for (const p of prepared) {
+      const m3 = liveStats({ price: p.price, closes: p.closes }).m3;
+      if (p.base.sector && m3 !== undefined) (bySector[p.base.sector] ??= []).push(m3);
+    }
+    med = Object.fromEntries(Object.entries(bySector).filter(([, xs]) => xs.length >= 4).map(([k, xs]) => [k, median(xs)!]));
+  }
+  const rows = prepared.map((p) => {
+    const row = scoreDip(p.base, { price: p.price, closes: p.closes, high52: p.high52 }, { sectorMed3m: p.base.sector ? med![p.base.sector] ?? null : null, smart: smart.get(p.base.ticker) });
+    return p.stale ? { ...row, priceStale: true } : row;
+  });
+  return { rows, sectorMed: med, recompute };
+}
+
+export const dipRoutes = new Hono<AppEnv>();
+
+dipRoutes.get("/", async (c) => {
+  const db = c.env.DB;
+  const extra = String(c.req.query("extra") || "")
+    .split(",")
+    .map((s) => normTicker(s))
+    .filter((s) => /^[A-Z0-9-]{1,10}$/.test(s))
+    .slice(0, 12);
+  try {
+    let bases = await loadBases(db);
+    // Universo: cálculo completo, 5 minutos en memoria
+    if (!resultMemo || Date.now() - resultMemo.at > 5 * 60 * 1000) {
+      const uni = [...bases.entries()].filter(([, v]) => v.universe).map(([k]) => k);
+      const { rows, sectorMed, recompute } = await computeRows(db, uni, bases);
+      if (recompute.length) c.executionCtx.waitUntil(db.prepare(`UPDATE dip_base SET computed_at = 0 WHERE ticker IN (${recompute.map(() => "?").join(",")})`).bind(...recompute).run().catch(() => null));
+      const total = await db.prepare("SELECT COUNT(*) AS n FROM sec_companies WHERE in_universe = 1").first<{ n: number }>();
+      resultMemo = { at: Date.now(), rows, meta: { sectorMed, universe: total?.n ?? null } };
+    }
+    const rows = [...resultMemo.rows];
+    const have = new Set(rows.map((r) => r.t));
+    // Valores fuera del universo
+    const pending: string[] = [];
+    const missing: string[] = [];
+    const want = extra.filter((t) => !have.has(t));
+    if (want.length) {
+      let built = 0;
+      for (const t of want) {
+        const hit = bases.get(t);
+        if (hit && Date.now() - hit.at < 24 * HOUR) continue;
+        if (built >= 5) { pending.push(t); continue; }
+        built++;
+        const r = await buildDipBase(db, t);
+        if (!r.base) {
+          if (r.error === "no_sec") {
+            // La capa 1 se carga en segundo plano; la próxima consulta ya podrá calcularla
+            const sec = await secForModels(db, t, (p) => c.executionCtx.waitUntil(p), c.env.SEC_USER_AGENT).catch(() => null);
+            (sec ? missing : pending).push(t);
+          } else missing.push(t);
+        }
+      }
+      bases = await loadBases(db);
+      const ready = want.filter((t) => bases.has(t));
+      if (ready.length) {
+        const { rows: extraRows } = await computeRows(db, ready, bases, resultMemo.meta.sectorMed);
+        rows.push(...extraRows.map((r) => ({ ...r, extra: true })));
+      }
+    }
+    return c.json({
+      asOf: new Date(resultMemo.at).toISOString(),
+      universe: resultMemo.meta.universe,
+      analyzed: resultMemo.rows.length,
+      sectorMed3m: resultMemo.meta.sectorMed,
+      pending,
+      missing,
+      rows,
+    });
+  } catch (e: any) {
+    console.error("dipfinder", e);
+    return c.json({ error: String(e?.message || e) }, 500);
+  }
+});

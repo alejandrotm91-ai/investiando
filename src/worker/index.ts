@@ -24,6 +24,7 @@ import { runPreviewsCron } from "./sec/earnings";
 import { runRecastsCron } from "./sec/recast";
 import { runKpisCron } from "./sec/kpis";
 import { startFetchBudget, endFetchBudget } from "./sec/client";
+import { dipRoutes, runDipCron, DIP_CRON } from "./dipFinder";
 
 // API de investiando en Cloudflare Workers. Las rutas de server.ts se migran aquí por fases;
 // mientras tanto, las que faltan responden 404 en JSON.
@@ -67,6 +68,8 @@ app.use("/api/superinvestors/*", async (c, next) => {
 app.route("/api/superinvestors", superinvestorRoutes);
 // Calendario de resultados de todo el mercado (pestaña Earnings).
 app.route("/api/earnings", earningsRoutes);
+// Dip Finder de Stock Explorer: acciones por debajo de su valoración habitual (dipFinder.ts)
+app.route("/api/dipfinder", dipRoutes);
 
 // Fase 4: cada consulta a Claude cuesta dinero, así que las rutas de IA exigen sesión.
 const AI_ROUTES = [
@@ -115,7 +118,12 @@ app.all("*", (c) => c.env.ASSETS.fetch(c.req.raw));
 export default {
   fetch: app.fetch,
   // Cron (wrangler.jsonc): mantiene al día los 10-K/10-Q de la SEC.
-  async scheduled(_controller: ScheduledController, env: AppEnv["Bindings"], ctx: ExecutionContext) {
+  async scheduled(controller: ScheduledController, env: AppEnv["Bindings"], ctx: ExecutionContext) {
+    // Segunda tarea programada (5 minutos después): solo la base del Dip Finder, con sus propias 50 conexiones
+    if (controller.cron === DIP_CRON) {
+      ctx.waitUntil(runDipCron(env.DB).then((r) => console.log("Dip Finder", JSON.stringify(r)), (e) => console.error("Dip Finder error", e)));
+      return;
+    }
     // Límite de Cloudflare por ejecución: 50 conexiones salientes. Se reservan 45 para la SEC y
     // Claude; cada paso deja de empezar empresas nuevas cuando no le quedan suficientes.
     startFetchBudget(45);

@@ -1,0 +1,762 @@
+import React, { useEffect, useMemo, useState } from "react";
+import { Loader2, Search, Info, ChevronDown, ChevronUp, X, Plus, ArrowUpRight, TrendingDown, ShieldAlert, Sparkles, Users } from "lucide-react";
+import EarningsPriceScatter, { type ScatterPoint } from "./EarningsPriceScatter";
+import { CompanyLogo } from "./HoldingsTable";
+
+// Dip Finder (Stock Explorer): acciones del S&P 500 que cotizan por debajo de su propia valoración
+// habitual sin que el negocio se haya roto. Datos: GET /api/dipfinder (src/worker/dipFinder.ts, cálculo en
+// dipCore.ts). Las elegidas se ven en el gráfico "¿Siguen los precios a los beneficios?".
+
+type Series = (number | null)[];
+interface MV { v: number | null; med5: number | null; pct5: number | null; pct10: number | null }
+interface Row {
+  t: string;
+  name: string | null;
+  sector: string | null;
+  price: number;
+  live: { m1?: number; m3?: number; m6?: number; y1?: number; dd52?: number; ma200?: number; rsi?: number };
+  pe: MV; pfcf: MV; ev: MV; ps: MV; pb: MV; dy: MV;
+  peDisc: number | null;
+  fairPrice: number | null;
+  impliedG: number | null;
+  histG: number | null;
+  f: Record<string, number | boolean | undefined>;
+  comps: { V: number | null; M: number | null; Q: number | null; E: number | null; D: number | null };
+  bonus: number;
+  penalty: number;
+  score: number;
+  isDip: boolean;
+  type: "compression" | "earnings_drop" | "sector" | "historic" | "none";
+  flags: string[];
+  positives: string[];
+  smart: { name: string; act: string }[];
+  relSector3m: number | null;
+  peSpark: Series;
+  sparkStart: string;
+  q: { label: string | null; end: string | null; filed: string | null };
+  fin: boolean;
+  extra?: boolean;
+  priceStale?: boolean;
+}
+interface Resp { asOf: string; universe: number | null; analyzed: number; rows: Row[]; pending: string[]; missing: string[]; sectorMed3m: Record<string, number> }
+
+interface Props {
+  language: "EN" | "ES";
+  theme: "dark" | "light";
+  onOpenTicker: (t: string) => void;
+}
+
+const SEL_KEY = "investiando_dip_selection";
+const EXTRA_KEY = "investiando_dip_extras";
+const load = (k: string): string[] | null => {
+  try {
+    const v = JSON.parse(localStorage.getItem(k) || "null");
+    return Array.isArray(v) ? v.filter((x) => typeof x === "string") : null;
+  } catch {
+    return null;
+  }
+};
+const save = (k: string, v: string[]) => {
+  try {
+    localStorage.setItem(k, JSON.stringify(v));
+  } catch {
+    // sin almacenamiento: no se recuerda
+  }
+};
+
+// "NVIDIA CORP" → "Nvidia Corp" (la SEC da muchos nombres en mayúsculas)
+const niceName = (n: string | null) =>
+  !n || n !== n.toUpperCase() ? n : n.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase()).replace(/\b(Inc|Corp|Co|Ltd|Plc|Nv|Sa|Ag)\b/g, (m) => (m === "Nv" || m === "Sa" || m === "Ag" ? m.toUpperCase() : m));
+const pct = (v: number | null | undefined, d = 0) => (v === null || v === undefined || !Number.isFinite(v) ? "—" : `${v > 0 ? "+" : ""}${(v * 100).toFixed(d)}%`);
+const fx = (v: number | null | undefined, d = 1) => (v === null || v === undefined || !Number.isFinite(v) ? "—" : v.toFixed(d));
+
+type YWin = "m1" | "m3" | "m6" | "y1";
+type XBasis = "q" | "ttm";
+type SortKey = "score" | "disc" | "gap" | "dd";
+
+const TEXT = {
+  ES: {
+    title: "Dip Finder",
+    subtitle: "Acciones del S&P 500 que cotizan por debajo de lo que el mercado suele pagar por ellas, sin que el negocio se haya roto.",
+    how: "Cómo funciona",
+    analyzed: (n: number, u: number | null, mins: number) => `${n}${u ? ` de ${u}` : ""} empresas analizadas · precios de hace ${mins} min`,
+    onlyDips: "Solo en dip",
+    all: "Todas",
+    noTraps: "Sin trampas de valor",
+    sector: "Sector",
+    allSectors: "Todos los sectores",
+    sort: "Ordenar",
+    sorts: { score: "Dip Score", disc: "Descuento PER", gap: "Brecha de expectativas", dd: "Caída desde máximo" } as Record<SortKey, string>,
+    search: "Filtrar…",
+    chartTitle: "Tu selección en el mapa",
+    xq: "Crecimiento del BPA, último trimestre",
+    xttm: "Crecimiento del BPA, 12 meses",
+    y: { m1: "Variación del precio, 1 mes", m3: "Variación del precio, 3 meses", m6: "Variación del precio, 6 meses", y1: "Variación del precio, 1 año" } as Record<YWin, string>,
+    add: "Añadir valor",
+    addPh: "Ticker (p. ej. ABNB)",
+    top: "Top 8",
+    clear: "Limpiar",
+    empty: "Elige acciones en la tabla (casilla de la izquierda) para verlas en el mapa.",
+    noX: "sin dato de BPA",
+    cols: { co: "Empresa", score: "Dip Score", pe: "PER vs. su mediana 5 años", hist: "PER 5 años", eps: "BPA trim. / ventas", px: "Precio 3M / desde máx.", exp: "Descuenta / histórico", sig: "Señales" },
+    fair: "a PER medio",
+    more: "Mostrar más",
+    preparing: "Preparando el análisis: la base de las 300 empresas se calcula en segundo plano (unos 90 minutos la primera vez). Vuelve en un rato.",
+    nothing: "Ninguna acción cumple los filtros.",
+    pendingNote: (t: string) => `Cargando los estados de la SEC de ${t}; vuelve a intentarlo en unos minutos.`,
+    missingNote: (t: string) => `Sin datos suficientes para ${t}.`,
+    open: "Ver valoración",
+    disclaimer: "Cribado cuantitativo con datos de la SEC y Yahoo. No es una recomendación de inversión.",
+    vsSector: "frente a su sector",
+    qLabel: "Último trimestre",
+  },
+  EN: {
+    title: "Dip Finder",
+    subtitle: "S&P 500 stocks trading below what the market usually pays for them, without a broken business.",
+    how: "How it works",
+    analyzed: (n: number, u: number | null, mins: number) => `${n}${u ? ` of ${u}` : ""} companies analyzed · prices from ${mins} min ago`,
+    onlyDips: "Dips only",
+    all: "All",
+    noTraps: "No value traps",
+    sector: "Sector",
+    allSectors: "All sectors",
+    sort: "Sort",
+    sorts: { score: "Dip Score", disc: "P/E discount", gap: "Expectations gap", dd: "Drawdown" } as Record<SortKey, string>,
+    search: "Filter…",
+    chartTitle: "Your selection on the map",
+    xq: "Earnings Growth, Latest Quarter",
+    xttm: "Earnings Growth, Last 12 Months",
+    y: { m1: "Stock Price Change, Past Month", m3: "Stock Price Change, Past 3 Months", m6: "Stock Price Change, Past 6 Months", y1: "Stock Price Change, Past Year" } as Record<YWin, string>,
+    add: "Add stock",
+    addPh: "Ticker (e.g. ABNB)",
+    top: "Top 8",
+    clear: "Clear",
+    empty: "Pick stocks in the table (left checkbox) to see them on the map.",
+    noX: "no EPS data",
+    cols: { co: "Company", score: "Dip Score", pe: "P/E vs. its 5-yr median", hist: "P/E, 5 years", eps: "Qtr EPS / sales", px: "Price 3M / from high", exp: "Priced-in / historical", sig: "Signals" },
+    fair: "at median P/E",
+    more: "Show more",
+    preparing: "Preparing the analysis: the base for the 300 companies is computed in the background (about 90 minutes the first time). Check back shortly.",
+    nothing: "No stock matches the filters.",
+    pendingNote: (t: string) => `Loading SEC statements for ${t}; try again in a few minutes.`,
+    missingNote: (t: string) => `Not enough data for ${t}.`,
+    open: "Open valuation",
+    disclaimer: "Quantitative screen with SEC and Yahoo data. Not investment advice.",
+    vsSector: "vs. its sector",
+    qLabel: "Latest quarter",
+  },
+};
+
+const TYPE_LABEL: Record<Row["type"], { ES: string; EN: string; tone: "good" | "bad" | "info" | "plain" }> = {
+  compression: { ES: "Compresión de múltiplo", EN: "Multiple compression", tone: "good" },
+  historic: { ES: "Descuento histórico", EN: "Historic discount", tone: "good" },
+  sector: { ES: "Castigo sectorial", EN: "Sector selloff", tone: "info" },
+  earnings_drop: { ES: "Caída por resultados", EN: "Earnings-driven drop", tone: "bad" },
+  none: { ES: "", EN: "", tone: "plain" },
+};
+
+const SIGNALS: Record<string, { ES: string; EN: string; tipES: string; tipEN: string; good: boolean }> = {
+  multiple_compression: { ES: "Beneficio ↑ precio ↓", EN: "Earnings ↑ price ↓", tipES: "El BPA del trimestre crece más de un 5 % y la acción ha caído en 3 meses: el múltiplo se ha comprimido.", tipEN: "Quarterly EPS grows over 5% while the stock fell over 3 months: the multiple compressed.", good: true },
+  cheapest_5y: { ES: "PER mínimo 5 años", EN: "5-yr low P/E", tipES: "El PER actual está en el 5 % más bajo de los últimos 5 años.", tipEN: "Current P/E is in the bottom 5% of the last 5 years.", good: true },
+  accelerating: { ES: "Acelera", EN: "Accelerating", tipES: "El crecimiento del BPA del último trimestre supera en 5 puntos al del anterior.", tipEN: "Latest quarterly EPS growth beats the prior quarter's by 5+ points.", good: true },
+  expectations_gap: { ES: "Expectativas bajas", EN: "Low expectations", tipES: "El precio descuenta un crecimiento al menos 5 puntos menor que el que ha tenido la empresa (DCF inverso).", tipEN: "The price implies growth at least 5 points below the company's track record (reverse DCF).", good: true },
+  oversold: { ES: "Sobrevendida", EN: "Oversold", tipES: "RSI de 14 sesiones por debajo de 32.", tipEN: "14-session RSI below 32.", good: true },
+  net_cash: { ES: "Caja neta", EN: "Net cash", tipES: "Tiene más caja e inversiones a corto que deuda.", tipEN: "More cash and short-term investments than debt.", good: true },
+  smart_money: { ES: "Superinversores", EN: "Superinvestors", tipES: "Superinversores que sigue la app compraron o aumentaron (≥5 %) en su último 13F.", tipEN: "Superinvestors tracked by the app bought or added (≥5%) in their latest 13F.", good: true },
+  earnings_falling: { ES: "Beneficios cayendo", EN: "Falling earnings", tipES: "BPA más de un 10 % por debajo del año anterior y el trimestre previo también cayó.", tipEN: "EPS down more than 10% YoY and the prior quarter also fell.", good: false },
+  revenue_falling: { ES: "Ventas cayendo", EN: "Falling sales", tipES: "Dos trimestres o más con ingresos por debajo del año anterior.", tipEN: "Two or more quarters with revenue below the prior year.", good: false },
+  fcf_negative: { ES: "Flujo libre negativo", EN: "Negative FCF", tipES: "El flujo de caja libre de los últimos 12 meses es negativo.", tipEN: "Trailing 12-month free cash flow is negative.", good: false },
+  low_fcf_conversion: { ES: "Poca caja", EN: "Low cash conversion", tipES: "El flujo libre es menos de la mitad del beneficio neto: el beneficio no se convierte en caja.", tipEN: "Free cash flow is under half of net income: earnings are not turning into cash.", good: false },
+  high_leverage: { ES: "Deuda alta", EN: "High debt", tipES: "Deuda neta ÷ EBITDA por encima de 3,5 (6,5 en eléctricas e inmobiliarias) o intereses poco cubiertos.", tipEN: "Net debt ÷ EBITDA above 3.5 (6.5 for utilities and REITs) or weak interest coverage.", good: false },
+  one_off_eps: { ES: "BPA quizá inflado", EN: "EPS may be inflated", tipES: "El PER parece barato pero el EV/EBITDA o el P/FCF no: el beneficio puede incluir partidas puntuales.", tipEN: "P/E looks cheap but EV/EBITDA or P/FCF don't: earnings may include one-offs.", good: false },
+  margin_squeeze: { ES: "Márgenes a la baja", EN: "Margin squeeze", tipES: "El margen operativo ha caído más de 4 puntos frente a hace 3 años.", tipEN: "Operating margin fell over 4 points versus 3 years ago.", good: false },
+  falling_knife: { ES: "Sin estabilizar", EN: "Not stabilized", tipES: "Más de un 15 % por debajo de su media de 200 sesiones y aún cayendo en el último mes.", tipEN: "Over 15% below its 200-day average and still falling over the past month.", good: false },
+  no_earnings: { ES: "Sin beneficios", EN: "No earnings", tipES: "BPA de los últimos 12 meses negativo: no hay PER.", tipEN: "Trailing EPS is negative: no P/E.", good: false },
+  high_sbc: { ES: "Mucho pago en acciones", EN: "Heavy stock comp", tipES: "La remuneración en acciones supera el 35 % del flujo libre.", tipEN: "Stock-based compensation exceeds 35% of free cash flow.", good: false },
+};
+const TRAPS = new Set(["earnings_falling", "fcf_negative", "one_off_eps", "no_earnings", "revenue_falling"]);
+
+function Spark({ s, med, light }: { s: Series; med: number | null; light: boolean }) {
+  const vals = s.filter((v): v is number => typeof v === "number");
+  if (vals.length < 6) return <span className="text-theme-text-muted text-xs">—</span>;
+  const W = 116, H = 34;
+  // Escala sin los picos de los años con BPA casi nulo (PER de 200+), que aplastarían la línea
+  const sorted = [...vals].sort((a, b) => a - b);
+  const q = (p: number) => sorted[Math.min(sorted.length - 1, Math.max(0, Math.round(p * (sorted.length - 1))))];
+  const lo = Math.min(q(0.03), med ?? Infinity), hi = Math.max(Math.min(q(0.95) * 1.05, med ? med * 2.2 : Infinity), med ?? -Infinity, vals[vals.length - 1] * 1.05);
+  const span = hi - lo || 1;
+  const x = (i: number) => (i / (s.length - 1)) * W;
+  const y = (v: number) => H - 3 - ((Math.max(lo, Math.min(hi, v)) - lo) / span) * (H - 6);
+  let d = "";
+  s.forEach((v, i) => {
+    if (typeof v !== "number") return;
+    d += `${d && typeof s[i - 1] === "number" ? "L" : "M"}${x(i).toFixed(1)},${y(v).toFixed(1)}`;
+  });
+  const lastI = s.length - 1 - [...s].reverse().findIndex((v) => typeof v === "number");
+  const last = s[lastI] as number;
+  const below = med !== null && last < med;
+  return (
+    <svg width={W} height={H} className="block">
+      {med !== null && <line x1={0} x2={W} y1={y(med)} y2={y(med)} stroke={light ? "#a8a294" : "#64748b"} strokeDasharray="3 3" strokeWidth={1} />}
+      <path d={d} fill="none" stroke={light ? "#0f766e" : "#34d399"} strokeWidth={1.5} />
+      <circle cx={x(lastI)} cy={y(last)} r={3} fill={below ? "#10b981" : "#f43f5e"} stroke={light ? "#fff" : "#0b0d13"} strokeWidth={1} />
+    </svg>
+  );
+}
+
+export default function DipFinder({ language, theme, onOpenTicker }: Props) {
+  const es = language === "ES";
+  const T = TEXT[language];
+  const light = theme === "light";
+  const [data, setData] = useState<Resp | null>(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [extras, setExtras] = useState<string[]>(() => load(EXTRA_KEY) ?? []);
+  const [sel, setSel] = useState<string[] | null>(() => load(SEL_KEY));
+  const [onlyDips, setOnlyDips] = useState(true);
+  const [noTraps, setNoTraps] = useState(false);
+  const [sector, setSector] = useState("");
+  const [sortKey, setSortKey] = useState<SortKey>("score");
+  const [q, setQ] = useState("");
+  const [limit, setLimit] = useState(30);
+  const [yWin, setYWin] = useState<YWin>("m3");
+  const [xBasis, setXBasis] = useState<XBasis>("q");
+  const [howOpen, setHowOpen] = useState(false);
+  const [addInput, setAddInput] = useState("");
+  const [expanded, setExpanded] = useState<string | null>(null);
+
+  useEffect(() => {
+    let alive = true;
+    setLoading(true);
+    fetch(`/api/dipfinder${extras.length ? `?extra=${encodeURIComponent(extras.join(","))}` : ""}`)
+      .then(async (r) => {
+        const j = await r.json().catch(() => null);
+        if (!alive) return;
+        if (!r.ok || !j?.rows) setError(j?.error || (es ? "No se pudo cargar el Dip Finder." : "Could not load the Dip Finder."));
+        else {
+          setError(null);
+          setData(j);
+        }
+      })
+      .catch(() => alive && setError(es ? "No se pudo cargar el Dip Finder." : "Could not load the Dip Finder."))
+      .finally(() => alive && setLoading(false));
+    return () => {
+      alive = false;
+    };
+  }, [extras.join(",")]);
+
+  const rows = useMemo(() => (data?.rows ?? []).map((r) => ({ ...r, name: niceName(r.name) })), [data]);
+  const byT = useMemo(() => new Map(rows.map((r) => [r.t, r])), [rows]);
+  const universeRows = useMemo(() => rows.filter((r) => !r.extra), [rows]);
+  const sectors = useMemo(() => [...new Set(universeRows.map((r) => r.sector).filter(Boolean) as string[])].sort(), [universeRows]);
+
+  // Selección por defecto: las 8 con mejor Dip Score entre las que están en dip
+  const defaultSel = useMemo(() => universeRows.filter((r) => r.isDip).sort((a, b) => b.score - a.score).slice(0, 8).map((r) => r.t), [universeRows]);
+  const selection = (sel ?? defaultSel).filter((t) => byT.has(t));
+  const setSelection = (next: string[]) => {
+    setSel(next);
+    save(SEL_KEY, next);
+  };
+  const toggle = (t: string) => setSelection(selection.includes(t) ? selection.filter((x) => x !== t) : [...selection, t]);
+
+  const filtered = useMemo(() => {
+    const qq = q.trim().toLowerCase();
+    const list = universeRows.filter((r) => {
+      if (onlyDips && !r.isDip) return false;
+      if (noTraps && r.flags.some((f) => TRAPS.has(f))) return false;
+      if (sector && r.sector !== sector) return false;
+      if (qq && !r.t.toLowerCase().includes(qq) && !(r.name || "").toLowerCase().includes(qq)) return false;
+      return true;
+    });
+    const key = (r: Row) =>
+      sortKey === "score" ? r.score
+      : sortKey === "disc" ? -(r.peDisc ?? 9)
+      : sortKey === "gap" ? (r.histG !== null && r.impliedG !== null ? r.histG - r.impliedG : -9)
+      : -(r.live.dd52 ?? 0);
+    return list.sort((a, b) => key(b) - key(a));
+  }, [universeRows, onlyDips, noTraps, sector, q, sortKey]);
+
+  const extraRows = useMemo(() => rows.filter((r) => r.extra), [rows]);
+
+  const points: ScatterPoint[] = useMemo(
+    () =>
+      selection
+        .map((t) => byT.get(t))
+        .filter((r): r is Row => !!r)
+        .map((r) => {
+          const xv = xBasis === "q" ? ((r.f.epsQYoY as number | undefined) ?? (r.f.niQYoY as number | undefined)) : (r.f.epsTtmYoY as number | undefined);
+          const yv = r.live[yWin];
+          if (xv === undefined || yv === undefined) return null;
+          return {
+            t: r.t,
+            name: r.name,
+            x: xv,
+            y: yv,
+            score: r.score,
+            detail: [
+              `${es ? "PER" : "P/E"} ${fx(r.pe.v)} · ${es ? "mediana 5a" : "5-yr median"} ${fx(r.pe.med5)}`,
+              `Dip Score ${r.score}`,
+              ...(r.q.label ? [`${T.qLabel}: ${r.q.label}`] : []),
+            ],
+          } as ScatterPoint;
+        })
+        .filter((p): p is ScatterPoint => !!p),
+    [selection, byT, xBasis, yWin, language],
+  );
+  const noXData = selection.filter((t) => !points.some((p) => p.t === t));
+
+  const addTicker = () => {
+    const t = addInput.trim().toUpperCase().replace(/\./g, "-");
+    if (!/^[A-Z0-9-]{1,10}$/.test(t)) return;
+    setAddInput("");
+    if (!selection.includes(t)) setSelection([...selection, t]);
+    if (!byT.has(t) && !extras.includes(t)) {
+      const next = [...extras, t].slice(-12);
+      setExtras(next);
+      save(EXTRA_KEY, next);
+    }
+  };
+
+  const mins = data ? Math.max(0, Math.round((Date.now() - Date.parse(data.asOf)) / 60000)) : 0;
+  const scoreColor = (s: number) => (s >= 70 ? (light ? "#047857" : "#34d399") : s >= 50 ? (light ? "#b45309" : "#fbbf24") : light ? "#78716c" : "#94a3b8");
+  const tone = (v: number | null | undefined, invert = false) => {
+    if (v === null || v === undefined) return undefined;
+    const good = invert ? v < 0 : v > 0;
+    return good ? (light ? "#047857" : "#34d399") : light ? "#b91c1c" : "#fb7185";
+  };
+  const chip = (good: boolean | "info" | "plain") => {
+    if (good === "info") return light ? { background: "#e0f2fe", color: "#075985" } : { background: "rgba(56,189,248,0.12)", color: "#7dd3fc" };
+    if (good === "plain") return light ? { background: "#f1efe8", color: "#57534e" } : { background: "rgba(148,163,184,0.12)", color: "#cbd5e1" };
+    return good ? (light ? { background: "#dcfce7", color: "#166534" } : { background: "rgba(16,185,129,0.12)", color: "#6ee7b7" }) : light ? { background: "#fef3c7", color: "#92400e" } : { background: "rgba(245,158,11,0.12)", color: "#fcd34d" };
+  };
+  const card = "bg-theme-card border border-theme-border rounded-3xl p-4 sm:p-6";
+  const toggleBtn = (active: boolean) => `px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all ${active ? "bg-theme-border text-theme-text-bright" : "text-theme-text-muted hover:text-theme-text-bright"}`;
+
+  const CompBar = ({ r }: { r: Row }) => {
+    const parts: [keyof Row["comps"], string][] = [
+      ["V", es ? "Valoración frente a su historia (35 %)" : "Valuation vs. own history (35%)"],
+      ["M", es ? "Impulso del negocio (20 %)" : "Business momentum (20%)"],
+      ["Q", es ? "Calidad y balance (15 %)" : "Quality & balance sheet (15%)"],
+      ["E", es ? "Expectativas: DCF inverso (15 %)" : "Expectations: reverse DCF (15%)"],
+      ["D", es ? "Dislocación del precio (15 %)" : "Price dislocation (15%)"],
+    ];
+    const tip = [
+      ...parts.map(([k, l]) => `${l}: ${r.comps[k] ?? "—"}`),
+      ...(r.bonus ? [`${es ? "Superinversores" : "Superinvestors"}: +${r.bonus}`] : []),
+      ...(r.penalty ? [`${es ? "Trampas de valor" : "Value traps"}: −${r.penalty}`] : []),
+    ].join("\n");
+    return (
+      <div className="flex gap-[3px] mt-1" title={tip}>
+        {parts.map(([k]) => {
+          const v = r.comps[k];
+          return (
+            <span key={k} className="h-1.5 w-[14px] rounded-full overflow-hidden" style={{ background: light ? "#ebe7dd" : "rgba(148,163,184,0.18)" }}>
+              <span className="block h-full rounded-full" style={{ width: `${v ?? 0}%`, background: scoreColor(v ?? 0) }} />
+            </span>
+          );
+        })}
+      </div>
+    );
+  };
+
+  const Signals = ({ r, max = 4 }: { r: Row; max?: number }) => {
+    const list = [...r.positives.map((k) => ({ k, good: true })), ...r.flags.map((k) => ({ k, good: false }))];
+    return (
+      <div className="flex flex-wrap gap-1">
+        {list.slice(0, max).map(({ k, good }) => {
+          const s = SIGNALS[k];
+          if (!s) return null;
+          const tip = k === "smart_money" ? `${es ? s.tipES : s.tipEN}\n${r.smart.map((x) => `${x.name} (${x.act === "new" ? (es ? "nueva" : "new") : x.act})`).join("\n")}` : es ? s.tipES : s.tipEN;
+          return (
+            <span key={k} title={tip} className="px-1.5 py-0.5 rounded-md text-[10px] font-bold whitespace-nowrap inline-flex items-center gap-1 cursor-help" style={chip(good)}>
+              {k === "smart_money" && <Users size={10} />}
+              {!good && <ShieldAlert size={10} />}
+              {es ? s.ES : s.EN}
+              {k === "smart_money" && r.smart.length > 1 ? ` ×${r.smart.length}` : ""}
+            </span>
+          );
+        })}
+        {list.length > max && <span className="text-[10px] text-theme-text-muted self-center">+{list.length - max}</span>}
+      </div>
+    );
+  };
+
+  const Detail = ({ r }: { r: Row }) => {
+    const m = (label: string, mv: MV, isPct = false) => (
+      <div className="flex justify-between gap-2">
+        <span className="text-theme-text-muted">{label}</span>
+        <span className="font-mono text-theme-text-bright">
+          {mv.v === null ? "—" : isPct ? `${mv.v.toFixed(2)}%` : mv.v.toFixed(1)}
+          <span className="text-theme-text-muted"> / {mv.med5 === null ? "—" : isPct ? `${mv.med5.toFixed(2)}%` : mv.med5.toFixed(1)}</span>
+          {mv.pct5 !== null && <span className="text-theme-text-muted"> · p{Math.round(mv.pct5)}</span>}
+        </span>
+      </div>
+    );
+    const f = r.f as Record<string, number | undefined>;
+    return (
+      <div className="grid sm:grid-cols-3 gap-x-6 gap-y-1 text-xs">
+        <div className="space-y-1">
+          <div className="text-[10px] font-black uppercase tracking-wider text-theme-text-muted mb-1">{es ? "Múltiplos (actual / mediana 5a · percentil)" : "Multiples (now / 5-yr median · percentile)"}</div>
+          {m(es ? "PER" : "P/E", r.pe)}
+          {!r.fin && m("P/FCF", r.pfcf)}
+          {!r.fin && m("EV/EBITDA", r.ev)}
+          {m(es ? "P/Ventas" : "P/S", r.ps)}
+          {r.fin && m(es ? "P/VC" : "P/B", r.pb)}
+          {r.dy.v !== null && m(es ? "Rent. dividendo" : "Div. yield", r.dy, true)}
+        </div>
+        <div className="space-y-1">
+          <div className="text-[10px] font-black uppercase tracking-wider text-theme-text-muted mb-1">{es ? "Negocio" : "Business"}</div>
+          <div className="flex justify-between"><span className="text-theme-text-muted">{es ? "BPA 12 meses" : "TTM EPS"}</span><span className="font-mono" style={{ color: tone(f.epsTtmYoY) }}>{pct(f.epsTtmYoY)}</span></div>
+          <div className="flex justify-between"><span className="text-theme-text-muted">{es ? "BPA anual 3a / 5a" : "EPS CAGR 3y / 5y"}</span><span className="font-mono text-theme-text-bright">{pct(f.epsCagr3)} / {pct(f.epsCagr5)}</span></div>
+          <div className="flex justify-between"><span className="text-theme-text-muted">{es ? "Ventas anual 3a / 5a" : "Sales CAGR 3y / 5y"}</span><span className="font-mono text-theme-text-bright">{pct(f.revCagr3)} / {pct(f.revCagr5)}</span></div>
+          <div className="flex justify-between"><span className="text-theme-text-muted">{es ? "Trim. con BPA al alza" : "Quarters with EPS up"}</span><span className="font-mono text-theme-text-bright">{f.epsN8 ? `${f.epsUp8}/${f.epsN8}` : "—"}</span></div>
+          <div className="flex justify-between"><span className="text-theme-text-muted">{es ? "Margen operativo (hace 3a)" : "Op. margin (3y ago)"}</span><span className="font-mono text-theme-text-bright">{f.opMargin !== undefined ? `${(f.opMargin * 100).toFixed(1)}%` : "—"} <span className="text-theme-text-muted">({f.opMargin3y !== undefined ? `${(f.opMargin3y * 100).toFixed(1)}%` : "—"})</span></span></div>
+        </div>
+        <div className="space-y-1">
+          <div className="text-[10px] font-black uppercase tracking-wider text-theme-text-muted mb-1">{es ? "Caja, balance y precio" : "Cash, balance sheet & price"}</div>
+          {!r.fin && <div className="flex justify-between"><span className="text-theme-text-muted">{es ? "Flujo libre ÷ beneficio" : "FCF ÷ net income"}</span><span className="font-mono text-theme-text-bright">{f.fcfConv !== undefined ? `${(f.fcfConv * 100).toFixed(0)}%` : "—"}</span></div>}
+          {!r.fin && <div className="flex justify-between"><span className="text-theme-text-muted">{es ? "Deuda neta ÷ EBITDA" : "Net debt ÷ EBITDA"}</span><span className="font-mono text-theme-text-bright">{fx(f.ndEbitda)}×</span></div>}
+          {r.fin && <div className="flex justify-between"><span className="text-theme-text-muted">ROE</span><span className="font-mono text-theme-text-bright">{f.roe !== undefined ? `${(f.roe * 100).toFixed(1)}%` : "—"}</span></div>}
+          <div className="flex justify-between"><span className="text-theme-text-muted">{es ? "vs. media 200 sesiones" : "vs. 200-day avg"}</span><span className="font-mono" style={{ color: tone(r.live.ma200) }}>{pct(r.live.ma200, 1)}</span></div>
+          <div className="flex justify-between"><span className="text-theme-text-muted">RSI 14</span><span className="font-mono text-theme-text-bright">{fx(r.live.rsi, 0)}</span></div>
+          <div className="flex justify-between"><span className="text-theme-text-muted">{es ? "3M frente a su sector" : "3M vs. its sector"}</span><span className="font-mono" style={{ color: tone(r.relSector3m) }}>{pct(r.relSector3m, 1)}</span></div>
+        </div>
+      </div>
+    );
+  };
+
+  return (
+    <div className="space-y-6">
+      <section className={card}>
+        <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
+          <div className="min-w-0">
+            <h2 className="text-lg sm:text-xl font-black tracking-tight text-theme-text-bright flex items-center gap-2">
+              <TrendingDown size={20} className="text-emerald-500" /> {T.title}
+            </h2>
+            <p className="text-sm text-theme-text-muted mt-1 max-w-2xl">{T.subtitle}</p>
+            {data && <p className="text-[11px] text-theme-text-muted mt-2">{T.analyzed(data.analyzed, data.universe, mins)}</p>}
+          </div>
+          <button type="button" onClick={() => setHowOpen((v) => !v)} className="self-start inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg border border-theme-border text-theme-text-bright hover:bg-theme-input cursor-pointer">
+            <Info size={13} /> {T.how} {howOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
+          </button>
+        </div>
+        {howOpen && (
+          <div className="mt-4 grid md:grid-cols-2 gap-x-8 gap-y-2 text-xs text-theme-text-muted leading-relaxed border-t border-theme-border pt-4">
+            {(es
+              ? [
+                  ["Valoración frente a su propia historia · 35 %", "Percentil del PER actual entre sus 60 cierres mensuales de 5 años (y 120 de 10 años), con el BPA público en cada fecha. Se confirma con P/FCF, EV/EBITDA, P/Ventas y rentabilidad por dividendo (P/VC en bancos): un PER barato que los demás no confirman no puntúa igual."],
+                  ["Impulso del negocio · 20 %", "BPA y ventas del último trimestre frente al mismo del año anterior y cuántos de los últimos 8 trimestres crecieron. Un dip con el negocio creciendo suele ser una oportunidad; con el negocio cayendo, una trampa."],
+                  ["Calidad y balance · 15 %", "Flujo libre ÷ beneficio neto (¿el beneficio es caja?), margen operativo frente a hace 3 años y deuda neta ÷ EBITDA (ROE en financieras)."],
+                  ["Expectativas · 15 %", "DCF inverso: qué crecimiento anual descuenta el precio (10 años, descuento del 9 %, 2,5 % a perpetuidad) sobre el flujo libre menos la remuneración en acciones (BPA en financieras), frente al que ha tenido la empresa (mediana del BPA, las ventas y el flujo por acción a 3 y 5 años)."],
+                  ["Dislocación del precio · 15 %", "Caída desde el máximo de 52 semanas y divergencia a 3 meses entre beneficio y precio: si el beneficio sube y el precio baja, el múltiplo se ha comprimido."],
+                  ["Ajustes", "+3 por cada superinversor que compró o aumentó ≥5 % en su último 13F (máx. +9). Restan las trampas de valor: beneficios o ventas cayendo, flujo libre negativo, BPA quizá inflado por partidas puntuales, deuda alta, márgenes a la baja y precio sin estabilizar. \"En dip\" = PER al menos un 10 % por debajo de su mediana de 5 años o en el 30 % más bajo de su historia."],
+                ]
+              : [
+                  ["Valuation vs. its own history · 35%", "Percentile of today's P/E among its 60 monthly closes over 5 years (and 120 over 10), using the EPS that was public on each date. Confirmed with P/FCF, EV/EBITDA, P/S and dividend yield (P/B for banks): a cheap P/E the others don't confirm scores less."],
+                  ["Business momentum · 20%", "Latest quarter EPS and sales versus the same quarter a year earlier, and how many of the last 8 quarters grew. A dip with a growing business is often an opportunity; with a shrinking one, a trap."],
+                  ["Quality & balance sheet · 15%", "FCF ÷ net income (are earnings cash?), operating margin versus 3 years ago and net debt ÷ EBITDA (ROE for financials)."],
+                  ["Expectations · 15%", "Reverse DCF: the annual growth the price implies (10 years, 9% discount rate, 2.5% terminal) on free cash flow minus stock comp (EPS for financials), versus the company's track record (median of EPS, sales and FCF per share growth over 3 and 5 years)."],
+                  ["Price dislocation · 15%", "Drawdown from the 52-week high and the 3-month gap between earnings and price: earnings up while price falls means the multiple compressed."],
+                  ["Adjustments", "+3 for each superinvestor who bought or added ≥5% in their latest 13F (max +9). Value traps subtract: falling earnings or sales, negative FCF, EPS possibly inflated by one-offs, high debt, shrinking margins and a price that hasn't stabilized. \"Dip\" = P/E at least 10% below its 5-year median or in the bottom 30% of its history."],
+                ]
+            ).map(([h, b]) => (
+              <div key={h}>
+                <div className="font-bold text-theme-text-bright">{h}</div>
+                <div>{b}</div>
+              </div>
+            ))}
+            <div className="md:col-span-2 italic">{T.disclaimer}</div>
+          </div>
+        )}
+      </section>
+
+      {loading && !data ? (
+        <section className={`${card} flex items-center justify-center gap-2 py-20 text-sm text-theme-text-muted`}>
+          <Loader2 size={16} className="animate-spin" /> {es ? "Analizando el S&P 500…" : "Screening the S&P 500…"}
+        </section>
+      ) : error && !data ? (
+        <section className={`${card} text-center py-16 text-sm text-theme-text-muted`}>{error}</section>
+      ) : data && !universeRows.length ? (
+        <section className={`${card} text-center py-16 text-sm text-theme-text-muted max-w-xl mx-auto`}>{T.preparing}</section>
+      ) : (
+        <>
+          {/* Mapa de la selección */}
+          <section className={card}>
+            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 mb-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <div data-toggle className="flex bg-theme-input border border-theme-border rounded-xl p-0.5">
+                  {(["q", "ttm"] as XBasis[]).map((b) => (
+                    <button key={b} type="button" aria-pressed={xBasis === b} onClick={() => setXBasis(b)} className={toggleBtn(xBasis === b)}>
+                      {b === "q" ? (es ? "BPA trimestre" : "Qtr EPS") : es ? "BPA 12 meses" : "TTM EPS"}
+                    </button>
+                  ))}
+                </div>
+                <div data-toggle className="flex bg-theme-input border border-theme-border rounded-xl p-0.5">
+                  {(["m1", "m3", "m6", "y1"] as YWin[]).map((k) => (
+                    <button key={k} type="button" aria-pressed={yWin === k} onClick={() => setYWin(k)} className={toggleBtn(yWin === k)}>
+                      {k === "m1" ? "1M" : k === "m3" ? "3M" : k === "m6" ? "6M" : "1Y"}
+                    </button>
+                  ))}
+                </div>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    addTicker();
+                  }}
+                  className="flex items-center bg-theme-input border border-theme-border rounded-xl overflow-hidden"
+                >
+                  <input value={addInput} onChange={(e) => setAddInput(e.target.value)} placeholder={T.addPh} className="bg-transparent px-3 py-1.5 text-xs text-theme-text-bright outline-none w-36" />
+                  <button type="submit" className="px-2.5 py-1.5 text-xs font-bold text-emerald-500 hover:text-emerald-400 cursor-pointer inline-flex items-center gap-1">
+                    <Plus size={13} /> {T.add}
+                  </button>
+                </form>
+                <button type="button" onClick={() => setSelection(defaultSel)} className="px-3 py-1.5 rounded-xl text-xs font-bold border border-theme-border text-theme-text-bright hover:bg-theme-input cursor-pointer">
+                  {T.top}
+                </button>
+                <button type="button" onClick={() => setSelection([])} className="px-3 py-1.5 rounded-xl text-xs font-bold border border-theme-border text-theme-text-muted hover:text-theme-text-bright cursor-pointer">
+                  {T.clear}
+                </button>
+              </div>
+            </div>
+            {selection.length > 0 && (
+              <div className="flex flex-wrap gap-1.5 mb-3">
+                {selection.map((t) => (
+                  <span key={t} className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-lg bg-theme-input border border-theme-border text-[11px] font-bold text-theme-text-bright">
+                    {t}
+                    {noXData.includes(t) && <span className="font-normal text-theme-text-muted">· {T.noX}</span>}
+                    <button type="button" onClick={() => toggle(t)} className="p-0.5 rounded hover:bg-theme-border cursor-pointer" aria-label={`${es ? "Quitar" : "Remove"} ${t}`}>
+                      <X size={11} />
+                    </button>
+                  </span>
+                ))}
+              </div>
+            )}
+            {(data?.pending?.length || data?.missing?.length) ? (
+              <p className="text-[11px] text-theme-text-muted mb-2">
+                {data!.pending.length ? T.pendingNote(data!.pending.join(", ")) : ""} {data!.missing.length ? T.missingNote(data!.missing.join(", ")) : ""}
+              </p>
+            ) : null}
+            {points.length ? (
+              <EarningsPriceScatter
+                points={points}
+                language={language}
+                theme={theme}
+                xLabel={xBasis === "q" ? T.xq : T.xttm}
+                yLabel={T.y[yWin]}
+                subtitle={`${points.length} ${es ? "empresas" : "companies"} · ${new Date(data!.asOf).toLocaleDateString(es ? "es-ES" : "en-US", { day: "numeric", month: "short", year: "numeric" })}`}
+                onPick={onOpenTicker}
+              />
+            ) : (
+              <p className="text-center text-sm text-theme-text-muted py-16">{T.empty}</p>
+            )}
+            {extraRows.length > 0 && (
+              <p className="text-[11px] text-theme-text-muted mt-2">
+                {es ? "Añadidas fuera del universo: " : "Added outside the universe: "}
+                {extraRows.map((r) => `${r.t} (Dip Score ${r.score})`).join(" · ")}
+              </p>
+            )}
+          </section>
+
+          {/* Resultados */}
+          <section className={card}>
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
+              <div className="flex flex-wrap items-center gap-2">
+                <div data-toggle className="flex bg-theme-input border border-theme-border rounded-xl p-0.5">
+                  <button type="button" aria-pressed={onlyDips} onClick={() => setOnlyDips(true)} className={toggleBtn(onlyDips)}>{T.onlyDips}</button>
+                  <button type="button" aria-pressed={!onlyDips} onClick={() => setOnlyDips(false)} className={toggleBtn(!onlyDips)}>{T.all}</button>
+                </div>
+                <label className="inline-flex items-center gap-1.5 text-xs font-bold text-theme-text-bright cursor-pointer select-none">
+                  <input type="checkbox" checked={noTraps} onChange={(e) => setNoTraps(e.target.checked)} className="accent-emerald-500" />
+                  {T.noTraps}
+                </label>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                <select value={sector} onChange={(e) => setSector(e.target.value)} className="bg-theme-input border border-theme-border rounded-xl px-2.5 py-1.5 text-xs text-theme-text-bright outline-none cursor-pointer">
+                  <option value="">{T.allSectors}</option>
+                  {sectors.map((s) => (
+                    <option key={s} value={s}>{s}</option>
+                  ))}
+                </select>
+                <select value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} className="bg-theme-input border border-theme-border rounded-xl px-2.5 py-1.5 text-xs text-theme-text-bright outline-none cursor-pointer" aria-label={T.sort}>
+                  {(Object.keys(T.sorts) as SortKey[]).map((k) => (
+                    <option key={k} value={k}>{T.sort}: {T.sorts[k]}</option>
+                  ))}
+                </select>
+                <div className="flex items-center bg-theme-input border border-theme-border rounded-xl px-2.5">
+                  <Search size={13} className="text-theme-text-muted" />
+                  <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={T.search} className="bg-transparent px-2 py-1.5 text-xs text-theme-text-bright outline-none w-28" />
+                </div>
+              </div>
+            </div>
+
+            {!filtered.length ? (
+              <p className="text-center text-sm text-theme-text-muted py-12">{T.nothing}</p>
+            ) : (
+              <>
+                {/* Tabla (≥ 1024 px) */}
+                <div className="hidden lg:block">
+                  <table className="w-full text-xs">
+                    <thead>
+                      <tr className="text-[10px] uppercase tracking-wider text-theme-text-muted border-b border-theme-border">
+                        <th className="w-8 py-2" />
+                        <th className="text-left py-2 pr-2">{T.cols.co}</th>
+                        <th className="text-left py-2 px-2">{T.cols.score}</th>
+                        <th className="text-right py-2 px-2">{T.cols.pe}</th>
+                        <th className="text-left py-2 px-2 hidden xl:table-cell">{T.cols.hist}</th>
+                        <th className="text-right py-2 px-2">{T.cols.eps}</th>
+                        <th className="text-right py-2 px-2">{T.cols.px}</th>
+                        <th className="text-right py-2 px-2">{T.cols.exp}</th>
+                        <th className="text-left py-2 pl-3">{T.cols.sig}</th>
+                        <th className="w-8" />
+                      </tr>
+                    </thead>
+                    <tbody>
+                      {filtered.slice(0, limit).map((r) => {
+                        const ty = TYPE_LABEL[r.type];
+                        const upside = r.fairPrice ? r.fairPrice / r.price - 1 : null;
+                        const open = expanded === r.t;
+                        return (
+                          <React.Fragment key={r.t}>
+                            <tr className={`border-b border-theme-border/60 hover:bg-theme-input/50 cursor-pointer ${open ? "bg-theme-input/40" : ""}`} onClick={() => setExpanded(open ? null : r.t)}>
+                              <td className="py-2.5 text-center" onClick={(e) => e.stopPropagation()}>
+                                <input type="checkbox" checked={selection.includes(r.t)} onChange={() => toggle(r.t)} className="accent-emerald-500 cursor-pointer" aria-label={`${es ? "Ver en el mapa" : "Show on map"} ${r.t}`} />
+                              </td>
+                              <td className="py-2.5 pr-2">
+                                <div className="flex items-center gap-2.5 min-w-0">
+                                  <CompanyLogo ticker={r.t} name={r.name || r.t} size="md" />
+                                  <div className="min-w-0">
+                                    <div className="flex items-center gap-1.5">
+                                      <span className="font-mono font-bold text-theme-text-bright">{r.t}</span>
+                                      {ty.ES && <span className="px-1.5 py-[1px] rounded text-[9px] font-bold whitespace-nowrap" style={chip(ty.tone === "good" ? true : ty.tone === "bad" ? false : ty.tone)}>{es ? ty.ES : ty.EN}</span>}
+                                    </div>
+                                    <div className="text-[11px] text-theme-text-muted truncate max-w-[200px]">{r.name}</div>
+                                  </div>
+                                </div>
+                              </td>
+                              <td className="py-2.5 px-2">
+                                <div className="text-lg font-black font-mono leading-none" style={{ color: scoreColor(r.score) }}>{r.score}</div>
+                                <CompBar r={r} />
+                              </td>
+                              <td className="py-2.5 px-2 text-right whitespace-nowrap">
+                                <div className="font-mono text-theme-text-bright">
+                                  {fx(r.pe.v)} <span className="text-theme-text-muted">vs {fx(r.pe.med5)}</span>
+                                </div>
+                                <div className="font-mono font-bold" style={{ color: tone(r.peDisc, true) }}>{pct(r.peDisc)}</div>
+                                {upside !== null && (
+                                  <div className="text-[10px] text-theme-text-muted" title={es ? "BPA de 12 meses × PER mediano de 5 años" : "TTM EPS × 5-year median P/E"}>
+                                    ${r.fairPrice!.toFixed(0)} {T.fair} ({pct(upside)})
+                                  </div>
+                                )}
+                              </td>
+                              <td className="py-2.5 px-2 hidden xl:table-cell">
+                                <Spark s={r.peSpark} med={r.pe.med5} light={light} />
+                              </td>
+                              <td className="py-2.5 px-2 text-right whitespace-nowrap">
+                                <div className="font-mono font-bold" style={{ color: tone((r.f.epsQYoY as number) ?? (r.f.niQYoY as number)) }}>{pct((r.f.epsQYoY as number) ?? (r.f.niQYoY as number))}</div>
+                                <div className="font-mono text-[11px]" style={{ color: tone(r.f.revQYoY as number) }}>{pct(r.f.revQYoY as number)}</div>
+                              </td>
+                              <td className="py-2.5 px-2 text-right whitespace-nowrap">
+                                <div className="font-mono font-bold" style={{ color: tone(r.live.m3) }}>{pct(r.live.m3)}</div>
+                                <div className="font-mono text-[11px] text-theme-text-muted">{pct(r.live.dd52)}</div>
+                              </td>
+                              <td className="py-2.5 px-2 text-right whitespace-nowrap" title={es ? "Crecimiento anual que descuenta el precio (DCF inverso) frente al histórico" : "Annual growth implied by the price (reverse DCF) vs. historical"}>
+                                <div className="font-mono text-theme-text-bright">{pct(r.impliedG)}</div>
+                                <div className="font-mono text-[11px] text-theme-text-muted">{pct(r.histG)}</div>
+                              </td>
+                              <td className="py-2.5 pl-3">
+                                <Signals r={r} max={3} />
+                              </td>
+                              <td className="py-2.5 text-right" onClick={(e) => e.stopPropagation()}>
+                                <button type="button" onClick={() => onOpenTicker(r.t)} title={T.open} className="p-1.5 rounded-lg text-theme-text-muted hover:text-emerald-500 hover:bg-theme-input cursor-pointer">
+                                  <ArrowUpRight size={15} />
+                                </button>
+                              </td>
+                            </tr>
+                            {open && (
+                              <tr className="border-b border-theme-border/60 bg-theme-input/30">
+                                <td />
+                                <td colSpan={9} className="py-3 pr-3">
+                                  <Detail r={r} />
+                                  <div className="mt-2"><Signals r={r} max={20} /></div>
+                                </td>
+                              </tr>
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+
+                {/* Tarjetas (< 1024 px) */}
+                <div className="lg:hidden space-y-3">
+                  {filtered.slice(0, limit).map((r) => {
+                    const ty = TYPE_LABEL[r.type];
+                    const open = expanded === r.t;
+                    return (
+                      <div key={r.t} className="rounded-2xl border border-theme-border p-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <label className="flex items-center gap-2.5 min-w-0 cursor-pointer">
+                            <input type="checkbox" checked={selection.includes(r.t)} onChange={() => toggle(r.t)} className="accent-emerald-500" />
+                            <CompanyLogo ticker={r.t} name={r.name || r.t} size="md" />
+                            <span className="min-w-0">
+                              <span className="font-mono font-bold text-theme-text-bright text-sm">{r.t}</span>
+                              <span className="block text-[11px] text-theme-text-muted truncate">{r.name}</span>
+                            </span>
+                          </label>
+                          <div className="text-right">
+                            <div className="text-xl font-black font-mono leading-none" style={{ color: scoreColor(r.score) }}>{r.score}</div>
+                            <CompBar r={r} />
+                          </div>
+                        </div>
+                        {ty.ES && <span className="inline-block mt-2 px-1.5 py-[1px] rounded text-[10px] font-bold" style={chip(ty.tone === "good" ? true : ty.tone === "bad" ? false : ty.tone)}>{es ? ty.ES : ty.EN}</span>}
+                        <div className="grid grid-cols-3 gap-2 mt-2 text-[11px]">
+                          <div>
+                            <div className="text-theme-text-muted">{es ? "PER / mediana" : "P/E / median"}</div>
+                            <div className="font-mono text-theme-text-bright">{fx(r.pe.v)} / {fx(r.pe.med5)}</div>
+                            <div className="font-mono font-bold" style={{ color: tone(r.peDisc, true) }}>{pct(r.peDisc)}</div>
+                          </div>
+                          <div>
+                            <div className="text-theme-text-muted">{es ? "BPA trim." : "Qtr EPS"}</div>
+                            <div className="font-mono font-bold" style={{ color: tone((r.f.epsQYoY as number) ?? (r.f.niQYoY as number)) }}>{pct((r.f.epsQYoY as number) ?? (r.f.niQYoY as number))}</div>
+                          </div>
+                          <div>
+                            <div className="text-theme-text-muted">{es ? "Precio 3M" : "Price 3M"}</div>
+                            <div className="font-mono font-bold" style={{ color: tone(r.live.m3) }}>{pct(r.live.m3)}</div>
+                          </div>
+                        </div>
+                        <div className="mt-2"><Signals r={r} max={open ? 20 : 3} /></div>
+                        <div className="flex justify-between mt-2">
+                          <button type="button" onClick={() => setExpanded(open ? null : r.t)} className="text-[11px] font-bold text-theme-text-muted hover:text-theme-text-bright cursor-pointer inline-flex items-center gap-1">
+                            {open ? <ChevronUp size={12} /> : <ChevronDown size={12} />} {es ? "Detalle" : "Details"}
+                          </button>
+                          <button type="button" onClick={() => onOpenTicker(r.t)} className="text-[11px] font-bold text-emerald-500 cursor-pointer inline-flex items-center gap-1">
+                            {T.open} <ArrowUpRight size={12} />
+                          </button>
+                        </div>
+                        {open && <div className="mt-3 pt-3 border-t border-theme-border"><Detail r={r} /></div>}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                {filtered.length > limit && (
+                  <div className="text-center mt-4">
+                    <button type="button" onClick={() => setLimit((l) => l + 30)} className="px-4 py-2 rounded-xl text-xs font-bold border border-theme-border text-theme-text-bright hover:bg-theme-input cursor-pointer">
+                      {T.more} ({filtered.length - limit})
+                    </button>
+                  </div>
+                )}
+              </>
+            )}
+            <p className="text-[10px] text-theme-text-muted mt-4 flex items-center gap-1">
+              <Sparkles size={11} /> {T.disclaimer}
+            </p>
+          </section>
+        </>
+      )}
+    </div>
+  );
+}
