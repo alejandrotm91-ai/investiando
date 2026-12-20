@@ -159,7 +159,7 @@ export function statementsExcerpt(text: string, max = 60000): string {
   if (!firsts.length) return text.slice(0, max);
   const start = Math.max(0, Math.min(...firsts) - 600);
   const cash = tableAt(CASH_RE, start);
-  const end = cash >= 0 ? cash + 12000 : start + max;
+  const end = cash >= 0 ? cash + 20000 : start + max;
   return text.slice(start, Math.min(end, start + max));
 }
 
@@ -243,7 +243,7 @@ Reglas:
 - "values": las cifras de esa columna como pares {field, value}, sin repetir campo.
 - Solo cifras tal como aparecen en los estados (IFRS o US GAAP). Nunca cifras ajustadas, "non-GAAP" o "adjusted". No calcules cifras que no estén escritas: si una línea no aparece, omite el campo.
 - Convierte a unidades: si la tabla dice "in thousands", 1,234 = 1234000; "in millions", 1,234 = 1234000000. El BPA queda en moneda por acción, tal cual. Las acciones medias ponderadas en número de acciones (aplica "in thousands of shares" si lo dice).
-- Cifras entre paréntesis son negativas. capex (compras de inmovilizado material), intangible_purchases, dividends_paid y buybacks en positivo.
+- Cifras entre paréntesis son negativas, salvo income_tax, que va como gasto en positivo (negativo solo si es un ingreso por impuestos). capex (compras de inmovilizado material), intangible_purchases, dividends_paid y buybacks en positivo.
 - revenue: ingresos totales (en bancos y fintech, "Total revenue" o ingresos por intereses + comisiones si es la línea total). net_income: beneficio del periodo; net_income_parent: atribuible a los accionistas de la sociedad dominante.
 - borrowings: deuda financiera total (préstamos y bonos), solo si aparece como línea; no incluyas depósitos de clientes.
 - currency: código ISO de la moneda de los estados (USD, EUR, BRL…).
@@ -265,6 +265,12 @@ function flatten(p: Extraction["periods"][number]): ExtractedPeriod {
   return out;
 }
 
+/** Impuesto como gasto en positivo (Haiku a veces lo copia entre paréntesis): antes de impuestos − neto. */
+function fixTaxSign(q: ExtractedPeriod): void {
+  const tax = q.income_tax as number | undefined, pre = q.pretax_income as number | undefined, net = q.net_income as number | undefined;
+  if (tax !== undefined && pre !== undefined && net !== undefined && tax !== 0 && Math.abs(-tax - (pre - net)) <= Math.abs(tax) * 0.01) q.income_tax = -tax;
+}
+
 const DUR_OK = (d: number) => (d >= 80 && d <= 100) || (d >= 170 && d <= 190) || (d >= 260 && d <= 280) || (d >= 350 && d <= 380);
 const isoOk = (s: unknown) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(ts(s));
 
@@ -274,7 +280,7 @@ const isoOk = (s: unknown) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.tes
  *  - periodos con fechas válidas y duraciones de 3, 6, 9 o 12 meses;
  *  - cifras en importe (no BPA ni acciones) escritas en el texto (en unidades, miles o millones);
  *  - BPA × acciones medias ≈ beneficio atribuible (±3 %): si no, fuera BPA y acciones de ese periodo;
- *  - al menos una columna de tres meses que termine en `quarterEnd` (±20 días) con beneficio.
+ *  - al menos una columna de tres (o doce) meses que termine en `quarterEnd` (±20 días) con beneficio.
  */
 export function validateExtraction(x: Extraction, text: string, quarterEnd: string): { ok: boolean; reason?: string; periods: ExtractedPeriod[]; dropped: string[] } {
   const dropped: string[] = [];
@@ -297,6 +303,7 @@ export function validateExtraction(x: Extraction, text: string, quarterEnd: stri
       }
       q[k] = v;
     }
+    fixTaxSign(q);
     // BPA frente a beneficio ÷ acciones
     const ni = (q.net_income_parent ?? q.net_income) as number | undefined;
     for (const [eps, sh] of [["eps_diluted", "shares_diluted"], ["eps_basic", "shares_basic"]] as const) {
@@ -314,8 +321,14 @@ export function validateExtraction(x: Extraction, text: string, quarterEnd: stri
     }
     if (Object.keys(q).length > 2) out.push(q);
   }
-  // Trimestre del informe (cierres de 52-53 semanas: hasta 20 días de diferencia con el natural)
-  const main = out.find((p) => Math.abs(ts(p.end) - ts(quarterEnd)) <= 20 * DAY && p.start && Math.round((ts(p.end) - ts(p.start)) / DAY) + 1 <= 100 && (p.net_income_parent !== undefined || p.net_income !== undefined));
+  // Trimestre del informe (cierres de 52-53 semanas: hasta 20 días de diferencia con el natural). El 6-K
+  // del cuarto trimestre puede traer solo las cuentas anuales (NU): vale la columna de 12 meses y el T4
+  // sale de año − nueve meses en normalize
+  const main = out.find((p) => {
+    if (!p.start || Math.abs(ts(p.end) - ts(quarterEnd)) > 20 * DAY) return false;
+    const d = Math.round((ts(p.end) - ts(p.start)) / DAY) + 1;
+    return (d <= 100 || d >= 350) && (p.net_income_parent !== undefined || p.net_income !== undefined);
+  });
   if (!main) return { ok: false, reason: `sin cuenta de resultados de tres meses a ${quarterEnd}`, periods: out, dropped };
   return { ok: true, periods: out, dropped };
 }
@@ -323,7 +336,9 @@ export function validateExtraction(x: Extraction, text: string, quarterEnd: stri
 /** Cifras de un 6-K validado como hechos us-gaap ("10-Q"; las columnas de 12 meses como "10-K"). */
 export function factsFrom6K(periods: ExtractedPeriod[], meta: { accn: string; filed: string }): CompanyFacts["facts"]["us-gaap"] {
   const gaap: CompanyFacts["facts"]["us-gaap"] = {};
-  for (const p of periods) {
+  for (const p0 of periods) {
+    const p = { ...p0 };
+    fixTaxSign(p); // también en lo guardado antes de esta comprobación
     const dur = p.start ? Math.round((ts(p.end) - ts(p.start)) / DAY) + 1 : 0;
     const form = dur >= 350 ? "10-K" : "10-Q";
     for (const [k, def] of Object.entries(FIELD_TAGS)) {
