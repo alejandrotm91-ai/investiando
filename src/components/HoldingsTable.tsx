@@ -3262,9 +3262,9 @@ export default function HoldingsTable({
           onViewModeChange={setFinancialsViewMode}
         />
       ) : viewMode === "table" ? (
-        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl overflow-hidden">
+        <>
           {holdingsTabMode === "basis" && (
-            <div className="flex justify-end mb-3 relative">
+            <nav id="holdings-groupby" aria-label={language === "EN" ? "Group positions" : "Agrupar posiciones"} className="flex justify-end relative" style={{ marginBottom: 8 }}>
               <button
                 type="button"
                 onClick={() => setGroupMenuOpen((o) => !o)}
@@ -3313,8 +3313,9 @@ export default function HoldingsTable({
                   </div>
                 </>
               )}
-            </div>
+            </nav>
           )}
+        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 shadow-2xl overflow-hidden">
           <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -3378,28 +3379,28 @@ export default function HoldingsTable({
                       key={`g-${row.level}-${row.label}-${rowIdx}`}
                       className={sector ? "bg-slate-800/40 text-slate-100" : "bg-slate-800/15 text-slate-300"}
                     >
-                      <td colSpan={2} className={`py-2 ${sector ? "px-1 md:px-2" : "pl-5 md:pl-7 pr-2"} text-[11px] md:text-xs font-bold uppercase tracking-wider`}>
+                      <td colSpan={2} className={`py-1 ${sector ? "px-1 md:px-2" : "pl-5 md:pl-7 pr-2"} text-[11px] md:text-xs font-bold uppercase tracking-wider`}>
                         <span className={sector ? "text-emerald-400" : "text-slate-400"}>{sector ? "■" : "▸"}</span> {row.label}
                         <span className="ml-1.5 font-normal normal-case tracking-normal text-slate-500">
                           ({row.count})
                         </span>
                       </td>
-                      <td className="py-2 px-1 md:px-2 text-right font-mono font-bold text-[11px] md:text-xs">{formatValuation(row.mktValue)}</td>
-                      <td className="py-2 px-1 md:px-2 text-right font-mono text-[11px] md:text-xs">{row.weight.toFixed(1)}%</td>
-                      {showActivity && <td className="py-2 px-1 md:px-2" />}
-                      <td className={`hidden xl:table-cell py-2 px-1 md:px-2 text-right font-mono text-[11px] md:text-xs whitespace-nowrap ${row.dailyPnL >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
+                      <td className="py-1 px-1 md:px-2 text-right font-mono font-bold text-[11px] md:text-xs">{formatValuation(row.mktValue)}</td>
+                      <td className="py-1 px-1 md:px-2 text-right font-mono text-[11px] md:text-xs">{row.weight.toFixed(1)}%</td>
+                      {showActivity && <td className="py-1 px-1 md:px-2" />}
+                      <td className={`hidden xl:table-cell py-1 px-1 md:px-2 text-right font-mono text-[11px] md:text-xs whitespace-nowrap ${row.dailyPnL >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
                         {row.dailyPnL >= 0 ? "+" : ""}
                         {formatStockValue(row.dailyPnL)}
                         {row.mktValue - row.dailyPnL > 0 && (
                           <div className="text-[10px] opacity-80">{formatPercent((row.dailyPnL / (row.mktValue - row.dailyPnL)) * 100)}</div>
                         )}
                       </td>
-                      <td className={`py-2 px-1 md:px-2 text-right font-mono text-[11px] md:text-xs whitespace-nowrap ${up ? "text-emerald-400" : "text-rose-400"}`}>
+                      <td className={`py-1 px-1 md:px-2 text-right font-mono text-[11px] md:text-xs whitespace-nowrap ${up ? "text-emerald-400" : "text-rose-400"}`}>
                         {up ? "+" : ""}
                         {formatStockValue(row.returnAmt)}
                         <div className="text-[10px] opacity-80">{row.cost > 0 ? formatPercent((row.returnAmt / row.cost) * 100) : "—"}</div>
                       </td>
-                      <td className="hidden xl:table-cell py-2 px-1 md:px-2 text-right font-mono text-[11px] md:text-xs text-emerald-400">{row.dividend > 0 ? formatValuation(row.dividend) : "—"}</td>
+                      <td className="hidden xl:table-cell py-1 px-1 md:px-2 text-right font-mono text-[11px] md:text-xs text-emerald-400">{row.dividend > 0 ? formatValuation(row.dividend) : "—"}</td>
                     </tr>
                   );
                 }
@@ -3429,12 +3430,12 @@ export default function HoldingsTable({
                   <React.Fragment key={`${pos.ticker}-${idx}`}>
                     <tr
                       onClick={() => !pos.isCash && setSelectedTicker(selectedTicker === pos.ticker ? null : pos.ticker)}
-                      className={`text-xs md:text-sm hover:bg-slate-800/40 transition-colors ${
+                      className={`text-xs md:text-sm leading-tight hover:bg-slate-800/40 transition-colors ${
                         pos.isCash ? "font-medium cursor-default" : "cursor-pointer"
                       } ${selectedTicker === pos.ticker ? "bg-white/10 backdrop-blur-xl border-y border-white/20 shadow-[0_4px_30px_rgba(0,0,0,0.1)] font-semibold relative z-10" : ""}`}
                     >
                     {/* Ticker Symbol & Name */}
-                    <td className="py-2.5 px-1 md:px-2">
+                    <td className="py-1 px-1 md:px-2">
                       <div className="flex items-center gap-2.5">
                         <CompanyLogo ticker={pos.ticker} name={pos.name} isCash={pos.isCash} size="md" />
                         <div className="flex flex-col">
@@ -3460,7 +3461,7 @@ export default function HoldingsTable({
 
                     {/* Price or Piotroski Score (depending on tab mode) */}
                     {holdingsTabMode !== "valuation" && (
-                      <td className="py-2.5 px-1 md:px-2 text-right font-mono">
+                      <td className="py-1 px-1 md:px-2 text-right font-mono">
                         {pos.isCash ? (
                           "—"
                         ) : holdingsTabMode === "health" ? (
@@ -3481,19 +3482,22 @@ export default function HoldingsTable({
                             </span>
                           </div>
                         ) : (
-                          <div className="flex flex-col items-end gap-0.5 text-white font-mono">
-                            <span>{formatCurrency(pos.price)}</span>
+                          <div className="flex flex-col items-end gap-px text-white font-mono">
+                            {/* PRE/AH a la derecha del precio, fuera del flujo: el precio sigue alineado con el costo medio */}
+                            <span className="relative">
+                              {formatCurrency(pos.price)}
+                              {pos.isAfterHoursPrice && (
+                                <span
+                                  title={`Precio Extended Hours (${getExtendedHoursLabel(pos.marketState)} - ${pos.marketState || "CLOSED"})`}
+                                  className="absolute left-full top-1/2 -translate-y-1/2 ml-1 text-[9px] leading-none px-1 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30 font-sans font-semibold tracking-wide"
+                                >
+                                  {getExtendedHoursLabel(pos.marketState)}
+                                </span>
+                              )}
+                            </span>
                             {holdingsTabMode === "basis" && (
                               <span className="text-[10px] md:text-[11px] text-slate-400" title={language === "EN" ? "Avg cost" : "Costo promedio"}>
                                 {formatCurrency(pos.avgCost)}
-                              </span>
-                            )}
-                            {pos.isAfterHoursPrice && (
-                              <span
-                                title={`Precio Extended Hours (${getExtendedHoursLabel(pos.marketState)} - ${pos.marketState || "CLOSED"})`}
-                                className="text-[9px] px-1 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30 font-sans font-semibold tracking-wide"
-                              >
-                                {getExtendedHoursLabel(pos.marketState)}
                               </span>
                             )}
                           </div>
@@ -3504,7 +3508,7 @@ export default function HoldingsTable({
                     {holdingsTabMode === "basis" ? (
                       <>
                         {/* Market Value */}
-                        <td className="py-2.5 px-1 md:px-2 text-right font-mono font-bold text-white">
+                        <td className="py-1 px-1 md:px-2 text-right font-mono font-bold text-white">
                           {formatValuation(pos.mktValue)}
                           {!pos.isCash && (
                             <div className="text-[10px] md:text-[11px] font-normal text-slate-400" title={language === "EN" ? "Shares" : "Acciones"}>
@@ -3514,13 +3518,13 @@ export default function HoldingsTable({
                         </td>
 
                         {/* Portfolio Weight */}
-                        <td className="py-2.5 px-1 md:px-2 text-right font-mono text-emerald-400 font-bold">
+                        <td className="py-1 px-1 md:px-2 text-right font-mono text-emerald-400 font-bold">
                           {formatNumber(pos.weight, 1)}%
                         </td>
 
                         {/* Actividad 13F (superinversores) */}
                         {showActivity && (
-                          <td className="py-2.5 px-1 md:px-2 text-center">
+                          <td className="py-1 px-1 md:px-2 text-center">
                             {(() => {
                               const b = activityBadge(activityOfPos(pos.ticker), language);
                               return b ? (
@@ -3531,12 +3535,12 @@ export default function HoldingsTable({
                         )}
 
                         {/* Daily P&L */}
-                        <td className="hidden xl:table-cell py-2.5 px-1 md:px-2 text-right font-mono">
+                        <td className="hidden xl:table-cell py-1 px-1 md:px-2 text-right font-mono">
                           {pos.isCash ? (
                             "—"
                           ) : (
                             <span
-                              className={`inline-block px-1 md:px-1.5 py-0.5 rounded-md text-[10px] md:text-xs font-semibold whitespace-nowrap ${
+                              className={`inline-block px-1 md:px-1.5 py-px leading-tight rounded-md text-[10px] md:text-xs font-semibold whitespace-nowrap ${
                                 isDailyPositive
                                   ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
                                   : "bg-rose-500/10 text-rose-400 border border-rose-500/20"
@@ -3547,19 +3551,19 @@ export default function HoldingsTable({
                             </span>
                           )}
                           {!pos.isCash && (
-                            <div className={`mt-0.5 text-[10px] md:text-[11px] font-semibold ${isDailyPositive ? "text-emerald-400" : "text-rose-400"}`}>
+                            <div className={`leading-tight text-[10px] md:text-[11px] font-semibold ${isDailyPositive ? "text-emerald-400" : "text-rose-400"}`}>
                               {formatPercent(pos.chgPct)}
                             </div>
                           )}
                         </td>
 
                         {/* Return $ */}
-                        <td className="py-2.5 px-1 md:px-2 text-right font-mono">
+                        <td className="py-1 px-1 md:px-2 text-right font-mono">
                           {pos.isCash ? (
                             "—"
                           ) : (
                             <span
-                              className={`inline-block px-1 md:px-1.5 py-0.5 rounded-md text-[10px] md:text-xs font-semibold whitespace-nowrap ${
+                              className={`inline-block px-1 md:px-1.5 py-px leading-tight rounded-md text-[10px] md:text-xs font-semibold whitespace-nowrap ${
                                 isTotalPositive
                                   ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20"
                                   : "bg-rose-500/10 text-rose-400 border border-rose-500/20"
@@ -3570,21 +3574,21 @@ export default function HoldingsTable({
                             </span>
                           )}
                           {!pos.isCash && (
-                            <div className={`mt-0.5 text-[10px] md:text-[11px] font-semibold ${isTotalPositive ? "text-emerald-400" : "text-rose-400"}`}>
+                            <div className={`leading-tight text-[10px] md:text-[11px] font-semibold ${isTotalPositive ? "text-emerald-400" : "text-rose-400"}`}>
                               {formatPercent(pos.returnPct)}
                             </div>
                           )}
                         </td>
 
                         {/* Dividend */}
-                        <td className="hidden xl:table-cell py-2.5 px-1 md:px-2 text-right font-mono font-bold text-emerald-400 whitespace-nowrap">
+                        <td className="hidden xl:table-cell py-1 px-1 md:px-2 text-right font-mono font-bold text-emerald-400 whitespace-nowrap">
                           {formatTotalDividend(pos, isReadOnly)}
                         </td>
                       </>
                     ) : holdingsTabMode === "valuation" ? (
                       <>
                         {/* P/E Ratio (ETF: mirando a través de su cartera) */}
-                        <td className="py-2.5 px-1 md:px-2 text-center font-mono text-slate-400" title={multiplesOf(pos).title}>
+                        <td className="py-1 px-1 md:px-2 text-center font-mono text-slate-400" title={multiplesOf(pos).title}>
                           {pos.isCash ? "—" : formatNumber(multiplesOf(pos).pe, 1)}
                           {!pos.isCash && (
                             <div className="text-[10px] md:text-[11px] text-slate-500" title="Fwd P/E">{formatNumber(multiplesOf(pos).fwdPe, 1)}</div>
@@ -3592,12 +3596,12 @@ export default function HoldingsTable({
                         </td>
 
                         {/* PEG Ratio */}
-                        <td className="py-2.5 px-1 md:px-2 text-center font-mono text-slate-400 border-r border-slate-700/50" title={multiplesOf(pos).title}>
+                        <td className="py-1 px-1 md:px-2 text-center font-mono text-slate-400 border-r border-slate-700/50" title={multiplesOf(pos).title}>
                           {pos.isCash ? "—" : formatNumber(multiplesOf(pos).peg, 2)}
                         </td>
 
                         {/* Upside medio / alto de los analistas */}
-                        <td className="py-2.5 px-1 md:px-2 text-center border-r border-slate-700/50">
+                        <td className="py-1 px-1 md:px-2 text-center border-r border-slate-700/50">
                           <div className="flex flex-col items-center gap-1">
                             <UpsidePill value={upsideAvg} />
                             <UpsidePill value={upsideHigh} />
@@ -3605,7 +3609,7 @@ export default function HoldingsTable({
                         </td>
 
                         {/* DCF y su potencial */}
-                        <td className="py-2.5 px-1 md:px-2 text-right font-mono text-slate-300 whitespace-nowrap border-r border-slate-700/50">
+                        <td className="py-1 px-1 md:px-2 text-right font-mono text-slate-300 whitespace-nowrap border-r border-slate-700/50">
                           <div className="flex flex-col items-end gap-1">
                             <ValueCell loading={!pos.isCash && valLoading && !valuationByTicker[pos.ticker.toUpperCase()]} value={pos.isCash ? null : valuationByTicker[pos.ticker.toUpperCase()]?.dcf ?? null} format={formatCurrency} />
                             <UpsidePill value={upsideOf(pos.isCash ? null : valuationByTicker[pos.ticker.toUpperCase()]?.dcf ?? null, pos.price)} />
@@ -3613,7 +3617,7 @@ export default function HoldingsTable({
                         </td>
 
                         {/* Valor razonable por múltiplos y su potencial */}
-                        <td className="py-2.5 px-1 md:px-2 text-right font-mono text-slate-300 whitespace-nowrap border-r border-slate-700/50" title={valuationByTicker[pos.ticker.toUpperCase()]?.fvMultiple ? `${language === "EN" ? "Median P/E" : "PER mediano"} ${valuationByTicker[pos.ticker.toUpperCase()]!.fvMultiple!.toFixed(1)}×` : undefined}>
+                        <td className="py-1 px-1 md:px-2 text-right font-mono text-slate-300 whitespace-nowrap border-r border-slate-700/50" title={valuationByTicker[pos.ticker.toUpperCase()]?.fvMultiple ? `${language === "EN" ? "Median P/E" : "PER mediano"} ${valuationByTicker[pos.ticker.toUpperCase()]!.fvMultiple!.toFixed(1)}×` : undefined}>
                           <div className="flex flex-col items-end gap-1">
                             <ValueCell loading={!pos.isCash && valLoading && !valuationByTicker[pos.ticker.toUpperCase()]} value={pos.isCash ? null : valuationByTicker[pos.ticker.toUpperCase()]?.fv ?? null} format={formatCurrency} />
                             <UpsidePill value={upsideOf(pos.isCash ? null : valuationByTicker[pos.ticker.toUpperCase()]?.fv ?? null, pos.price)} />
@@ -3621,21 +3625,21 @@ export default function HoldingsTable({
                         </td>
 
                         {/* Medias de 200 y 50 sesiones */}
-                        <td className="py-2.5 px-1 md:px-2 text-right font-mono text-slate-300 whitespace-nowrap">
+                        <td className="py-1 px-1 md:px-2 text-right font-mono text-slate-300 whitespace-nowrap">
                           {maStack(pos)}
                         </td>
                       </>
                     ) : (
                       <>
                         {/* Score */}
-                        <td className="py-2.5 px-1 md:px-2 text-center">
+                        <td className="py-1 px-1 md:px-2 text-center">
                           <span className={`inline-block px-2 py-1 rounded text-xs font-black ${getScoreBgClass(scoredRow?.scores?.balanced ?? null)}`}>
                             {typeof scoredRow?.scores?.balanced === "number" ? scoredRow.scores.balanced.toFixed(0) : "—"}
                           </span>
                         </td>
 
                         {/* Growth */}
-                        <td className="py-2.5 px-1 md:px-2 text-center group relative cursor-help">
+                        <td className="py-1 px-1 md:px-2 text-center group relative cursor-help">
                           <HealthMetricsTooltip
                             title={language === "ES" ? "Crecimiento" : "Growth"}
                             metrics={[
@@ -3661,7 +3665,7 @@ export default function HoldingsTable({
                         </td>
 
                         {/* Quality */}
-                        <td className="py-2.5 px-1 md:px-2 text-center group relative cursor-help">
+                        <td className="py-1 px-1 md:px-2 text-center group relative cursor-help">
                           <HealthMetricsTooltip
                             title={language === "ES" ? "Calidad" : "Quality"}
                             metrics={[
@@ -3688,7 +3692,7 @@ export default function HoldingsTable({
                         </td>
 
                         {/* Stability */}
-                        <td className="py-2.5 px-1 md:px-2 text-center group relative cursor-help">
+                        <td className="py-1 px-1 md:px-2 text-center group relative cursor-help">
                           <HealthMetricsTooltip
                             title={language === "ES" ? "Estabilidad" : "Stability"}
                             metrics={[
@@ -3715,7 +3719,7 @@ export default function HoldingsTable({
                         </td>
 
                         {/* Valuation */}
-                        <td className="py-2.5 px-1 md:px-2 text-center group relative cursor-help">
+                        <td className="py-1 px-1 md:px-2 text-center group relative cursor-help">
                           <HealthMetricsTooltip
                             title={language === "ES" ? "Valoración" : "Valuation"}
                             align="right"
@@ -3743,7 +3747,7 @@ export default function HoldingsTable({
                         </td>
 
                         {/* Type */}
-                        <td className="py-2.5 px-1 md:px-2 text-left">
+                        <td className="py-1 px-1 md:px-2 text-left">
                           {pos.isCash ? (
                             <span className="text-[11px] font-bold text-slate-500 bg-slate-900 px-2 py-1 rounded border border-slate-800 block w-max truncate max-w-[150px]">
                               —
@@ -3760,7 +3764,7 @@ export default function HoldingsTable({
                           )}
                         </td>
                         {/* Medias: por debajo de 1280 px solo en la vista Valuation */}
-                        <td className="py-2.5 px-1 md:px-2 text-center hidden xl:table-cell">
+                        <td className="py-1 px-1 md:px-2 text-center hidden xl:table-cell">
                           {maStack(pos, false)}
                         </td>
                       </>
@@ -3846,6 +3850,7 @@ export default function HoldingsTable({
           </table>
           </div>
         </div>
+        </>
       ) : (
         /* Cards Grid View */
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
