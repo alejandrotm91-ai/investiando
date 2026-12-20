@@ -53,7 +53,8 @@ export function mergeSecWithYahoo(sec: SecPeriod[], yahoo: any[]): any[] {
   yahoo.forEach((y, i) => {
     if (used.has(i)) return;
     const t = ts(y.date);
-    if (t > newest + TOLERANCE_MS || t < oldest - TOLERANCE_MS) merged.push({ ...y, source: "yahoo" });
+    // Fecha como "AAAA-MM-DD", igual que las de la SEC (Yahoo da Date y quien ordena usa localeCompare)
+    if (t > newest + TOLERANCE_MS || t < oldest - TOLERANCE_MS) merged.push({ ...y, date: Number.isFinite(t) ? new Date(t).toISOString().slice(0, 10) : y.date, source: "yahoo" });
   });
   return merged.sort((a, b) => ts(b.date) - ts(a.date));
 }

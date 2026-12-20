@@ -2840,8 +2840,8 @@ Respond strictly with valid JSON conforming to this schema:
         cash: (num(p.cashAndCashEquivalents) ?? 0) + (num(p.shortTermInvestments) ?? 0),
         shares: num(p.ordinarySharesNumber) ?? num(p.dilutedAverageShares),
       });
-      const annual: any[] = [...((fin?.annualAll?.length ? fin.annualAll : fin?.annual) ?? [])].sort((a, b) => a.date.localeCompare(b.date));
-      const quarterly: any[] = [...((fin?.quarterlyAll?.length ? fin.quarterlyAll : fin?.quarterly) ?? [])].sort((a, b) => a.date.localeCompare(b.date));
+      const annual: any[] = [...((fin?.annualAll?.length ? fin.annualAll : fin?.annual) ?? [])].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+      const quarterly: any[] = [...((fin?.quarterlyAll?.length ? fin.quarterlyAll : fin?.quarterly) ?? [])].sort((a, b) => String(a.date).localeCompare(String(b.date)));
       // Desde cuándo es pública una cifra: fecha del informe original de la SEC si es razonable
       // (entre el cierre y 4 meses después); si no, cierre + 45 días (anual: + 60)
       const publicFrom = (p: any, lagDays: number) => {
