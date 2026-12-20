@@ -1461,19 +1461,6 @@ export default function SummaryDashboard({
         </div>
       </div>
 
-      {/* Stock Matrix: crecimiento del BPA frente a variación del precio de las acciones de la cartera
-          (section, no div, para no mover las reglas posicionales de modo claro de index.css) */}
-      {matrixTickers.length > 0 && (
-        <PortfolioStockMatrix
-          inline
-          tickers={matrixTickers}
-          language={language === "EN" ? "EN" : "ES"}
-          theme={theme === "dark" ? "dark" : "light"}
-          onPick={onSelectTickerForChart}
-          className="bg-slate-900 border border-slate-800 rounded-3xl p-4 sm:p-6 shadow-2xl"
-        />
-      )}
-
       {/* Performance & Metrics Panel */}
       {sortedPositions.length > 0 && (
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6" id="performance-metrics-panel">
@@ -1747,6 +1734,19 @@ export default function SummaryDashboard({
             </div>
           </div>
         </div>
+      )}
+
+      {/* Stock Matrix (debajo de Benchmark y sectores): crecimiento del BPA frente a variación del precio de las acciones de la cartera
+          (section, no div, para no mover las reglas posicionales de modo claro de index.css) */}
+      {matrixTickers.length > 0 && (
+        <PortfolioStockMatrix
+          inline
+          tickers={matrixTickers}
+          language={language === "EN" ? "EN" : "ES"}
+          theme={theme === "dark" ? "dark" : "light"}
+          onPick={onSelectTickerForChart}
+          className="bg-slate-900 border border-slate-800 rounded-3xl p-4 sm:p-6 shadow-2xl"
+        />
       )}
 
       {/* Mobile / Tap Dynamics Modal for Daily Dynamics (Suben / Bajan) */}
