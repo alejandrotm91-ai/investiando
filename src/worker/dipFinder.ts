@@ -17,7 +17,7 @@ import { latest13F } from "./sec/superinvestors13f";
 import { SUPERINVESTORS } from "../data/superinvestors";
 import { TICKER_CLASSIFICATION } from "../data/tickerClassification";
 import { gicsSector } from "../utils/scoreMetrics";
-import { computeDipBase, scoreDip, liveStats, type ChartInput, type DipBase, type DipRow } from "./dipCore";
+import { DIP_BASE_VERSION, computeDipBase, scoreDip, liveStats, type ChartInput, type DipBase, type DipRow } from "./dipCore";
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 const HOUR = 3600000;
@@ -86,10 +86,11 @@ export async function runDipCron(db: D1Database, max = 30): Promise<Record<strin
          AND (d.ticker IS NULL
            OR (d.error IS NULL AND d.computed_at < ?)
            OR (d.error IS NOT NULL AND d.computed_at < ?)
-           OR (c.synced_at > COALESCE(d.sec_synced_at, 0) AND d.computed_at < ?))
+           OR (c.synced_at > COALESCE(d.sec_synced_at, 0) AND d.computed_at < ?)
+           OR (d.error IS NULL AND d.data IS NOT NULL AND COALESCE(json_extract(d.data, '$.v'), 0) < ?))
        ORDER BY COALESCE(d.computed_at, 0) ASC LIMIT ?`,
     )
-    .bind(now - 20 * HOUR, now - 3 * HOUR, now - HOUR, max)
+    .bind(now - 20 * HOUR, now - 3 * HOUR, now - HOUR, DIP_BASE_VERSION, max)
     .all<{ ticker: string }>();
   const list = (rows.results || []).map((r) => r.ticker);
   let ok = 0;

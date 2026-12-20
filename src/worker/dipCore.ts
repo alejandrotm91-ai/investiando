@@ -16,7 +16,7 @@ const num = (v: any): number | undefined => (typeof v === "number" && Number.isF
 const r2 = (v: number | undefined | null, k = 2): number | null => (v === undefined || v === null || !Number.isFinite(v) ? null : Number(v.toFixed(k)));
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-export const DIP_BASE_VERSION = 1;
+export const DIP_BASE_VERSION = 2;
 export const HISTORY_MONTHS = 120;
 
 export type Series = (number | null)[];
@@ -92,9 +92,21 @@ export function computeDipBase(input: {
 }): DipBase | null {
   const now = input.now ?? Date.now();
   const splits = input.chart.splits || [];
-  const quarterly = adjustForSplits(input.quarterly || [], splits).filter((p: any) => p?.date).sort((a: any, b: any) => a.date.localeCompare(b.date));
-  const annual = adjustForSplits(input.annual || [], splits).filter((p: any) => p?.date).sort((a: any, b: any) => a.date.localeCompare(b.date));
+  const quarterly = adjustForSplits(input.quarterly || [], splits).filter((p: any) => p?.date).map((p: any) => ({ ...p })).sort((a: any, b: any) => a.date.localeCompare(b.date));
+  const annual = adjustForSplits(input.annual || [], splits).filter((p: any) => p?.date).map((p: any) => ({ ...p })).sort((a: any, b: any) => a.date.localeCompare(b.date));
   if (quarterly.length < 4) return null;
+  // Empresas que solo publican cifras básicas (ExxonMobil, Berkshire) y trimestres sin BPA (T4 sin acciones):
+  // BPA diluido ← básico ← beneficio ÷ acciones medias
+  for (const p of [...quarterly, ...annual] as any[]) {
+    if (num(p.dilutedAverageShares) === undefined && num(p.basicAverageShares) !== undefined) p.dilutedAverageShares = p.basicAverageShares;
+    if (num(p.dilutedEPS) === undefined && num(p.basicEPS) !== undefined) p.dilutedEPS = p.basicEPS;
+  }
+  for (let i = 0; i < quarterly.length; i++) {
+    const p: any = quarterly[i];
+    if (num(p.dilutedEPS) !== undefined || num(p.netIncome) === undefined) continue;
+    const sh = num(p.dilutedAverageShares) ?? num(quarterly[i - 1]?.dilutedAverageShares) ?? num(quarterly[i + 1]?.dilutedAverageShares);
+    if (sh) p.dilutedEPS = p.netIncome / sh;
+  }
 
   // Desde cuándo es pública una cifra: fecha del informe (entre el cierre y 4 meses después) o cierre + 45/60 días
   const publicFrom = (p: any, lag: number) => {
