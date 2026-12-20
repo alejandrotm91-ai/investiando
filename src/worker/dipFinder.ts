@@ -18,6 +18,7 @@ import { SUPERINVESTORS } from "../data/superinvestors";
 import { TICKER_CLASSIFICATION } from "../data/tickerClassification";
 import { gicsSector } from "../utils/scoreMetrics";
 import { DIP_BASE_VERSION, computeDipBase, scoreDip, liveStats, type ChartInput, type DipBase, type DipRow } from "./dipCore";
+import { SEC_UNIVERSE } from "./sec/universe";
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 const HOUR = 3600000;
@@ -178,8 +179,13 @@ async function computeRows(db: D1Database, tickers: string[], bases: Map<string,
   const prepared: { base: DipBase; price: number; closes: number[]; high52?: number; stale: boolean }[] = [];
   const recompute: string[] = [];
   for (const t of tickers) {
-    const b = bases.get(t)?.base;
+    let b = bases.get(t)?.base;
     if (!b) continue;
+    // Bases calculadas antes de que su ticker tuviera clasificación
+    if (!b.sector) {
+      const s = gicsSector(classOf(t)?.sector);
+      if (s) b = { ...b, sector: s };
+    }
     const q = prices.get(t);
     const price = q?.regularMarketPrice ?? b.priceAt ?? 0;
     if (!(price > 0)) continue;
@@ -201,10 +207,14 @@ async function computeRows(db: D1Database, tickers: string[], bases: Map<string,
   }
   const rows = prepared.map((p) => {
     const row = scoreDip(p.base, { price: p.price, closes: p.closes, high52: p.high52 }, { sectorMed3m: p.base.sector ? med![p.base.sector] ?? null : null, smart: smart.get(p.base.ticker) });
-    return p.stale ? { ...row, priceStale: true } : row;
+    // rank: puesto por capitalización en el universo (grupos "Top 15 por sector" de la vista)
+    const withRank = { ...row, rank: UNIVERSE_RANK.get(p.base.ticker) ?? null };
+    return p.stale ? { ...withRank, priceStale: true } : withRank;
   });
   return { rows, sectorMed: med, recompute };
 }
+
+const UNIVERSE_RANK = new Map(SEC_UNIVERSE.map((u, i) => [u.ticker, i + 1]));
 
 export const dipRoutes = new Hono<AppEnv>();
 

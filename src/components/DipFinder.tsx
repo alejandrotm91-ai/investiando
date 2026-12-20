@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Loader2, Search, Info, ChevronDown, ChevronUp, X, Plus, ArrowUpRight, TrendingDown, ShieldAlert, Sparkles, Users } from "lucide-react";
+import { Loader2, Search, Info, ChevronDown, ChevronUp, X, Plus, ArrowUpRight, TrendingDown, ShieldAlert, Sparkles, Users, Cpu, Radio, ShoppingBag, ShoppingCart, HeartPulse, Landmark, Factory, Flame, Pickaxe, Zap, Building2, type LucideIcon } from "lucide-react";
 import EarningsPriceScatter, { type ScatterPoint } from "./EarningsPriceScatter";
 import { CompanyLogo } from "./HoldingsTable";
 
@@ -37,6 +37,7 @@ interface Row {
   fin: boolean;
   extra?: boolean;
   priceStale?: boolean;
+  rank?: number | null;
 }
 interface Resp { asOf: string; universe: number | null; analyzed: number; rows: Row[]; pending: string[]; missing: string[]; sectorMed3m: Record<string, number> }
 
@@ -69,6 +70,25 @@ const niceName = (n: string | null) =>
   !n || n !== n.toUpperCase() ? n : n.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase()).replace(/\b(Inc|Corp|Co|Ltd|Plc|Nv|Sa|Ag)\b/g, (m) => (m === "Nv" || m === "Sa" || m === "Ag" ? m.toUpperCase() : m));
 const pct = (v: number | null | undefined, d = 0) => (v === null || v === undefined || !Number.isFinite(v) ? "—" : `${v > 0 ? "+" : ""}${(v * 100).toFixed(d)}%`);
 const fx = (v: number | null | undefined, d = 1) => (v === null || v === undefined || !Number.isFinite(v) ? "—" : v.toFixed(d));
+
+// Grupos rápidos del mapa: los 11 sectores GICS en orden de peso en el S&P 500, con nombre corto,
+// icono y color propio por tema (en estilos en línea: las reglas de modo claro de index.css no les llegan).
+const SECTORS: { key: string; es: string; en: string; icon: LucideIcon; dark: string; light: string }[] = [
+  { key: "Technology", es: "Tecnología", en: "Tech", icon: Cpu, dark: "#60a5fa", light: "#2563eb" },
+  { key: "Financials", es: "Finanzas", en: "Financials", icon: Landmark, dark: "#34d399", light: "#047857" },
+  { key: "Consumer Discretionary", es: "Consumo discr.", en: "Discretionary", icon: ShoppingBag, dark: "#fbbf24", light: "#b45309" },
+  { key: "Communication Services", es: "Comunicación", en: "Communication", icon: Radio, dark: "#a78bfa", light: "#7c3aed" },
+  { key: "Healthcare", es: "Salud", en: "Health Care", icon: HeartPulse, dark: "#f472b6", light: "#be185d" },
+  { key: "Industrials", es: "Industria", en: "Industrials", icon: Factory, dark: "#a1a1aa", light: "#52525b" },
+  { key: "Consumer Staples", es: "Consumo básico", en: "Staples", icon: ShoppingCart, dark: "#a3e635", light: "#4d7c0f" },
+  { key: "Energy", es: "Energía", en: "Energy", icon: Flame, dark: "#fb923c", light: "#c2410c" },
+  { key: "Utilities", es: "Eléctricas", en: "Utilities", icon: Zap, dark: "#38bdf8", light: "#0369a1" },
+  { key: "Real Estate", es: "Inmobiliario", en: "Real Estate", icon: Building2, dark: "#f87171", light: "#b91c1c" },
+  { key: "Materials", es: "Materiales", en: "Materials", icon: Pickaxe, dark: "#2dd4bf", light: "#0f766e" },
+];
+const SECTOR_BY_KEY = new Map(SECTORS.map((s) => [s.key, s]));
+const MAG7 = ["AAPL", "MSFT", "GOOGL", "AMZN", "NVDA", "META", "TSLA"];
+const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((t) => b.includes(t));
 
 type YWin = "m1" | "m3" | "m6" | "y1";
 type XBasis = "q" | "ttm";
@@ -258,6 +278,18 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
     save(SEL_KEY, next);
   };
   const toggle = (t: string) => setSelection(selection.includes(t) ? selection.filter((x) => x !== t) : [...selection, t]);
+
+  // Grupos: Top 8 en dip, MAG 7 y las 15 mayores por capitalización de cada sector (con cuántas están en dip)
+  const groups = useMemo(() => {
+    const bySector = new Map<string, Row[]>();
+    for (const r of universeRows) if (r.sector) (bySector.get(r.sector) ?? bySector.set(r.sector, []).get(r.sector)!).push(r);
+    const sectorGroups = SECTORS.map((s) => {
+      const top = (bySector.get(s.key) ?? []).slice().sort((a, b) => (a.rank ?? 9999) - (b.rank ?? 9999)).slice(0, 15);
+      return { ...s, tickers: top.map((r) => r.t), dips: top.filter((r) => r.isDip).length };
+    }).filter((g) => g.tickers.length > 0);
+    const mag7 = MAG7.filter((t) => byT.has(t));
+    return { sectorGroups, mag7, mag7Dips: mag7.filter((t) => byT.get(t)?.isDip).length };
+  }, [universeRows, byT]);
 
   const filtered = useMemo(() => {
     const qq = q.trim().toLowerCase();
@@ -507,14 +539,21 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
                     <Plus size={13} /> {T.add}
                   </button>
                 </form>
-                <button type="button" onClick={() => setSelection(defaultSel)} className="px-3 py-1.5 rounded-xl text-xs font-bold border border-theme-border text-theme-text-bright hover:bg-theme-input cursor-pointer">
-                  {T.top}
-                </button>
                 <button type="button" onClick={() => setSelection([])} className="px-3 py-1.5 rounded-xl text-xs font-bold border border-theme-border text-theme-text-muted hover:text-theme-text-bright cursor-pointer">
                   {T.clear}
                 </button>
               </div>
             </div>
+            <GroupPicker
+              es={es}
+              light={light}
+              selection={selection}
+              top8={defaultSel}
+              mag7={groups.mag7}
+              mag7Dips={groups.mag7Dips}
+              sectors={groups.sectorGroups}
+              onPick={setSelection}
+            />
             {selection.length > 0 && (
               <div className="flex flex-wrap gap-1.5 mb-3">
                 {selection.map((t) => (
@@ -571,7 +610,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
                 <select value={sector} onChange={(e) => setSector(e.target.value)} className="bg-theme-input border border-theme-border rounded-xl px-2.5 py-1.5 text-xs text-theme-text-bright outline-none cursor-pointer">
                   <option value="">{T.allSectors}</option>
                   {sectors.map((s) => (
-                    <option key={s} value={s}>{s}</option>
+                    <option key={s} value={s}>{es ? SECTOR_BY_KEY.get(s)?.es ?? s : s}</option>
                   ))}
                 </select>
                 <select value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} className="bg-theme-input border border-theme-border rounded-xl px-2.5 py-1.5 text-xs text-theme-text-bright outline-none cursor-pointer" aria-label={T.sort}>
@@ -753,5 +792,130 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
         </>
       )}
     </div>
+  );
+}
+
+// Selector de grupos del mapa. Dos accesos destacados (Top 8 en dip y MAG 7) y, separados, los 11
+// sectores como chips con icono de su color; cada chip lleva cuántas de sus 15 mayores están en dip.
+// El grupo activo es el que coincide exactamente con la selección actual (aria-pressed).
+function GroupPicker({
+  es,
+  light,
+  selection,
+  top8,
+  mag7,
+  mag7Dips,
+  sectors,
+  onPick,
+}: {
+  es: boolean;
+  light: boolean;
+  selection: string[];
+  top8: string[];
+  mag7: string[];
+  mag7Dips: number;
+  sectors: { key: string; es: string; en: string; icon: LucideIcon; dark: string; light: string; tickers: string[]; dips: number }[];
+  onPick: (t: string[]) => void;
+}) {
+  const emerald = light ? "#047857" : "#34d399";
+  const panelBg = light ? "#f7f5ef" : "rgba(148,163,184,0.05)";
+  const panelBorder = light ? "#e7e3d8" : "rgba(148,163,184,0.14)";
+  const chipBg = light ? "#ffffff" : "rgba(15,23,42,0.55)";
+  const chipBorder = light ? "#e2ddd0" : "rgba(148,163,184,0.18)";
+  const press = "transition-[background-color,border-color,color,transform] duration-150 ease-out active:scale-[0.97] cursor-pointer";
+
+  const featured = [
+    { id: "top8", icon: TrendingDown, title: es ? "Top 8 en dip" : "Top 8 dips", sub: es ? "Mayor Dip Score" : "Highest Dip Score", tickers: top8, dips: top8.length },
+    { id: "mag7", icon: Sparkles, title: "MAG 7", sub: es ? "7 magníficas" : "Magnificent 7", tickers: mag7, dips: mag7Dips },
+  ];
+
+  return (
+    <section className="mb-4 rounded-2xl p-2.5 sm:p-3" style={{ background: panelBg, border: `1px solid ${panelBorder}` }} aria-label={es ? "Grupos" : "Groups"}>
+      <div className="flex flex-col lg:flex-row gap-2.5 lg:gap-3">
+        <div className="shrink-0 lg:w-[212px]">
+          <div className="mb-1.5 px-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-theme-text-muted">{es ? "Destacados" : "Featured"}</div>
+          <div className="grid grid-cols-2 lg:grid-cols-1 gap-1.5">
+          {featured.map((g) => {
+            const on = g.tickers.length > 0 && sameSet(selection, g.tickers);
+            const Icon = g.icon;
+            return (
+              <button
+                key={g.id}
+                type="button"
+                aria-pressed={on}
+                disabled={!g.tickers.length}
+                onClick={() => onPick(g.tickers)}
+                className={`${press} flex items-center gap-2.5 text-left rounded-xl pl-2 pr-3 py-1.5 min-w-0 disabled:opacity-40 disabled:cursor-default`}
+                style={{
+                  background: on ? (light ? "#ecfdf5" : "rgba(52,211,153,0.12)") : chipBg,
+                  border: `1px solid ${on ? (light ? "#6ee7b7" : "rgba(52,211,153,0.45)") : chipBorder}`,
+                }}
+              >
+                <span
+                  className="flex items-center justify-center w-7 h-7 rounded-lg shrink-0"
+                  style={{ background: on ? emerald : light ? "#f1efe8" : "rgba(148,163,184,0.12)", color: on ? (light ? "#fff" : "#052e1c") : emerald }}
+                >
+                  <Icon size={14} strokeWidth={2.4} />
+                </span>
+                <span className="flex flex-col leading-tight min-w-0">
+                  <span className="text-[12px] font-bold text-theme-text-bright whitespace-nowrap">{g.title}</span>
+                  <span className="text-[10px] text-theme-text-muted truncate">
+                    {g.id === "mag7" ? `${g.sub} · ${g.dips} ${es ? "en dip" : "in dip"}` : g.sub}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+          </div>
+        </div>
+
+        <div className="hidden lg:block w-px self-stretch" style={{ background: panelBorder }} />
+
+        <div className="min-w-0 flex-1">
+          <div className="flex items-baseline justify-between gap-2 mb-1.5 px-0.5">
+            <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-theme-text-muted">{es ? "Top 15 por sector" : "Top 15 by sector"}</span>
+            <span className="text-[10px] text-theme-text-muted inline-flex items-center gap-1">
+              <span className="inline-block w-1.5 h-1.5 rounded-full" style={{ background: emerald }} />
+              {es ? "nº en dip" : "# in dip"}
+            </span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            {sectors.map((g) => {
+              const on = sameSet(selection, g.tickers);
+              const hue = light ? g.light : g.dark;
+              const Icon = g.icon;
+              return (
+                <button
+                  key={g.key}
+                  type="button"
+                  aria-pressed={on}
+                  onClick={() => onPick(g.tickers)}
+                  title={`${es ? g.es : g.en}: ${g.tickers.length} ${es ? "mayores por capitalización" : "largest by market cap"} · ${g.dips} ${es ? "en dip" : "in dip"}`}
+                  className={`${press} inline-flex items-center gap-1.5 h-8 pl-2 pr-1.5 rounded-xl text-[11.5px] font-semibold whitespace-nowrap`}
+                  style={{
+                    background: on ? `${hue}${light ? "14" : "22"}` : chipBg,
+                    border: `1px solid ${on ? `${hue}${light ? "66" : "80"}` : chipBorder}`,
+                    color: on ? (light ? "#1c1917" : "#f8fafc") : undefined,
+                  }}
+                >
+                  <Icon size={13} strokeWidth={2.3} style={{ color: hue }} />
+                  <span className={on ? "" : "text-theme-text-bright"}>{es ? g.es : g.en}</span>
+                  <span
+                    className="ml-0.5 min-w-[18px] h-[18px] px-1 rounded-md text-[10px] font-bold tabular-nums flex items-center justify-center"
+                    style={
+                      g.dips > 0
+                        ? { background: light ? "#d1fae5" : "rgba(52,211,153,0.16)", color: emerald }
+                        : { background: light ? "#f1efe8" : "rgba(148,163,184,0.12)", color: light ? "#a8a29e" : "#64748b" }
+                    }
+                  >
+                    {g.dips}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </div>
+      </div>
+    </section>
   );
 }
