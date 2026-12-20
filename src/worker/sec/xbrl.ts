@@ -40,14 +40,15 @@ function contextsAndUnits(xml: string): { ctx: Map<string, Ctx>; units: Map<stri
   return { ctx, units };
 }
 
-export function parseXbrlInstance(xml: string, meta: { accn: string; form: string; filed: string }): CompanyFacts["facts"] {
+/** Cifras sin dimensiones de una instancia XBRL: us-gaap y, si se pide, ifrs-full (20-F de extranjeras). */
+export function parseXbrlInstance(xml: string, meta: { accn: string; form: string; filed: string }, namespaces: string[] = ["us-gaap"]): CompanyFacts["facts"] {
   const { ctx, units } = contextsAndUnits(xml);
-  // Cifras us-gaap
   const facts: CompanyFacts["facts"] = { "us-gaap": {} };
-  const gaap = facts["us-gaap"];
-  const factRe = /<us-gaap:(\w+)\b([^>]*?)(?:\/>|>([^<]*)<\/us-gaap:\1>)/g;
+  const ns = namespaces.map((n) => n.replace(/-/g, "\\-")).join("|");
+  const factRe = new RegExp(`<(${ns}):(\\w+)\\b([^>]*?)(?:\\/>|>([^<]*)<\\/\\1:\\2>)`, "g");
   for (const m of xml.matchAll(factRe)) {
-    const [, tag, attrs, raw] = m;
+    const [, prefix, tag, attrs, raw] = m;
+    const gaap = (facts[prefix] ||= {});
     if (raw === undefined || /xsi:nil="true"/.test(attrs)) continue;
     const c = ctx.get(attr(attrs, "contextRef") ?? "");
     const unit = units.get(attr(attrs, "unitRef") ?? "");

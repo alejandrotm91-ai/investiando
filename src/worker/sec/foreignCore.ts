@@ -1,0 +1,338 @@
+// Empresas extranjeras (20-F + 6-K): cálculo puro, sin red ni base de datos (se prueba con informes reales).
+//
+// Las extranjeras no presentan 10-K/10-Q. Su informe anual es el 20-F (o 40-F), con XBRL en la taxonomía
+// IFRS (ifrs-full) o us-gaap; los trimestres van en 6-K, documentos HTML sin XBRL (NU: "nufs3q26_6k.htm",
+// estados financieros intermedios completos). Para reutilizar normalize.ts tal cual, todo se traduce a
+// cifras us-gaap con los formularios que normalize entiende: el 20-F como "10-K" y los 6-K como "10-Q"
+// (o "10-K" en las columnas de 12 meses del 6-K del cuarto trimestre, que el 20-F sustituye al llegar).
+// Después, foreign.ts devuelve a cada periodo su formulario real (20-F / 6-K).
+//
+// Solo cifras en dólares: los precios son de la acción o el ADR en EE. UU. y sin conversión de moneda ni
+// ratio del ADR el P/E saldría mal (TSMC en TWD con 5 acciones por ADR, ASML en EUR…).
+
+import type { CompanyFacts, SecFact } from "./normalize";
+import { appearsInText } from "./earnings";
+
+// ---------------------------------------------------------------- 20-F: IFRS → us-gaap
+
+/** Etiqueta IFRS → etiqueta us-gaap que normalize.ts ya lee. */
+export const IFRS_TO_GAAP: Record<string, string> = {
+  Revenue: "Revenues",
+  RevenueFromContractsWithCustomers: "RevenueFromContractWithCustomerExcludingAssessedTax",
+  CostOfSales: "CostOfRevenue",
+  GrossProfit: "GrossProfit",
+  ProfitLossFromOperatingActivities: "OperatingIncomeLoss",
+  ProfitLossBeforeTax: "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest",
+  IncomeTaxExpenseContinuingOperations: "IncomeTaxExpenseBenefit",
+  ProfitLoss: "ProfitLoss",
+  ProfitLossAttributableToOwnersOfParent: "NetIncomeLoss",
+  BasicEarningsLossPerShare: "EarningsPerShareBasic",
+  DilutedEarningsLossPerShare: "EarningsPerShareDiluted",
+  WeightedAverageShares: "WeightedAverageNumberOfSharesOutstandingBasic",
+  AdjustedWeightedAverageShares: "WeightedAverageNumberOfDilutedSharesOutstanding",
+  DepreciationAndAmortisationExpense: "DepreciationDepletionAndAmortization",
+  AdjustmentsForDepreciationAndAmortisationExpense: "DepreciationAndAmortization",
+  AdjustmentsForSharebasedPayments: "ShareBasedCompensation",
+  CashFlowsFromUsedInOperatingActivities: "NetCashProvidedByUsedInOperatingActivities",
+  CashFlowsFromUsedInInvestingActivities: "NetCashProvidedByUsedInInvestingActivities",
+  CashFlowsFromUsedInFinancingActivities: "NetCashProvidedByUsedInFinancingActivities",
+  PurchaseOfPropertyPlantAndEquipmentClassifiedAsInvestingActivities: "PaymentsToAcquirePropertyPlantAndEquipment",
+  PurchaseOfIntangibleAssetsClassifiedAsInvestingActivities: "PaymentsToAcquireIntangibleAssets",
+  DividendsPaidClassifiedAsFinancingActivities: "PaymentsOfDividends",
+  PaymentsToAcquireOrRedeemEntitysShares: "PaymentsForRepurchaseOfCommonStock",
+  CashAndCashEquivalents: "CashAndCashEquivalentsAtCarryingValue",
+  CurrentAssets: "AssetsCurrent",
+  Assets: "Assets",
+  CurrentLiabilities: "LiabilitiesCurrent",
+  Liabilities: "Liabilities",
+  Inventories: "InventoryNet",
+  TradeAndOtherCurrentReceivables: "AccountsReceivableNetCurrent",
+  TradeAndOtherCurrentPayables: "AccountsPayableCurrent",
+  PropertyPlantAndEquipment: "PropertyPlantAndEquipmentNet",
+  Goodwill: "Goodwill",
+  IntangibleAssetsOtherThanGoodwill: "IntangibleAssetsNetExcludingGoodwill",
+  EquityAttributableToOwnersOfParent: "StockholdersEquity",
+  Equity: "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest",
+  NoncontrollingInterests: "MinorityInterest",
+  NumberOfSharesOutstanding: "CommonStockSharesOutstanding",
+  Borrowings: "LongTermDebt",
+};
+
+const ANNUAL_FORMS: Record<string, string> = { "20-F": "10-K", "20-F/A": "10-K/A", "40-F": "10-K", "40-F/A": "10-K/A" };
+
+/**
+ * Cifras del 20-F/40-F (companyfacts o XBRL del propio informe) como cifras us-gaap de un "10-K".
+ * Solo unidades en dólares. Devuelve además accn → formulario real.
+ */
+export function annualFactsFromForeign(facts: CompanyFacts["facts"]): { gaap: CompanyFacts["facts"]["us-gaap"]; forms: Map<string, string> } {
+  const gaap: CompanyFacts["facts"]["us-gaap"] = {};
+  const forms = new Map<string, string>();
+  const add = (tag: string, unit: string, f: SecFact) => {
+    const form = ANNUAL_FORMS[f.form];
+    if (!form || typeof f.val !== "number") return;
+    // Cifras por acción imposibles (NU 2020: el número de acciones etiquetado como BPA diluido)
+    if (unit === "USD/shares" && Math.abs(f.val) > 10000) return;
+    // Acciones en miles o de antes de la salida a bolsa (NU 2019-2020: 405.394): menos de un millón no es real
+    if (unit === "shares" && Math.abs(f.val) < 1e6) return;
+    forms.set(f.accn, f.form);
+    const list = ((gaap[tag] ||= { units: {} }).units[unit] ||= []);
+    if (!list.some((x) => x.start === f.start && x.end === f.end && x.accn === f.accn)) list.push({ ...f, form });
+  };
+  const usable = (u: string) => u === "USD" || u === "USD/shares" || u === "shares";
+  for (const [tag, node] of Object.entries(facts["ifrs-full"] ?? {})) {
+    const to = IFRS_TO_GAAP[tag];
+    if (!to) continue;
+    for (const [unit, list] of Object.entries(node.units || {})) if (usable(unit)) for (const f of list) add(to, unit, f);
+  }
+  // 20-F en us-gaap (algunas extranjeras): mismas etiquetas, solo cambia el formulario
+  for (const [tag, node] of Object.entries(facts["us-gaap"] ?? {}))
+    for (const [unit, list] of Object.entries(node.units || {})) if (usable(unit)) for (const f of list) add(tag, unit, f);
+  return { gaap, forms };
+}
+
+/** ¿Presenta la empresa 20-F/40-F con XBRL (y ningún 10-K/10-Q)? */
+export function isForeignFiler(facts: CompanyFacts["facts"]): boolean {
+  let foreign = false;
+  for (const ns of Object.values(facts))
+    for (const node of Object.values(ns))
+      for (const list of Object.values(node.units || {}))
+        for (const f of list) {
+          if (/^10-[KQ]/.test(f.form)) return false;
+          if (ANNUAL_FORMS[f.form]) foreign = true;
+        }
+  return foreign;
+}
+
+// ---------------------------------------------------------------- 6-K: qué informe es
+
+const DAY = 86400000;
+const ts = (d: string) => Date.parse(d + "T00:00:00Z");
+
+/** Cierre de trimestre natural al que corresponde un 6-K presentado en `filed` (entre 10 y 80 días antes). */
+export function quarterEndFor(filed: string): string | null {
+  const f = ts(filed);
+  for (let back = 0; back < 4; back++) {
+    const d = new Date(f);
+    const m = d.getUTCMonth() - (d.getUTCMonth() % 3) - 3 * back; // inicio del trimestre de presentación − back
+    const end = new Date(Date.UTC(d.getUTCFullYear(), m, 0)); // último día del trimestre anterior
+    const gap = (f - end.getTime()) / DAY;
+    if (gap >= 10 && gap <= 80) return end.toISOString().slice(0, 10);
+    if (gap > 80) break;
+  }
+  return null;
+}
+
+/** Prioridad por el nombre del documento: estados financieros > comunicado > otros. */
+export function docPriority(doc: string): number {
+  const d = doc.toLowerCase();
+  if (/(^|[^a-z])(fs|ifs|financ|statement|interim|condensed)|fs\dq|fs_?q\d/.test(d)) return 3;
+  if (/(^|[^a-z])(pr|press|result|earn|release)|pr\dq|q\dresult/.test(d)) return 2;
+  return 0;
+}
+
+const INCOME_RE = /statements?\s+of\s+(?:consolidated\s+)?(?:income|operations|profit\s+or\s+loss|comprehensive\s+income|earnings)|income\s+statements?|profit\s+and\s+loss/i;
+const BALANCE_RE = /statements?\s+of\s+(?:consolidated\s+)?financial\s+position|balance\s+sheets?/i;
+const CASH_RE = /statements?\s+of\s+(?:consolidated\s+)?cash\s+flows?/i;
+
+/** ¿Tiene el texto una cuenta de resultados con BPA? (y cuánto de completo es: +1 balance, +1 flujos) */
+export function statementsScore(text: string): number {
+  if (!INCOME_RE.test(text) || !/per\s+share/i.test(text)) return 0;
+  return 1 + (BALANCE_RE.test(text) ? 1 : 0) + (CASH_RE.test(text) ? 1 : 0);
+}
+
+/**
+ * Fragmento con los estados financieros principales (los informes completos traen después decenas de
+ * páginas de notas): desde el primer estado hasta el final del de flujos de caja. Como mucho 60.000 caracteres.
+ */
+export function statementsExcerpt(text: string, max = 60000): string {
+  // Primer título seguido de una tabla de cifras (el índice del principio también los nombra)
+  const tableAt = (re: RegExp, from = 0): number => {
+    const g = new RegExp(re.source, "gi");
+    g.lastIndex = from;
+    for (let m = g.exec(text); m; m = g.exec(text)) {
+      const after = text.slice(m.index, m.index + 3000);
+      if ((after.match(/\(?\d{1,3}(?:,\d{3})+\)?/g)?.length ?? 0) >= 25) return m.index;
+    }
+    return -1;
+  };
+  const firsts = [INCOME_RE, BALANCE_RE].map((re) => tableAt(re)).filter((i) => i >= 0);
+  if (!firsts.length) return text.slice(0, max);
+  const start = Math.max(0, Math.min(...firsts) - 600);
+  const cash = tableAt(CASH_RE, start);
+  const end = cash >= 0 ? cash + 12000 : start + max;
+  return text.slice(start, Math.min(end, start + max));
+}
+
+// ---------------------------------------------------------------- 6-K: extracción con Claude
+
+// Cifras de cada columna. Opcionales (la API admite como mucho 16 campos "valor o null").
+export const FIELD_TAGS: Record<string, { tag: string; unit: "USD" | "USD/shares" | "shares"; instant?: boolean }> = {
+  revenue: { tag: "Revenues", unit: "USD" },
+  cost_of_revenue: { tag: "CostOfRevenue", unit: "USD" },
+  gross_profit: { tag: "GrossProfit", unit: "USD" },
+  operating_income: { tag: "OperatingIncomeLoss", unit: "USD" },
+  pretax_income: { tag: "IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest", unit: "USD" },
+  income_tax: { tag: "IncomeTaxExpenseBenefit", unit: "USD" },
+  net_income: { tag: "ProfitLoss", unit: "USD" },
+  net_income_parent: { tag: "NetIncomeLoss", unit: "USD" },
+  eps_basic: { tag: "EarningsPerShareBasic", unit: "USD/shares" },
+  eps_diluted: { tag: "EarningsPerShareDiluted", unit: "USD/shares" },
+  shares_basic: { tag: "WeightedAverageNumberOfSharesOutstandingBasic", unit: "shares" },
+  shares_diluted: { tag: "WeightedAverageNumberOfDilutedSharesOutstanding", unit: "shares" },
+  depreciation: { tag: "DepreciationDepletionAndAmortization", unit: "USD" },
+  stock_compensation: { tag: "ShareBasedCompensation", unit: "USD" },
+  operating_cash_flow: { tag: "NetCashProvidedByUsedInOperatingActivities", unit: "USD" },
+  investing_cash_flow: { tag: "NetCashProvidedByUsedInInvestingActivities", unit: "USD" },
+  financing_cash_flow: { tag: "NetCashProvidedByUsedInFinancingActivities", unit: "USD" },
+  capex: { tag: "PaymentsToAcquirePropertyPlantAndEquipment", unit: "USD" },
+  intangible_purchases: { tag: "PaymentsToAcquireIntangibleAssets", unit: "USD" },
+  dividends_paid: { tag: "PaymentsOfDividends", unit: "USD" },
+  buybacks: { tag: "PaymentsForRepurchaseOfCommonStock", unit: "USD" },
+  cash: { tag: "CashAndCashEquivalentsAtCarryingValue", unit: "USD", instant: true },
+  current_assets: { tag: "AssetsCurrent", unit: "USD", instant: true },
+  total_assets: { tag: "Assets", unit: "USD", instant: true },
+  current_liabilities: { tag: "LiabilitiesCurrent", unit: "USD", instant: true },
+  total_liabilities: { tag: "Liabilities", unit: "USD", instant: true },
+  borrowings: { tag: "LongTermDebt", unit: "USD", instant: true },
+  equity_parent: { tag: "StockholdersEquity", unit: "USD", instant: true },
+  total_equity: { tag: "StockholdersEquityIncludingPortionAttributableToNoncontrollingInterest", unit: "USD", instant: true },
+  minority_interest: { tag: "MinorityInterest", unit: "USD", instant: true },
+  shares_outstanding: { tag: "CommonStockSharesOutstanding", unit: "shares", instant: true },
+};
+const BALANCE_KEYS = Object.keys(FIELD_TAGS).filter((k) => FIELD_TAGS[k].instant);
+const FLOW_KEYS = Object.keys(FIELD_TAGS).filter((k) => !FIELD_TAGS[k].instant);
+
+export const EXTRACT_SCHEMA = {
+  type: "object",
+  additionalProperties: false,
+  required: ["is_financial_statements", "currency", "periods", "notes"],
+  properties: {
+    is_financial_statements: { type: "boolean" },
+    currency: { type: ["string", "null"] },
+    periods: {
+      type: "array",
+      items: {
+        type: "object",
+        additionalProperties: false,
+        required: ["start", "end", "values"],
+        properties: {
+          start: { type: ["string", "null"] },
+          end: { type: "string" },
+          // Lista campo → cifra (y no un campo opcional por cifra: la API limita los campos opcionales)
+          values: {
+            type: "array",
+            items: {
+              type: "object",
+              additionalProperties: false,
+              required: ["field", "value"],
+              properties: { field: { type: "string", enum: Object.keys(FIELD_TAGS) }, value: { type: "number" } },
+            },
+          },
+        },
+      },
+    },
+    notes: { type: ["string", "null"] },
+  },
+};
+
+export const EXTRACT_SYSTEM = `Extraes cifras de los estados financieros de empresas extranjeras que cotizan en EE. UU. (informes 6-K a la SEC: estados financieros intermedios o comunicado de resultados con sus tablas).
+Reglas:
+- "periods": una entrada por cada columna distinta de los estados (cuenta de resultados, flujos de caja y balance). Une en la misma entrada las cifras de la misma columna de periodo aunque estén en estados distintos.
+  - Columnas de duración (cuenta de resultados, flujos): start y end (YYYY-MM-DD), p. ej. tres meses 2026-07-01 → 2026-09-30, nueve meses 2026-01-01 → 2026-09-30, y las mismas del año anterior.
+  - Columnas del balance: start = null y end = fecha del balance (también la del cierre del ejercicio anterior si aparece).
+- "values": las cifras de esa columna como pares {field, value}, sin repetir campo.
+- Solo cifras tal como aparecen en los estados (IFRS o US GAAP). Nunca cifras ajustadas, "non-GAAP" o "adjusted". No calcules cifras que no estén escritas: si una línea no aparece, omite el campo.
+- Convierte a unidades: si la tabla dice "in thousands", 1,234 = 1234000; "in millions", 1,234 = 1234000000. El BPA queda en moneda por acción, tal cual. Las acciones medias ponderadas en número de acciones (aplica "in thousands of shares" si lo dice).
+- Cifras entre paréntesis son negativas. capex (compras de inmovilizado material), intangible_purchases, dividends_paid y buybacks en positivo.
+- revenue: ingresos totales (en bancos y fintech, "Total revenue" o ingresos por intereses + comisiones si es la línea total). net_income: beneficio del periodo; net_income_parent: atribuible a los accionistas de la sociedad dominante.
+- borrowings: deuda financiera total (préstamos y bonos), solo si aparece como línea; no incluyas depósitos de clientes.
+- currency: código ISO de la moneda de los estados (USD, EUR, BRL…).
+- is_financial_statements = false si el documento no trae una cuenta de resultados con cifras del periodo.`;
+
+export interface ExtractedPeriod { start: string | null; end: string; [k: string]: number | string | null }
+export interface Extraction {
+  is_financial_statements: boolean;
+  currency: string | null;
+  periods: (ExtractedPeriod & { values?: { field: string; value: number }[] })[];
+  notes: string | null;
+}
+
+/** Periodo de la respuesta ({start, end, values: [{field, value}]}) como objeto plano. */
+function flatten(p: Extraction["periods"][number]): ExtractedPeriod {
+  const out: ExtractedPeriod = { ...p };
+  delete (out as any).values;
+  for (const v of p.values ?? []) if (FIELD_TAGS[v.field] && out[v.field] === undefined) out[v.field] = v.value;
+  return out;
+}
+
+const DUR_OK = (d: number) => (d >= 80 && d <= 100) || (d >= 170 && d <= 190) || (d >= 260 && d <= 280) || (d >= 350 && d <= 380);
+const isoOk = (s: unknown) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.test(s) && Number.isFinite(ts(s));
+
+/**
+ * Valida lo extraído contra el texto del informe:
+ *  - moneda en dólares;
+ *  - periodos con fechas válidas y duraciones de 3, 6, 9 o 12 meses;
+ *  - cifras en importe (no BPA ni acciones) escritas en el texto (en unidades, miles o millones);
+ *  - BPA × acciones medias ≈ beneficio atribuible (±3 %): si no, fuera BPA y acciones de ese periodo;
+ *  - al menos una columna de tres meses que termine en `quarterEnd` (±20 días) con beneficio.
+ */
+export function validateExtraction(x: Extraction, text: string, quarterEnd: string): { ok: boolean; reason?: string; periods: ExtractedPeriod[]; dropped: string[] } {
+  const dropped: string[] = [];
+  if (!x?.is_financial_statements) return { ok: false, reason: "no son estados financieros", periods: [], dropped };
+  if ((x.currency || "").toUpperCase() !== "USD") return { ok: false, reason: `moneda ${x.currency ?? "?"} (solo dólares)`, periods: [], dropped };
+  const out: ExtractedPeriod[] = [];
+  for (const raw of x.periods || []) {
+    const p = flatten(raw);
+    if (!isoOk(p.end) || (p.start !== null && !isoOk(p.start))) continue;
+    if (p.start && !DUR_OK(Math.round((ts(p.end) - ts(p.start)) / DAY) + 1)) continue;
+    const q: ExtractedPeriod = { start: p.start, end: p.end };
+    const keys = p.start ? FLOW_KEYS : BALANCE_KEYS;
+    for (const k of keys) {
+      const v = p[k];
+      if (typeof v !== "number" || !Number.isFinite(v)) continue;
+      const unit = FIELD_TAGS[k].unit;
+      if (unit === "USD" && v !== 0 && !appearsInText(v, text)) {
+        dropped.push(`${p.end}:${k}`);
+        continue;
+      }
+      q[k] = v;
+    }
+    // BPA frente a beneficio ÷ acciones
+    const ni = (q.net_income_parent ?? q.net_income) as number | undefined;
+    for (const [eps, sh] of [["eps_diluted", "shares_diluted"], ["eps_basic", "shares_basic"]] as const) {
+      const e = q[eps] as number | undefined;
+      const s = q[sh] as number | undefined;
+      if (e === undefined) continue;
+      const okPair = s !== undefined && ni !== undefined && ni !== 0 && Math.abs((e * s - ni) / ni) <= 0.03;
+      // BPA casi nulo con beneficio pequeño: el redondeo a 4 decimales no deja comprobar el 3 %
+      const tiny = s !== undefined && ni !== undefined && Math.abs(e) < 0.02 && Math.abs(e * s - ni) <= 0.0001 * s;
+      if (!okPair && !tiny) {
+        delete q[eps];
+        delete q[sh];
+        dropped.push(`${p.end}:${eps}`);
+      }
+    }
+    if (Object.keys(q).length > 2) out.push(q);
+  }
+  // Trimestre del informe (cierres de 52-53 semanas: hasta 20 días de diferencia con el natural)
+  const main = out.find((p) => Math.abs(ts(p.end) - ts(quarterEnd)) <= 20 * DAY && p.start && Math.round((ts(p.end) - ts(p.start)) / DAY) + 1 <= 100 && (p.net_income_parent !== undefined || p.net_income !== undefined));
+  if (!main) return { ok: false, reason: `sin cuenta de resultados de tres meses a ${quarterEnd}`, periods: out, dropped };
+  return { ok: true, periods: out, dropped };
+}
+
+/** Cifras de un 6-K validado como hechos us-gaap ("10-Q"; las columnas de 12 meses como "10-K"). */
+export function factsFrom6K(periods: ExtractedPeriod[], meta: { accn: string; filed: string }): CompanyFacts["facts"]["us-gaap"] {
+  const gaap: CompanyFacts["facts"]["us-gaap"] = {};
+  for (const p of periods) {
+    const dur = p.start ? Math.round((ts(p.end) - ts(p.start)) / DAY) + 1 : 0;
+    const form = dur >= 350 ? "10-K" : "10-Q";
+    for (const [k, def] of Object.entries(FIELD_TAGS)) {
+      const v = p[k];
+      if (typeof v !== "number") continue;
+      const f: SecFact = { end: p.end, val: v, accn: meta.accn, form, filed: meta.filed };
+      if (p.start) f.start = p.start;
+      ((gaap[def.tag] ||= { units: {} }).units[def.unit] ||= []).push(f);
+    }
+  }
+  return gaap;
+}

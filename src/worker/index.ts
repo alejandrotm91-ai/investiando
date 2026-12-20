@@ -23,6 +23,7 @@ import { runSegmentsCron } from "./sec/segmentSync";
 import { runPreviewsCron } from "./sec/earnings";
 import { runRecastsCron } from "./sec/recast";
 import { runKpisCron } from "./sec/kpis";
+import { runForeignCron } from "./sec/foreign";
 import { startFetchBudget, endFetchBudget } from "./sec/client";
 import { dipRoutes, runDipCron, DIP_CRON } from "./dipFinder";
 
@@ -141,6 +142,9 @@ export default {
         // 13F de los superinversores: cada gestora cada 12 h (1 conexión si no hay informe nuevo)
         .then(() => run13FCron(env.DB, env.SEC_USER_AGENT))
         .then((r) => Object.keys(r).length && console.log("SEC 13F", JSON.stringify(r)), (e) => console.error("SEC 13F error", e))
+        // Extranjeras (20-F + 6-K): sus estados trimestrales de los 6-K con Claude, 2 por ejecución
+        .then(() => runForeignCron(env.DB, env, 2))
+        .then((r) => ((r.processed as string[])?.length || Object.keys(r.enqueued as object).length) && console.log("SEC extranjeras", JSON.stringify(r)), (e) => console.error("SEC extranjeras error", e))
         // KPIs operativos de los comunicados (capa 5): pocos comunicados por ejecución
         .then(() => runKpisCron(env.DB, env))
         .then((r) => Object.keys(r).length && console.log("SEC KPIs", JSON.stringify(r)), (e) => console.error("SEC KPIs error", e))

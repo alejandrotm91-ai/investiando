@@ -14,6 +14,7 @@ import { parseXbrlInstance } from "./xbrl";
 import { fillExtensionCapex } from "./capex";
 import { fillClassEps } from "./classEps";
 import { SEC_UNIVERSE } from "./universe";
+import { foreignCompanyFacts, isForeignFiler } from "./foreign";
 
 export interface SecFinancials {
   ticker: string;
@@ -156,6 +157,18 @@ export async function eightKsBetween(cik: number, from: string, to: string, ua?:
   return out;
 }
 
+/** 6-K, 20-F y 40-F (empresas extranjeras) desde `since`, con el tamaño del envío. */
+export async function foreignFilingsList(cik: number, since: string, ua?: string): Promise<(Filing & { size: number })[]> {
+  const rec = await submissionsRecent(cik, ua);
+  if (!rec?.form) return [];
+  const out: (Filing & { size: number })[] = [];
+  for (let i = 0; i < rec.form.length; i++) {
+    if (!/^(6-K|20-F|40-F)(\/A)?$/.test(rec.form[i]) || rec.filingDate[i] < since) continue;
+    out.push({ accn: rec.accessionNumber[i], form: rec.form[i], filed: rec.filingDate[i], period: rec.reportDate[i], doc: rec.primaryDocument[i], size: Number(rec.size?.[i] ?? 0) });
+  }
+  return out;
+}
+
 /**
  * Archivo XBRL de un informe: la instancia (*_htm.xml, las cifras) o las etiquetas (*_lab.xml).
  * Si el nombre no sigue la convención (informes presentados por agentes), se busca en el índice.
@@ -215,21 +228,36 @@ export async function syncCompany(db: D1Database, ticker: string, ua?: string): 
       if (facts) all.push({ cik: id.cik, entityName: all[0].entityName, facts });
     }
 
-    const merged = mergeCompanyFacts(all);
+    let merged = mergeCompanyFacts(all);
+    // Extranjeras (20-F + 6-K, foreign.ts): cifras IFRS traducidas a us-gaap y trimestres de los 6-K
+    let foreignForms: Map<string, string> | null = null;
+    if (isForeignFiler(merged.facts)) {
+      const fr = await foreignCompanyFacts(db, t, id.cik, all, ua);
+      merged = fr.cf;
+      foreignForms = fr.forms;
+    }
     let { annual, quarterly } = normalizeCompanyFacts(merged);
-    // Capex con etiqueta propia de la empresa en los periodos sin él (capex.ts)
-    const withCapex = await fillExtensionCapex(db, t, merged, { annual, quarterly }, (f) => fetchFilingText(id.cik, f, "instance", ua)).catch((e) => {
-      if (isBudgetError(e)) throw e;
-      return null;
-    });
-    if (withCapex) ({ annual, quarterly } = withCapex);
-    // BPA y acciones de empresas que solo los publican por clase de acción (classEps.ts)
-    const classEps = await fillClassEps(db, t, merged, { annual, quarterly }, (f) => fetchFilingText(id.cik, f, "instance", ua)).catch((e) => {
-      if (isBudgetError(e)) throw e;
-      return { result: null, more: false };
-    });
-    if (classEps.result) ({ annual, quarterly } = classEps.result);
-    if (annual.length === 0 && quarterly.length === 0) throw new Error(`${t}: sin 10-K/10-Q normalizables`);
+    let classEps: { result: { annual: SecPeriod[]; quarterly: SecPeriod[] } | null; more: boolean } = { result: null, more: false };
+    if (foreignForms) {
+      // Formulario real (20-F / 6-K): la capa 2 (segmentos) solo lee 10-K/10-Q
+      for (const p of [...annual, ...quarterly]) p.form = foreignForms.get(p.accn) ?? p.form;
+      // Ejercicios sin 6-K leídos: normalize da el año (o los nueve meses) como si fuera un trimestre
+      quarterly = quarterly.filter((p) => (Date.parse(p.date) - Date.parse(p.startDate)) / DAY <= 100);
+    } else {
+      // Capex con etiqueta propia de la empresa en los periodos sin él (capex.ts)
+      const withCapex = await fillExtensionCapex(db, t, merged, { annual, quarterly }, (f) => fetchFilingText(id.cik, f, "instance", ua)).catch((e) => {
+        if (isBudgetError(e)) throw e;
+        return null;
+      });
+      if (withCapex) ({ annual, quarterly } = withCapex);
+      // BPA y acciones de empresas que solo los publican por clase de acción (classEps.ts)
+      classEps = await fillClassEps(db, t, merged, { annual, quarterly }, (f) => fetchFilingText(id.cik, f, "instance", ua)).catch((e) => {
+        if (isBudgetError(e)) throw e;
+        return { result: null, more: false };
+      });
+      if (classEps.result) ({ annual, quarterly } = classEps.result);
+    }
+    if (annual.length === 0 && quarterly.length === 0) throw new Error(`${t}: sin 10-K/10-Q normalizables${foreignForms ? " (20-F sin cifras en dólares)" : ""}`);
     const latest = [...annual, ...quarterly].sort((a, b) => (b.filed || "").localeCompare(a.filed || ""))[0];
     const lastPeriod = [quarterly[0]?.date, annual[0]?.date].filter(Boolean).sort().pop() ?? null;
     const now = Date.now();
