@@ -257,7 +257,9 @@ dipRoutes.get("/", async (c) => {
           if (r.error === "no_sec") {
             // La capa 1 se carga en segundo plano; la próxima consulta ya podrá calcularla
             const sec = await secForModels(db, t, (p) => c.executionCtx.waitUntil(p), c.env.SEC_USER_AGENT).catch(() => null);
-            (sec ? missing : pending).push(t);
+            // Ya se intentó y no hay 10-K/10-Q (emisores extranjeros con 20-F, como NU): sin datos, no "calculando"
+            const tried = sec ? null : await db.prepare("SELECT error FROM sec_companies WHERE ticker = ? AND synced_at > 0").bind(t).first<{ error: string | null }>().catch(() => null);
+            (sec || tried?.error ? missing : pending).push(t);
           } else missing.push(t);
         }
       }

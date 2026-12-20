@@ -96,7 +96,7 @@ export default function PortfolioStockMatrix({ tickers, language, theme, onClose
         xq: "Crecimiento del BPA, último trimestre",
         xttm: "Crecimiento del BPA, 12 meses",
         y: { m1: "Variación del precio, 1 mes", m3: "Variación del precio, 3 meses", m6: "Variación del precio, 6 meses", y1: "Variación del precio, 1 año" } as Record<YWin, string>,
-        noData: "Sin datos de beneficios (fondos, ETF o sin estados de la SEC): ",
+        noData: "Sin datos de beneficios trimestrales (fondos, ETF o empresas extranjeras que presentan 20-F en lugar de 10-Q): ",
         pending: "Calculando (vuelve a abrirlo en un minuto): ",
         empty: "Ninguna posición tiene datos de beneficios todavía.",
       }
@@ -106,7 +106,7 @@ export default function PortfolioStockMatrix({ tickers, language, theme, onClose
         xq: "Earnings Growth, Latest Quarter",
         xttm: "Earnings Growth, Last 12 Months",
         y: { m1: "Stock Price Change, Past Month", m3: "Stock Price Change, Past 3 Months", m6: "Stock Price Change, Past 6 Months", y1: "Stock Price Change, Past Year" } as Record<YWin, string>,
-        noData: "No earnings data (funds, ETFs or no SEC filings): ",
+        noData: "No quarterly earnings data (funds, ETFs or foreign companies that file a 20-F instead of 10-Qs): ",
         pending: "Calculating (reopen in a minute): ",
         empty: "No position has earnings data yet.",
       };
