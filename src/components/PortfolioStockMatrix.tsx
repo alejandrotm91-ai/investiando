@@ -1,6 +1,7 @@
 // Stock Matrix de Holdings: el mapa del Dip Finder ("¿Siguen los precios a los beneficios?") con las
 // acciones de la cartera. Datos de /api/dipfinder?only=… (crecimiento del BPA de la SEC y variación del
-// precio de spark); los fondos y el efectivo no tienen BPA y se quedan fuera.
+// precio de spark); los fondos y el efectivo no tienen BPA y se quedan fuera. Con `inline` se pinta como
+// tarjeta dentro de la página (Summary, encima del Benchmark) en lugar de como ventana.
 import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Loader2, X } from "lucide-react";
@@ -21,8 +22,10 @@ interface Props {
   tickers: string[];
   language: "EN" | "ES";
   theme: "light" | "dark";
-  onClose: () => void;
+  onClose?: () => void;
   onPick?: (ticker: string) => void;
+  inline?: boolean;
+  className?: string;
 }
 
 const norm = (t: string) => t.trim().toUpperCase().replace(/\./g, "-");
@@ -30,7 +33,7 @@ const norm = (t: string) => t.trim().toUpperCase().replace(/\./g, "-");
 // Nombres de la SEC en mayúsculas → "Nvidia Corp"
 const niceName = (n: string | null) => (n && n === n.toUpperCase() ? n.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase()) : n || "");
 
-export default function PortfolioStockMatrix({ tickers, language, theme, onClose, onPick }: Props) {
+export default function PortfolioStockMatrix({ tickers, language, theme, onClose, onPick, inline = false, className }: Props) {
   const es = language === "ES";
   const [rows, setRows] = useState<Row[] | null>(null);
   const [pending, setPending] = useState<string[]>([]);
@@ -60,10 +63,11 @@ export default function PortfolioStockMatrix({ tickers, language, theme, onClose
   }, [wanted.join(",")]);
 
   useEffect(() => {
+    if (inline || !onClose) return;
     const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [onClose]);
+  }, [onClose, inline]);
 
   const points = useMemo<ScatterPoint[]>(
     () =>
@@ -107,17 +111,18 @@ export default function PortfolioStockMatrix({ tickers, language, theme, onClose
         empty: "No position has earnings data yet.",
       };
 
-  return createPortal(
-    <div className="fixed inset-0 z-[80] flex items-start sm:items-center justify-center p-2 sm:p-6 bg-black/50 backdrop-blur-sm overflow-y-auto" onClick={onClose} role="dialog" aria-modal="true" aria-label={T.title}>
-      <div className="w-full max-w-6xl bg-theme-card border border-theme-border rounded-3xl p-4 sm:p-6 shadow-2xl my-auto" onClick={(e) => e.stopPropagation()}>
+  const content = (
+    <>
         <div className="flex items-start justify-between gap-3 mb-3">
           <div>
             <h3 className="text-base sm:text-lg font-black text-theme-text-bright">{T.title}</h3>
             <p className="text-xs text-theme-text-muted mt-0.5 max-w-2xl">{T.sub}</p>
           </div>
+          {!inline && onClose && (
           <button type="button" onClick={onClose} className="p-2 rounded-xl border border-theme-border text-theme-text-muted hover:text-theme-text-bright cursor-pointer" aria-label={es ? "Cerrar" : "Close"}>
             <X size={16} />
           </button>
+          )}
         </div>
         <div className="flex flex-wrap items-center gap-2 mb-3">
           <div data-toggle className="flex bg-theme-input border border-theme-border rounded-xl p-0.5">
@@ -160,6 +165,20 @@ export default function PortfolioStockMatrix({ tickers, language, theme, onClose
             {leftPending.length > 0 && <span>{T.pending + leftPending.map((t) => original.get(t) ?? t).join(", ")}.</span>}
           </p>
         )}
+    </>
+  );
+
+  if (inline)
+    return (
+      <section className={className ?? "bg-theme-card border border-theme-border rounded-3xl p-4 sm:p-6"} aria-label={T.title}>
+        {content}
+      </section>
+    );
+
+  return createPortal(
+    <div className="fixed inset-0 z-[80] flex items-start sm:items-center justify-center p-2 sm:p-6 bg-black/50 backdrop-blur-sm overflow-y-auto" onClick={onClose} role="dialog" aria-modal="true" aria-label={T.title}>
+      <div className="w-full max-w-6xl bg-theme-card border border-theme-border rounded-3xl p-4 sm:p-6 shadow-2xl my-auto" onClick={(e) => e.stopPropagation()}>
+        {content}
       </div>
     </div>,
     document.body,

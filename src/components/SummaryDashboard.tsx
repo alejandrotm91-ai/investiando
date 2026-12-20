@@ -22,6 +22,7 @@ import { calculatePortfolioScoreFromMatrix, getStockScore } from "../utils/stock
 import { getCachedFinancials, getAllCachedFinancials, setCachedFinancials } from "../utils/financialsCache";
 import { useScoreBenchmarks } from "../utils/useScoreBenchmarks";
 import { CandleShape, toCandleRows, useChartMode } from "./Candles";
+import PortfolioStockMatrix from "./PortfolioStockMatrix";
 
 // Velas del Benchmark: apertura, máximo y mínimo de la selección; el cierre es `selection`
 const BENCH_KEYS = { o: "sOpen", h: "sHigh", l: "sLow", c: "selection" };
@@ -71,6 +72,11 @@ export default function SummaryDashboard({
   const validPositions = React.useMemo(() => {
     return portfolio?.positions ? portfolio.positions.filter(p => p.ticker !== "MARGIN_PAID") : [];
   }, [portfolio?.positions]);
+  // Acciones de la cartera para la Stock Matrix (sin efectivo ni fondos, que no tienen BPA)
+  const matrixTickers = React.useMemo(
+    () => validPositions.filter((p) => !p.isCash && !/ETF|MUTUALFUND/i.test((p as any).quoteType || "") && !["CASH", "USD"].includes(p.ticker.toUpperCase())).map((p) => p.ticker),
+    [validPositions],
+  );
   const [timeframe, setTimeframe] = useState<string>("YTD");
   const [chartData, setChartData] = useState<ChartDataPoint[]>([]);
   // Benchmark en línea o en velas (de la cartera o del valor elegido); se recuerda en el navegador
@@ -1454,6 +1460,19 @@ export default function SummaryDashboard({
           </div>
         </div>
       </div>
+
+      {/* Stock Matrix: crecimiento del BPA frente a variación del precio de las acciones de la cartera
+          (section, no div, para no mover las reglas posicionales de modo claro de index.css) */}
+      {matrixTickers.length > 0 && (
+        <PortfolioStockMatrix
+          inline
+          tickers={matrixTickers}
+          language={language === "EN" ? "EN" : "ES"}
+          theme={theme === "dark" ? "dark" : "light"}
+          onPick={onSelectTickerForChart}
+          className="bg-slate-900 border border-slate-800 rounded-3xl p-4 sm:p-6 shadow-2xl"
+        />
+      )}
 
       {/* Performance & Metrics Panel */}
       {sortedPositions.length > 0 && (

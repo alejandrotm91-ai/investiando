@@ -10,9 +10,8 @@ import { dcfPerShare, epsFairValue, FV_RANGES, type DcfScenario, type FvRange } 
 import { expectedAnnualReturn, type ExpectedReturn } from "../utils/expectedReturn";
 import { getCachedFinancials, getAllCachedFinancials, setCachedFinancials } from "../utils/financialsCache";
 import { CompanyFinancials } from "./CompanyFinancials";
-import { Table, LayoutGrid, Edit, Plus, Trash2, Search, Loader2, Briefcase, PieChart, PieChart as PieChartIcon, TrendingUp, TrendingDown, Sparkles, Activity, Rocket, Target, ChevronDown, ChevronRight, Info, Award, BarChart3, FileText, Percent, Layers, BrainCircuit, ChartScatter } from "lucide-react";
+import { Table, LayoutGrid, Edit, Plus, Trash2, Search, Loader2, Briefcase, PieChart, PieChart as PieChartIcon, TrendingUp, TrendingDown, Sparkles, Activity, Rocket, Target, ChevronDown, ChevronRight, Info, Award, BarChart3, FileText, Percent, Layers, BrainCircuit } from "lucide-react";
 import { ProBadge } from "./ProUpgrade";
-import PortfolioStockMatrix from "./PortfolioStockMatrix";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, LineChart, Line, ReferenceLine, ComposedChart, BarChart, Bar, Cell } from "recharts";
 
 import { TICKER_CLASSIFICATION, SECTOR_SUBSECTORS } from "../data/tickerClassification";
@@ -1141,7 +1140,6 @@ export default function HoldingsTable({
   const [holdingsTabMode, setHoldingsTabMode] = useState<"basis" | "valuation" | "health" | "financials">(initialTabMode || "basis");
   // Basis: orden por columna (de mayor a menor al primer clic) y agrupación por sector / subsector
   const [basisSort, setBasisSort] = useState<{ key: BasisSortKey; dir: "desc" | "asc" }>({ key: "mktValue", dir: "desc" });
-  const [matrixOpen, setMatrixOpen] = useState(false);
   const [groupBy, setGroupBy] = useState<{ sector: boolean; subsector: boolean }>(() => {
     try {
       const v = localStorage.getItem("investiando_holdings_groupby");
@@ -3269,16 +3267,6 @@ export default function HoldingsTable({
             <nav id="holdings-groupby" aria-label={language === "EN" ? "Group positions" : "Agrupar posiciones"} className="flex justify-end items-center gap-2 relative" style={{ marginBottom: 8 }}>
               <button
                 type="button"
-                id="holdings-stock-matrix"
-                onClick={() => setMatrixOpen(true)}
-                title={language === "EN" ? "Earnings growth vs. price change of your stocks" : "Crecimiento del beneficio frente a la variación del precio de tus acciones"}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-800/60 text-xs font-bold text-slate-300 hover:text-white cursor-pointer"
-              >
-                <ChartScatter size={13} />
-                Stock Matrix
-              </button>
-              <button
-                type="button"
                 onClick={() => setGroupMenuOpen((o) => !o)}
                 aria-expanded={groupMenuOpen}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-700 bg-slate-800/60 text-xs font-bold text-slate-300 hover:text-white cursor-pointer"
@@ -3870,18 +3858,6 @@ export default function HoldingsTable({
           </table>
           </div>
         </div>
-        {matrixOpen && (
-          <PortfolioStockMatrix
-            tickers={positions.filter((p) => !p.isCash && !/ETF|MUTUALFUND/i.test(p.quoteType || "")).map((p) => p.ticker)}
-            language={language === "ES" ? "ES" : "EN"}
-            theme={theme === "dark" ? "dark" : "light"}
-            onClose={() => setMatrixOpen(false)}
-            onPick={(t) => {
-              setMatrixOpen(false);
-              setSelectedTicker(positions.find((p) => p.ticker.toUpperCase() === t.toUpperCase())?.ticker ?? t);
-            }}
-          />
-        )}
         </>
       ) : (
         /* Cards Grid View */
