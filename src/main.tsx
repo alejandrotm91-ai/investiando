@@ -11,18 +11,8 @@ installSessionInterceptor();
 installProInterceptor();
 
 // Tras publicar una versión nueva, las pestañas abiertas piden trozos de código que ya no existen: se
-// recarga una vez para coger la versión actual.
-window.addEventListener('vite:preloadError', (event) => {
-  const key = 'investiando_reloaded_at';
-  try {
-    if (Date.now() - Number(sessionStorage.getItem(key) || 0) < 60_000) return;
-    sessionStorage.setItem(key, String(Date.now()));
-  } catch {
-    return;
-  }
-  event.preventDefault();
-  window.location.reload();
-});
+// recarga para coger la versión actual (reloadForUpdate, en public/theme.js).
+window.addEventListener('vite:preloadError', () => window.reloadForUpdate?.());
 
 createRoot(document.getElementById('root')!).render(
   <StrictMode>

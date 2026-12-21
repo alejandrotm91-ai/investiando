@@ -3,16 +3,21 @@ import React from "react";
 // Si una pantalla falla al pintarse, se muestra este aviso en su lugar en vez de dejar la app en blanco.
 // `resetKey`: al cambiar (otra pestaña) se vuelve a intentar.
 
+declare global { interface Window { reloadForUpdate?: () => boolean } }
+
+/** Falta un trozo de código: se acaba de publicar otra versión. Cada navegador lo dice a su manera. */
+const isMissingCode = (e: Error) => /dynamically imported module|importing a module script|module script failed|preload CSS/i.test(e.message);
+
 interface Props { children: React.ReactNode; resetKey?: string; language?: "EN" | "ES" }
-interface State { error: Error | null }
+interface State { error: Error | null; updating: boolean }
 
 export class ErrorBoundary extends React.Component<Props, State> {
   declare props: Props;
   declare setState: (s: Partial<State>) => void;
-  state: State = { error: null };
+  state: State = { error: null, updating: false };
 
   static getDerivedStateFromError(error: Error): State {
-    return { error };
+    return { error, updating: isMissingCode(error) && !!window.reloadForUpdate?.() };
   }
 
   componentDidCatch(error: Error, info: React.ErrorInfo) {
@@ -20,7 +25,7 @@ export class ErrorBoundary extends React.Component<Props, State> {
   }
 
   componentDidUpdate(prev: Props) {
-    if (this.state.error && prev.resetKey !== this.props.resetKey) this.setState({ error: null });
+    if (this.state.error && prev.resetKey !== this.props.resetKey) this.setState({ error: null, updating: false });
   }
 
   render() {
@@ -31,6 +36,9 @@ export class ErrorBoundary extends React.Component<Props, State> {
     const c = dark
       ? { bg: "#0f111a", line: "#262b3b", text: "#f1f5f9", muted: "#94a3b8", btn: "#10b981", on: "#04130d" }
       : { bg: "#ffffff", line: "#e3ded2", text: "#1b1917", muted: "#787366", btn: "#2b2a2e", on: "#ffffff" };
+    if (this.state.updating) {
+      return <p role="status" style={{ margin: "96px auto", textAlign: "center", fontSize: 14, color: c.muted }}>{es ? "Actualizando a la última versión…" : "Updating to the latest version…"}</p>;
+    }
     return (
       <section role="alert" style={{ maxWidth: 520, margin: "64px auto", padding: 28, borderRadius: 20, background: c.bg, border: `1px solid ${c.line}`, textAlign: "center" }}>
         <h2 style={{ fontSize: 17, fontWeight: 700, color: c.text, margin: 0 }}>{es ? "Esta pantalla ha fallado" : "This screen failed to load"}</h2>
