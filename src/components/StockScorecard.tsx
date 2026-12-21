@@ -218,9 +218,9 @@ export default function StockScorecard({ positions }: StockScorecardProps) {
 
   const strategyDescriptions: Record<StrategyId, string> = {
     balanced: "Ponderación equitativa (25% cada factor) para un perfil balanceado y robusto.",
-    garp: "Enfocado en crecimiento sólido con valoraciones atractivas (30% Crecimiento, 35% Valuación).",
+    garp: "Enfocado en crecimiento sólido con valoraciones atractivas (30% Crecimiento, 35% Valoración).",
     quality_def: "Focalizado en alta rentabilidad y baja volatilidad (35% Calidad, 30% Estabilidad).",
-    deep_value: "Máximo énfasis en activos infravalorados con fundamentos aceptables (50% Valuación).",
+    deep_value: "Máximo énfasis en activos infravalorados con fundamentos aceptables (50% Valoración).",
   };
 
   const sectorTextColors: Record<string, string> = {
@@ -383,7 +383,7 @@ export default function StockScorecard({ positions }: StockScorecardProps) {
                   <th className="py-3 px-2 text-center">Growth (Crecimiento)</th>
                   <th className="py-3 px-2 text-center">Quality (Calidad)</th>
                   <th className="py-3 px-2 text-center">Stability (Estabilidad)</th>
-                  <th className="py-3 px-2 text-center">Valuation (Valuación)</th>
+                  <th className="py-3 px-2 text-center">Valuation (Valoración)</th>
                   <th className="py-3 px-2 text-center bg-slate-950/20 border-x border-slate-800">Score Global</th>
                   <th className="py-3 px-2">Clasificación / Arquetipo</th>
                   <th className="py-3 px-2 text-right"></th>
@@ -679,7 +679,7 @@ export default function StockScorecard({ positions }: StockScorecardProps) {
                                 <div className="space-y-2 bg-[#121420]/30 border border-slate-800/60 p-3 rounded-2xl">
                                   <span className="text-[10px] font-black uppercase text-purple-400 tracking-wider flex items-center gap-1.5 border-b border-slate-800 pb-1 mb-1">
                                     <div className="w-1.5 h-1.5 rounded-full bg-purple-500" />
-                                    Valuación (Valuation)
+                                    Valoración (Valuation)
                                   </span>
                                   <div className="space-y-2 text-xs">
                                     <div className="flex justify-between items-center py-0.5">

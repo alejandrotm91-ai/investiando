@@ -74,15 +74,15 @@ export const WALKTHROUGH_STEPS: WalkthroughStep[] = [
     targetSelector: "#holdings-tab-basis",
     title: {
       EN: "Basis Tab",
-      ES: "Pestaña: Basis",
+      ES: "Pestaña: Posición",
     },
     description: {
       EN: "Live quotes, share counts, average buy price (Cost Basis), current market value, unrealized P&L ($/%), and portfolio weight.",
-      ES: "Cotización en tiempo real, precio medio de compra (Cost Basis), valor de mercado, P&L no realizado ($/%) y ponderación.",
+      ES: "Cotización en tiempo real, precio medio de compra, valor de mercado, P&L no realizado ($/%) y ponderación.",
     },
     badge: {
       EN: "3. Basis",
-      ES: "3. Basis",
+      ES: "3. Posición",
     },
     icon: Briefcase,
     lensMode: "basis",
@@ -92,15 +92,15 @@ export const WALKTHROUGH_STEPS: WalkthroughStep[] = [
     targetSelector: "#holdings-tab-valuation",
     title: {
       EN: "Valuation Tab",
-      ES: "Pestaña: Valuación",
+      ES: "Pestaña: Valoración",
     },
     description: {
       EN: "Key valuation multiples (P/E, Forward P/E, PEG, EV/EBITDA, P/B) and intrinsic Fair Value calculated via 10-year DCF.",
-      ES: "Múltiplos clave (P/E, Forward P/E, PEG, EV/EBITDA, P/B) y Valor Intrínseco por Descuento de Flujos (DCF) a 10 años.",
+      ES: "Múltiplos clave (PER, PER previsto, PEG, EV/EBITDA, P/VC) y valor intrínseco por descuento de flujos (DCF) a 10 años.",
     },
     badge: {
       EN: "4. Valuation",
-      ES: "4. Valuación",
+      ES: "4. Valoración",
     },
     icon: Sparkles,
     lensMode: "valuation",
@@ -132,7 +132,7 @@ export const WALKTHROUGH_STEPS: WalkthroughStep[] = [
     },
     description: {
       EN: "Audited historical statements: revenue history, CAGR growth, net income, profit margin, OCF, and real Free Cash Flow.",
-      ES: "Estados contables auditados: historial de ingresos, CAGR de crecimiento, margen neto, flujo operativo (OCF) y Free Cash Flow.",
+      ES: "Estados contables auditados: historial de ingresos, CAGR de crecimiento, margen neto, flujo operativo (OCF) y flujo de caja libre.",
     },
     badge: {
       EN: "6. Financials",
@@ -459,7 +459,7 @@ export default function AppWalkthrough({
               isLight ? "text-slate-400 hover:text-slate-700 hover:bg-black/5" : "text-slate-400 hover:text-white hover:bg-white/5"
             }`}
             title={language === "EN" ? "Exit Tour" : "Salir del Tour"}
-            aria-label="Close walkthrough"
+            aria-label={language === "ES" ? "Cerrar el recorrido" : "Close walkthrough"}
           >
             <X size={15} />
           </button>
@@ -493,7 +493,7 @@ export default function AppWalkthrough({
                       ? isLight ? "w-1.5 bg-slate-300" : "w-1.5 bg-slate-700"
                       : isLight ? "w-1.5 bg-slate-200" : "w-1.5 bg-slate-800"
                   }`}
-                  aria-label={`Go to step ${idx + 1}`}
+                  aria-label={language === "ES" ? `Ir al paso ${idx + 1}` : `Go to step ${idx + 1}`}
                 />
               ))}
             </div>

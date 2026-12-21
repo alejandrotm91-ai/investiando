@@ -91,12 +91,12 @@ export default function PortfolioStockMatrix({ tickers, language, theme, onClose
 
   const T = es
     ? {
-        title: "Stock Matrix",
+        title: "Matriz de acciones",
         sub: "Crecimiento del beneficio frente a la variación del precio de tus acciones. Abajo a la derecha, las que suben beneficios mientras la acción cae.",
         xq: "Crecimiento del BPA, último trimestre",
         xttm: "Crecimiento del BPA, 12 meses",
         y: { m1: "Variación del precio, 1 mes", m3: "Variación del precio, 3 meses", m6: "Variación del precio, 6 meses", y1: "Variación del precio, 1 año" } as Record<YWin, string>,
-        noData: "Sin datos de beneficios trimestrales (fondos, ETF o empresas extranjeras que presentan 20-F en lugar de 10-Q): ",
+        noData: "Sin datos de beneficios trimestrales (fondos, ETF o empresas sin estados trimestrales en la SEC): ",
         pending: "Calculando (vuelve a abrirlo en un minuto): ",
         empty: "Ninguna posición tiene datos de beneficios todavía.",
       }

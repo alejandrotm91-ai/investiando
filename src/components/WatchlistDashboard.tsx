@@ -140,10 +140,10 @@ export default function WatchlistDashboard({
       empty: "Tu lista de seguimiento está vacía. ¡Busca arriba para agregar acciones!",
       removed: "Eliminado de la lista de seguimiento",
       tabPrices: "Precios",
-      tabValuation: "Valuación",
+      tabValuation: "Valoración",
       tabFinancials: "Financieros",
-      colFwdPE: "P/E Fwd",
-      colPE: "P/E",
+      colFwdPE: "PER prev.",
+      colPE: "PER",
       colPEG: "PEG"
     }
   }[language];
@@ -837,7 +837,7 @@ export default function WatchlistDashboard({
                           <button
                             onClick={() => handleRemoveTicker(item.symbol)}
                             className="p-1.5 rounded-lg text-slate-600 hover:text-rose-400 hover:bg-rose-500/10 cursor-pointer transition-all"
-                            title="Remove"
+                            title={language === "ES" ? "Quitar" : "Remove"}
                           >
                             <Trash2 size={14} />
                           </button>
@@ -860,7 +860,7 @@ export default function WatchlistDashboard({
             <div>
               <h3 className="text-sm font-display font-bold text-white tracking-wider uppercase flex items-center gap-2">
                 <BarChart3 className="text-blue-400" size={16} />
-                {language === "ES" ? "COMPARADOR DE RENDIMIENTO (WATCHLIST)" : "TICKER PERFORMANCE COMPARER (WATCHLIST)"}
+                {language === "ES" ? "COMPARADOR DE RENDIMIENTO (SEGUIMIENTO)" : "TICKER PERFORMANCE COMPARER (WATCHLIST)"}
               </h3>
               <p className="text-xs text-slate-500 mt-1">
                 {language === "ES" 

@@ -212,7 +212,7 @@ export default function SegmentBreakdown({ ticker, language, theme }: Props) {
       // Todas seleccionadas = sin filtro
       return view && next.size === view.series.length ? new Set() : next;
     });
-  const growthName = activeKind === "Q" ? "QoQ" : "YoY";
+  const growthName = activeKind === "Q" ? (isES ? "intertrimestral" : "QoQ") : (isES ? "interanual" : "YoY");
 
   const axisNames: Record<AxisKey, string> = isES
     ? { segment: "Segmentos", product: "Productos", geography: "Geografía" }

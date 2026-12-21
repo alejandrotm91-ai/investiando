@@ -301,7 +301,7 @@ export default function Sidebar({
                 ? "bg-theme-card text-amber-500 shadow-inner" 
                 : "text-theme-text-muted hover:text-theme-text-bright"
             }`}
-            title="Light Mode"
+            title={language === "ES" ? "Modo claro" : "Light Mode"}
           >
             <Sun size={14} />
           </button>
@@ -312,7 +312,7 @@ export default function Sidebar({
                 ? "bg-theme-card text-sky-400 shadow-inner" 
                 : "text-theme-text-muted hover:text-theme-text-bright"
             }`}
-            title="Dark Mode"
+            title={language === "ES" ? "Modo oscuro" : "Dark Mode"}
           >
             <Moon size={14} />
           </button>

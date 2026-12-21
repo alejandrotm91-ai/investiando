@@ -42,7 +42,7 @@ const DOCS: Record<Kind, Record<Lang, { title: string; sections: [string, string
     ES: {
       title: "Política de privacidad",
       sections: [
-        ["1. Qué datos guardamos", ["Tu nombre, tu correo y tu contraseña cifrada (nunca la guardamos en claro).", "Los datos que introduces en la app: carteras, posiciones, watchlist y preferencias.", "Datos técnicos mínimos para el funcionamiento y la seguridad (por ejemplo, registros de acceso)."]],
+        ["1. Qué datos guardamos", ["Tu nombre, tu correo y tu contraseña cifrada (nunca la guardamos en claro).", "Los datos que introduces en la app: carteras, posiciones, lista de seguimiento y preferencias.", "Datos técnicos mínimos para el funcionamiento y la seguridad (por ejemplo, registros de acceso)."]],
         ["2. Pagos", ["No vemos ni guardamos los datos de tu tarjeta. Los pagos los gestiona Paddle, que nos informa del estado de tu suscripción (prueba, activa, cancelada) y de un identificador de cliente."]],
         ["3. Para qué los usamos", ["Para darte el servicio, mantener tu cuenta, enviarte correos de verificación y recuperación de contraseña y avisos importantes sobre el servicio. No vendemos tus datos."]],
         ["4. Proveedores", ["Cloudflare (alojamiento y base de datos), Paddle (pagos), el proveedor de correo con el que enviamos los avisos y Anthropic (funciones con IA, que reciben solo los datos necesarios para cada consulta)."]],

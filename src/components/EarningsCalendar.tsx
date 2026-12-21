@@ -276,7 +276,7 @@ export default function EarningsCalendar({ language, positions = [], onSelectTic
         <>
           <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <h2 className="font-mono font-bold text-lg text-theme-text-bright">
-              {isES ? "Calendario de Earnings: " : "Earnings Calendar: "}
+              {isES ? "Calendario de resultados: " : "Earnings Calendar: "}
               {dayLabel(selected, language)}
             </h2>
             {selected !== today && (
@@ -625,7 +625,7 @@ function Metrics({ days, language, mine, onlyMine, start, today, onSelectTicker 
               <div className="space-y-2">
                 {bySector.map((s) => (
                   <div key={s.k} className="grid grid-cols-[7rem_1fr_5.5rem] sm:grid-cols-[10rem_1fr_6.5rem] items-center gap-2 text-xs">
-                    <span className="text-theme-text-muted truncate" title={s.k}>
+                    <span className="text-theme-text-muted truncate" title={isES ? SECTOR_ES[s.k] || s.k : s.k}>
                       {isES ? SECTOR_ES[s.k] || s.k : s.k} <span className="opacity-70">({s.rep + s.pending})</span>
                     </span>
                     <StackBar beat={s.beat} inline={s.inline} miss={s.miss} pending={s.pending} />

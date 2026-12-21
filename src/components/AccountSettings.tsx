@@ -475,7 +475,7 @@ export default function AccountSettings({ language, user, theme = "dark" }: { la
               </div>
 
               <div className="flex justify-between items-center bg-slate-950/40 p-3 rounded-xl border border-slate-900">
-                <span className="text-slate-500 font-semibold uppercase text-[10px]">API Security Key</span>
+                <span className="text-slate-500 font-semibold uppercase text-[10px]">{language === "ES" ? "Clave de seguridad de la API" : "API Security Key"}</span>
                 <span className="font-mono text-slate-500 tracking-wider">••••••••••••••••3E4E</span>
               </div>
             </div>
@@ -483,7 +483,7 @@ export default function AccountSettings({ language, user, theme = "dark" }: { la
 
           <div className="flex items-center gap-2.5 text-[10px] font-mono text-slate-500 bg-slate-950/40 p-3 rounded-xl border border-slate-900 mt-6 justify-center">
             <Key size={12} className="text-slate-600" />
-            <span>Secure TLS Encryption v1.3 Standard</span>
+            <span>{language === "ES" ? "Cifrado seguro TLS v1.3" : "Secure TLS Encryption v1.3 Standard"}</span>
           </div>
         </div>
       </div>
@@ -595,7 +595,7 @@ export default function AccountSettings({ language, user, theme = "dark" }: { la
 
             <div>
               <label className="text-[10px] font-semibold text-slate-500 uppercase block mb-1.5">
-                {language === "ES" ? "Remitente Personalizado (From)" : "Custom Sender (From)"}
+                {language === "ES" ? "Remitente personalizado" : "Custom Sender (From)"}
               </label>
               <input
                 type="text"
@@ -918,10 +918,10 @@ export default function AccountSettings({ language, user, theme = "dark" }: { la
             <thead>
               <tr className="border-b border-slate-900 bg-slate-950/80 text-[10px] uppercase font-mono tracking-wider text-slate-500">
                 <th className="py-3 px-4">{language === "ES" ? "Usuario" : "User"}</th>
-                <th className="py-3 px-4">{language === "ES" ? "Estado de Email" : "Email Status"}</th>
+                <th className="py-3 px-4">{language === "ES" ? "Estado del correo" : "Email Status"}</th>
                 <th className="py-3 px-4">{language === "ES" ? "Acceso / Pago" : "Access / Payment"}</th>
                 <th className="py-3 px-4">{language === "ES" ? "Portafolios / Activos" : "Portfolios / Assets"}</th>
-                <th className="py-3 px-4">{language === "ES" ? "Registro / Último Login" : "Registered / Last Login"}</th>
+                <th className="py-3 px-4">{language === "ES" ? "Registro / último acceso" : "Registered / Last Login"}</th>
                 <th className="py-3 px-4 text-right">{language === "ES" ? "Acciones" : "Actions"}</th>
               </tr>
             </thead>

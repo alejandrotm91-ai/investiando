@@ -172,7 +172,7 @@ export default function LandingShowcase({ language, theme, onThemeChange, onLang
             </button>
             <div className="lp-hide-sm" style={{ gap: 22, fontSize: 14, fontWeight: 500, flex: "1 1 auto", justifyContent: "center", flexWrap: "wrap" }}>
               <button type="button" className="lp-nav-link" onClick={() => go("lp-market")}>{t("Market", "Mercado")}</button>
-              <button type="button" className="lp-nav-link" onClick={() => go("lp-explorer")}>Stock Explorer</button>
+              <button type="button" className="lp-nav-link" onClick={() => go("lp-explorer")}>{t("Stock Explorer", "Buscador de Acciones")}</button>
               <button type="button" className="lp-nav-link" onClick={() => go("lp-portfolio")}>{t("Portfolio", "Portafolio")}</button>
               <button type="button" className="lp-nav-link" onClick={() => go("lp-ai")}>{t("AI Analyst", "Analista IA")}</button>
               <button type="button" className="lp-nav-link" onClick={() => go("lp-pricing")}>{t("Pricing", "Precios")}</button>
@@ -400,7 +400,7 @@ export default function LandingShowcase({ language, theme, onThemeChange, onLang
                     {/* Múltiplo P/E histórico (como Valuation Multiples de Stock Explorer) */}
                     <div style={{ padding: 16, borderRadius: 16, background: "var(--card-2)", border: "1px solid var(--line)", minWidth: 0 }}>
                       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                        <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: ".08em", color: "var(--muted)", textTransform: "uppercase", whiteSpace: "nowrap" }}>P/E · NVDA</div>
+                        <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: ".08em", color: "var(--muted)", textTransform: "uppercase", whiteSpace: "nowrap" }}>{t("P/E", "PER")} · NVDA</div>
                         <span className="lp-mono" style={{ fontSize: 10, fontWeight: 700, padding: "3px 7px", borderRadius: 8, background: "var(--selected)", color: "var(--text)" }}>5Y</span>
                       </div>
                       <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginTop: 6 }}>
@@ -540,7 +540,7 @@ export default function LandingShowcase({ language, theme, onThemeChange, onLang
           <section id="lp-explorer" style={{ padding: "120px 24px 40px", scrollMarginTop: 72 }}>
             <div style={{ maxWidth: 1200, margin: "0 auto" }}>
               <div className="lp-rv" style={{ maxWidth: 720 }}>
-                <div className="lp-mono" style={eyebrow}>02 · STOCK EXPLORER</div>
+                <div className="lp-mono" style={eyebrow}>02 · {t("STOCK EXPLORER", "BUSCADOR DE ACCIONES")}</div>
                 <h2 className="lp-h" style={h2}>{t("Understand any company in minutes", "Entiende cualquier empresa en minutos")}</h2>
                 <p style={lead}>
                   {t("Search a ticker and get the full picture in three tabs, built on the company's own filings with the SEC.", "Busca un ticker y ten la foto completa en tres pestañas, construidas con los propios informes de la empresa a la SEC.")}
@@ -564,7 +564,7 @@ export default function LandingShowcase({ language, theme, onThemeChange, onLang
                   <span style={iconBox}>
                     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z" /><path d="M14 3v6h6M8 13h8M8 17h5" /></svg>
                   </span>
-                  <h3 className="lp-h" style={{ fontSize: 22, margin: 0 }}>Financials</h3>
+                  <h3 className="lp-h" style={{ fontSize: 22, margin: 0 }}>{t("Financials", "Estados financieros")}</h3>
                   <p style={{ fontSize: 15, lineHeight: 1.6, color: "var(--muted)", margin: 0 }}>
                     {t(
                       "Ten years of audited statements, revenue by segment, product and region, margins by segment, and each company's own KPIs — like Uber trips or Lilly's Mounjaro sales.",
@@ -585,7 +585,7 @@ export default function LandingShowcase({ language, theme, onThemeChange, onLang
                   <span style={iconBox}>
                     <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 14l4-4" /><path d="M3.3 19a10 10 0 1 1 17.4 0" /></svg>
                   </span>
-                  <h3 className="lp-h" style={{ fontSize: 22, margin: 0 }}>Valuation</h3>
+                  <h3 className="lp-h" style={{ fontSize: 22, margin: 0 }}>{t("Valuation", "Valoración")}</h3>
                   <p style={{ fontSize: 15, lineHeight: 1.6, color: "var(--muted)", margin: 0 }}>
                     {t(
                       "P/E, P/FCF, EV/EBITDA and more against their own history, a fair-value range, a 3-statement model with DCF, and the engines of return.",
@@ -794,7 +794,7 @@ export default function LandingShowcase({ language, theme, onThemeChange, onLang
               <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(min(100%, 240px), 1fr))", gap: 18, marginTop: 44 }}>
                 {[
                   { d: "M3 7a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2zM16 3v4M8 3v4M3 10h18", h: t("Earnings calendar", "Calendario de resultados"), p: t("Upcoming reports for your holdings, with results from the press release before the 10-Q is filed.", "Próximos resultados de tus posiciones, con las cifras del comunicado antes de que se presente el 10-Q.") },
-                  { d: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z", h: "Watchlist", p: t("Follow ideas you don't own yet, with price, performance and valuation side by side.", "Sigue ideas que aún no tienes, con precio, rentabilidad y valoración lado a lado.") },
+                  { d: "M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12zM12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z", h: t("Watchlist", "Lista de seguimiento"), p: t("Follow ideas you don't own yet, with price, performance and valuation side by side.", "Sigue ideas que aún no tienes, con precio, rentabilidad y valoración lado a lado.") },
                   { d: "M9 4a4 4 0 1 0 0 8 4 4 0 0 0 0-8zM2 21c0-3.9 3.1-7 7-7s7 3.1 7 7M16 4a4 4 0 0 1 0 8M22 21c0-3-1.8-5.6-4.5-6.6", h: t("Superinvestors", "Superinversores"), p: t("See what well-known investors hold and how their portfolios have changed.", "Mira qué tienen inversores conocidos y cómo han cambiado sus carteras.") },
                   { d: "M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10zM12 11a1 1 0 1 0 0 2 1 1 0 0 0 0-2z", h: t("Analyst targets", "Precios objetivo"), p: t("Consensus high, average and low price targets, and your portfolio's value at each.", "Objetivos de consenso alto, medio y bajo, y el valor de tu cartera en cada uno.") },
                 ].map((x) => (
@@ -835,9 +835,9 @@ export default function LandingShowcase({ language, theme, onThemeChange, onLang
                     cta: t("Create free account", "Crear cuenta gratis"),
                     items: [
                       t("Market: heatmap, indices, commodities and crypto", "Mercado: mapa de calor, índices, materias primas y cripto"),
-                      t("Stock Explorer: fundamentals and SEC financial statements", "Stock Explorer: fundamentales y estados financieros de la SEC"),
+                      t("Stock Explorer: fundamentals and SEC financial statements", "Buscador de Acciones: fundamentales y estados financieros de la SEC"),
                       t("1 portfolio with summary and holdings", "1 cartera con resumen y posiciones"),
-                      t("Watchlist, earnings calendar and superinvestors", "Watchlist, calendario de resultados y superinversores"),
+                      t("Watchlist, earnings calendar and superinvestors", "Lista de seguimiento, calendario de resultados y superinversores"),
                     ],
                   },
                   {

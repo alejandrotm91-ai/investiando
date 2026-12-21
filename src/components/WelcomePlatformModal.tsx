@@ -303,7 +303,7 @@ export default function WelcomePlatformModal({
                 <ShieldCheck size={15} />
               </div>
               <h3 className="text-xs font-bold text-white uppercase tracking-wider">
-                {isES ? "Modelos Fair Value" : "Fair Value Models"}
+                {isES ? "Modelos de valor razonable" : "Fair Value Models"}
               </h3>
             </div>
             {isES ? (

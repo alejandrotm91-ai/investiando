@@ -120,6 +120,13 @@ function ScoreDonut({
 const quarterOf = (period: string): string | null => period.match(/Q[1-4] \d{4}/)?.[0] ?? null;
 const quarterKey = (q: string | null) => (q ? Number(q.slice(3)) * 10 + Number(q[1]) : 0);
 const periodShort = (period: string) => period.replace(/\s*\((\d{2}-[A-Za-z]{3})-\d{4}\).*$/, " ($1)");
+// Periodos y fechas de los 13F en el idioma elegido: "Q3 2026 (30-Sep-2026)" ↔ "T3 2026 (30-sep-2026)"
+const MES_ES: Record<string, string> = { Jan: "ene", Feb: "feb", Mar: "mar", Apr: "abr", May: "may", Jun: "jun", Jul: "jul", Aug: "ago", Sep: "sep", Oct: "oct", Nov: "nov", Dec: "dic" };
+const MES_EN: Record<string, string> = { ene: "Jan", feb: "Feb", mar: "Mar", abr: "Apr", may: "May", jun: "Jun", jul: "Jul", ago: "Aug", sep: "Sep", oct: "Oct", nov: "Nov", dic: "Dec" };
+const fmtPeriod = (s: string, language: "EN" | "ES") =>
+  language === "ES"
+    ? s.replace(/\bQ([1-4])\b/g, "T$1").replace(/-(Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)-/g, (_, m) => `-${MES_ES[m]}-`).replace(/-(Ene|Abr|Ago|Dic)-/g, (m) => m.toLowerCase())
+    : s.replace(/-(Ene|Feb|Mar|Abr|May|Jun|Jul|Ago|Sep|Oct|Nov|Dic)-/gi, (_, m) => `-${MES_EN[m.toLowerCase()] || m}-`).replace(/Liquidado/g, "Liquidated");
 
 export default function SuperinvestorsCardsPage({ onSelect, language, theme }: SuperinvestorsCardsPageProps) {
   const superinvestorKeys = Object.keys(SUPERINVESTORS);
@@ -267,7 +274,7 @@ export default function SuperinvestorsCardsPage({ onSelect, language, theme }: S
                 : "text-slate-400 hover:text-slate-200 border border-slate-850 bg-slate-950/40"
             }`}
           >
-            <span>Value</span>
+            <span>{language === "ES" ? "Valor" : "Value"}</span>
             {sortField === "value" && sortDirection === "asc" && <ArrowUp size={12} />}
             {sortField === "value" && sortDirection === "desc" && <ArrowDown size={12} />}
           </button>
@@ -372,13 +379,13 @@ export default function SuperinvestorsCardsPage({ onSelect, language, theme }: S
                             LIQ.
                           </span>
                         ) : isLatest ? (
-                          <span title={`${si.period} · ${si.filingDate}`} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shadow-sm">
+                          <span title={fmtPeriod(`${si.period} · ${si.filingDate}`, language)} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-bold uppercase tracking-wider bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shadow-sm">
                             <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-pulse" />
-                            13F {quarter}
+                            13F {quarter && fmtPeriod(quarter, language)}
                           </span>
                         ) : (
-                          <span title={`${si.period} · ${si.filingDate}`} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold uppercase tracking-wider bg-slate-800/60 text-slate-300 border border-slate-700/60 shadow-sm">
-                            13F {quarter ?? "—"}
+                          <span title={fmtPeriod(`${si.period} · ${si.filingDate}`, language)} className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-mono font-semibold uppercase tracking-wider bg-slate-800/60 text-slate-300 border border-slate-700/60 shadow-sm">
+                            13F {quarter ? fmtPeriod(quarter, language) : "—"}
                           </span>
                         )}
                       </div>
@@ -629,10 +636,10 @@ export default function SuperinvestorsCardsPage({ onSelect, language, theme }: S
                     <td className="py-4 px-5">
                       <div className="flex flex-col">
                         <span className="text-xs font-mono text-slate-200">
-                          {isLiquidated ? "Liq." : periodShort(si.period)}
+                          {isLiquidated ? "Liq." : fmtPeriod(periodShort(si.period), language)}
                         </span>
                         <span className="text-[10px] font-mono text-slate-500">
-                          {si.aum13F ? `$${si.aum13F}B AUM` : ""}
+                          {si.aum13F ? (language === "ES" ? `${si.aum13F.toLocaleString("es-ES")} mil M$ gestionados` : `$${si.aum13F}B AUM`) : ""}
                         </span>
                       </div>
                     </td>

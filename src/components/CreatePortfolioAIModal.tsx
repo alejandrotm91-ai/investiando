@@ -299,7 +299,7 @@ export default function CreatePortfolioAIModal({
 
     setErrorMsg(null);
     setStep("generating");
-    setGeneratingStepText(isES ? "Escaneando universo Large-Cap (> $20B Market Cap)..." : "Scanning Large-Cap universe (> $20B Market Cap)...");
+    setGeneratingStepText(isES ? "Escaneando empresas de gran capitalización (> 20.000 M$)..." : "Scanning Large-Cap universe (> $20B Market Cap)...");
 
     try {
       // Periodic status updates for UI feedback
@@ -549,7 +549,7 @@ export default function CreatePortfolioAIModal({
                   {/* Quick Presets */}
                   <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
                     <span className={`text-[10px] font-medium mr-0.5 ${isLight ? "text-[#787366]" : "text-slate-400"}`}>
-                      {isES ? "Presets:" : "Presets:"}
+                      {isES ? "Predefinidas:" : "Presets:"}
                     </span>
                     {PRESET_AMOUNTS.map((val) => {
                       const isSelected = amount === val;
@@ -920,7 +920,7 @@ export default function CreatePortfolioAIModal({
                         isLight ? "text-emerald-800" : "text-emerald-400"
                       }`}>
                         <Activity size={12} className={isLight ? "text-emerald-800" : "text-emerald-400"} />
-                        {isES ? "Global Score" : "Global Score"}
+                        {isES ? "Score global" : "Global Score"}
                       </span>
                       {portfolioScore && (
                         <span className={`text-[10px] font-mono font-bold px-1.5 py-0.5 rounded ${portfolioScore.badgeBg} ${portfolioScore.badgeText} border ${portfolioScore.badgeBorder}`}>
@@ -967,7 +967,7 @@ export default function CreatePortfolioAIModal({
                       ? "bg-white border-[#ded9cb] shadow-sm" 
                       : "bg-slate-950/60 border-slate-800/80"
                   }`}>
-                    <span className={`text-[10px] font-medium block ${isLight ? "text-[#787366]" : "text-slate-400"}`}>{isES ? "Div. Yield Estimado" : "Est. Div Yield"}</span>
+                    <span className={`text-[10px] font-medium block ${isLight ? "text-[#787366]" : "text-slate-400"}`}>{isES ? "Rent. dividendo estimada" : "Est. Div Yield"}</span>
                     <span className={`text-base font-mono font-bold mt-1 ${isLight ? "text-teal-700" : "text-teal-400"}`}>
                       {result.summaryMetrics?.weightedDivYield ? `${result.summaryMetrics.weightedDivYield.toFixed(2)}%` : "—"}
                     </span>
@@ -1000,7 +1000,7 @@ export default function CreatePortfolioAIModal({
                         <th className="py-2.5 px-3 text-center">{isES ? "Score" : "Score"}</th>
                         <th className="py-2.5 px-3 text-center">{isES ? "CAGR BPA Dil." : "Diluted EPS CAGR"}</th>
                         <th className="py-2.5 px-3">{isES ? "Sector" : "Sector"}</th>
-                        <th className="py-2.5 px-3">{isES ? "Market Cap" : "Market Cap"}</th>
+                        <th className="py-2.5 px-3">{isES ? "Capitalización" : "Market Cap"}</th>
                         <th className="py-2.5 px-3 text-right">{isES ? "Precio Actual" : "Live Price"}</th>
                         <th className="py-2.5 px-3 text-right">{isES ? "Acciones" : "Shares"}</th>
                         <th className="py-2.5 px-3 text-right">{isES ? "Valor Total" : "Total Value"}</th>

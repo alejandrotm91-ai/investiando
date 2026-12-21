@@ -1161,7 +1161,7 @@ export default function SummaryDashboard({
               {/* Row 2: Analyst Avg Target */}
               <div className="flex items-center justify-between border-b border-slate-900 pb-3">
                 <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-slate-400">
-                  <span>{language === "ES" ? "Target Promedio" : "Avg Target Value"}</span>
+                  <span>{language === "ES" ? "Objetivo medio" : "Avg Target Value"}</span>
                 </div>
                 <div className="flex items-center gap-2 sm:gap-3">
                   <div className="relative">
@@ -1178,7 +1178,7 @@ export default function SummaryDashboard({
               {/* Row 3: Analyst High Target */}
               <div className="flex items-center justify-between border-b border-slate-900 pb-3">
                 <div className="flex items-center gap-1.5 text-[11px] sm:text-xs text-slate-400">
-                  <span>{language === "ES" ? "High Target" : "High Target Value"}</span>
+                  <span>{language === "ES" ? "Objetivo alto" : "High Target Value"}</span>
                 </div>
                 <div className="flex items-center gap-2 sm:gap-3">
                   <div className="relative">
@@ -1305,7 +1305,7 @@ export default function SummaryDashboard({
                   <div className="flex items-center justify-between text-xs font-mono">
                     <div className="flex items-baseline gap-1">
                       <span className="text-[9px] font-sans font-medium text-slate-400">
-                        {selectedPosition ? selectedPosition.ticker : (language === "ES" ? "Port" : "Port")}:
+                        {selectedPosition ? selectedPosition.ticker : (language === "ES" ? "Cartera" : "Port")}:
                       </span>
                       <span className="font-bold text-white text-xs">
                         {selectedPosition
@@ -1334,7 +1334,7 @@ export default function SummaryDashboard({
                   <div className="flex items-center justify-between text-xs font-mono">
                     <div className="flex items-baseline gap-1">
                       <span className="text-[9px] font-sans font-medium text-slate-400">
-                        {selectedPosition ? selectedPosition.ticker : (language === "ES" ? "Port" : "Port")}:
+                        {selectedPosition ? selectedPosition.ticker : (language === "ES" ? "Cartera" : "Port")}:
                       </span>
                       <span className="font-bold text-white text-xs">
                         {selectedPosition
@@ -1363,7 +1363,7 @@ export default function SummaryDashboard({
                   <div className="flex items-center justify-between text-xs font-mono">
                     <div className="flex items-baseline gap-1">
                       <span className="text-[9px] font-sans font-medium text-slate-400">
-                        {selectedPosition ? selectedPosition.ticker : (language === "ES" ? "Port" : "Port")}:
+                        {selectedPosition ? selectedPosition.ticker : (language === "ES" ? "Cartera" : "Port")}:
                       </span>
                       <span className="font-bold text-white text-xs">
                         {selectedPosition
@@ -1392,7 +1392,7 @@ export default function SummaryDashboard({
                   <div className="flex items-center justify-between text-xs font-mono">
                     <div className="flex items-baseline gap-1">
                       <span className="text-[9px] font-sans font-medium text-slate-400">
-                        {selectedPosition ? selectedPosition.ticker : (language === "ES" ? "Port" : "Port")}:
+                        {selectedPosition ? selectedPosition.ticker : (language === "ES" ? "Cartera" : "Port")}:
                       </span>
                       <span className="font-bold text-white text-xs">
                         {selectedPosition
@@ -1437,7 +1437,7 @@ export default function SummaryDashboard({
                   <div className="flex items-center justify-between text-xs font-mono">
                     <div className="flex items-baseline gap-1">
                       <span className="text-[9px] font-sans font-medium text-slate-400">
-                        {selectedPosition ? selectedPosition.ticker : (language === "ES" ? "Port" : "Port")}:
+                        {selectedPosition ? selectedPosition.ticker : (language === "ES" ? "Cartera" : "Port")}:
                       </span>
                       <span className="font-bold text-white text-xs">
                         {selectedPosition
@@ -1471,7 +1471,7 @@ export default function SummaryDashboard({
                 <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-3 sm:gap-x-4 sm:gap-y-3 mb-5 sm:mb-6">
                 <div className="flex items-center gap-3">
                   <h3 className="text-base sm:text-lg font-display font-semibold text-white tracking-wide">
-                    BENCHMARK
+                    {language === "ES" ? "COMPARATIVA" : "BENCHMARK"}
                   </h3>
                   <div data-toggle className="bg-slate-800 p-0.5 rounded-lg flex items-center border border-slate-700 shrink-0" id="benchmark-chart-mode">
                     {([
@@ -1510,7 +1510,7 @@ export default function SummaryDashboard({
                     className="bg-slate-800 border border-slate-700 rounded-xl text-[10px] sm:text-xs font-semibold px-2 sm:px-3 py-1 sm:py-1.5 text-white outline-none focus:border-emerald-500 transition-all cursor-pointer w-24 sm:w-auto sm:max-w-[190px] truncate shrink-0"
                   >
                     <option value="PORTFOLIO">{(!portfolioName || portfolioName === "Mi Portafolio" || portfolioName === "My Portfolio") ? (language === "EN" ? "My Portfolio" : "Mi Portafolio") : portfolioName}</option>
-                    <option value="CASH">{language === "EN" ? "Cash" : "Efectivo (Cash)"}</option>
+                    <option value="CASH">{language === "EN" ? "Cash" : "Efectivo"}</option>
                     {stockPositions.map((pos, idx) => (
                       <option key={`${pos.ticker}-${idx}`} value={pos.ticker}>
                         {pos.ticker} ({pos.name})
@@ -1529,7 +1529,7 @@ export default function SummaryDashboard({
                             : "text-slate-400 hover:text-slate-200"
                         }`}
                       >
-                        {tf}
+                        {tf === "ALL" && language === "ES" ? "TODO" : tf}
                       </button>
                     ))}
                   </div>

@@ -1,3 +1,4 @@
+import { typeLabel, typeTitle, recommendationLabel, countryLabel } from "../utils/i18nLabels";
 import React, { useState, useMemo } from "react";
 import { PortfolioData, Position } from "../types";
 import { CompanyLogo, getTickerSector, getSectorSpanish } from "./HoldingsTable";
@@ -416,10 +417,10 @@ export const PortfolioDistributionDonut: React.FC<PortfolioDistributionDonutProp
               <button
                 onClick={onNavigateToHealth}
                 className={`inline-flex shrink-0 items-center gap-1 px-2 py-0.5 rounded-xl text-[10px] font-extrabold cursor-pointer hover:scale-105 active:scale-95 transition-all shadow-md border border-emerald-500/30 ${getTypeBadgeConfig(portfolioWeightedType).className}`}
-                title={language === "ES" ? "Ir a Salud en pestaña Holdings" : "Go to Health in Holdings tab"}
+                title={language === "ES" ? "Ir a Salud en Posiciones" : "Go to Health in Holdings tab"}
               >
                 <span className="text-xs">{getTypeBadgeConfig(portfolioWeightedType).icon}</span>
-                <span className="hidden xl:inline">{portfolioWeightedType}</span>
+                <span className="hidden xl:inline">{typeLabel(portfolioWeightedType, language === "EN" ? "EN" : "ES")}</span>
               </button>
             )}
 
@@ -428,7 +429,7 @@ export const PortfolioDistributionDonut: React.FC<PortfolioDistributionDonutProp
                 id="portfolio-health-score-btn"
                 onClick={onNavigateToHealth}
                 className="inline-flex items-center gap-1 group cursor-pointer hover:scale-105 active:scale-95 transition-all px-1.5 py-0.5 rounded-xl bg-slate-950/60 hover:bg-slate-800/90 border border-slate-800/80 hover:border-slate-700 shadow-sm shrink-0"
-                title={language === "ES" ? "Ir a Salud en pestaña Holdings" : "Go to Health in Holdings tab"}
+                title={language === "ES" ? "Ir a Salud en Posiciones" : "Go to Health in Holdings tab"}
               >
                 <div className="relative w-5 h-5 flex items-center justify-center shrink-0">
                   <svg viewBox="0 0 36 36" className="w-full h-full transform -rotate-90">

@@ -347,7 +347,7 @@ No constituye asesoría de inversión.`;
 
     const headerCols = [
       language === "EN" ? "Financial Line Item" : "Partida Contable",
-      language === "EN" ? "Base CAGR (Financials)" : "CAGR Base (Financials)",
+      language === "EN" ? "Base CAGR (Financials)" : "CAGR base (estados financieros)",
       ...periodHeaders
     ];
 
@@ -368,15 +368,15 @@ No constituye asesoría de inversión.`;
     // 1. Income Statement
     if (statementView === "all" || statementView === "income") {
       rows.push([language === "EN" ? "--- 1. INCOME STATEMENT (P&L) ---" : "--- 1. ESTADO DE RESULTADOS (P&L) ---", "", ...allPeriods.map(() => "")]);
-      rows.push([language === "EN" ? "Total Revenue" : "Ingresos Totales (Revenue)", cRev, ...allPeriods.map(p => formatCurrency(p.revenue))]);
+      rows.push([language === "EN" ? "Total Revenue" : "Ingresos totales", cRev, ...allPeriods.map(p => formatCurrency(p.revenue))]);
       rows.push([language === "EN" ? "YoY / QoQ Revenue Growth %" : "Crecimiento de Ingresos %", "—", ...allPeriods.map(p => formatPercent(p.revenueGrowth))]);
-      rows.push([language === "EN" ? "Gross Profit" : "Utilidad Bruta (Gross Profit)", cGross, ...allPeriods.map(p => formatCurrency(p.grossProfit))]);
+      rows.push([language === "EN" ? "Gross Profit" : "Beneficio bruto", cGross, ...allPeriods.map(p => formatCurrency(p.grossProfit))]);
       rows.push([language === "EN" ? "Gross Margin %" : "Margen Bruto %", "—", ...allPeriods.map(p => `${(p.grossMargin * 100).toFixed(1)}%`)]);
       rows.push([language === "EN" ? "Operating Income (EBIT)" : "Resultado Operativo (EBIT)", cOpInc, ...allPeriods.map(p => formatCurrency(p.operatingIncome))]);
       rows.push([language === "EN" ? "Operating Margin %" : "Margen Operativo %", "—", ...allPeriods.map(p => `${(p.operatingMargin * 100).toFixed(1)}%`)]);
       rows.push([language === "EN" ? "Depreciation & Amortization" : "Depreciación & Amortización", cDA, ...allPeriods.map(p => formatCurrency(p.depreciationAmortization))]);
       rows.push([language === "EN" ? "Net Interest Expense" : "Gasto por Intereses", "—", ...allPeriods.map(p => formatCurrency(p.netInterestExpense))]);
-      rows.push([language === "EN" ? "Net Income (Bottom Line)" : "Utilidad Neta (Net Income)", cNet, ...allPeriods.map(p => formatCurrency(p.netIncome))]);
+      rows.push([language === "EN" ? "Net Income (Bottom Line)" : "Beneficio neto", cNet, ...allPeriods.map(p => formatCurrency(p.netIncome))]);
       rows.push([language === "EN" ? "Net Margin %" : "Margen Neto %", "—", ...allPeriods.map(p => `${(p.netMargin * 100).toFixed(1)}%`)]);
     }
 
@@ -389,7 +389,7 @@ No constituye asesoría de inversión.`;
       rows.push([language === "EN" ? "TOTAL ASSETS" : "ACTIVOS TOTALES", "—", ...allPeriods.map(p => formatCurrency(p.totalAssets))]);
       rows.push([language === "EN" ? "Total Debt (Short + Long Term)" : "Deuda Total (Corto + Largo Plazo)", "—", ...allPeriods.map(p => formatCurrency(p.totalDebt))]);
       rows.push([language === "EN" ? "Total Liabilities" : "Pasivos Totales", "—", ...allPeriods.map(p => formatCurrency(p.totalLiabilities))]);
-      rows.push([language === "EN" ? "Stockholders' Equity" : "Patrimonio Neto (Equity)", "—", ...allPeriods.map(p => formatCurrency(p.stockholdersEquity))]);
+      rows.push([language === "EN" ? "Stockholders' Equity" : "Patrimonio neto", "—", ...allPeriods.map(p => formatCurrency(p.stockholdersEquity))]);
       rows.push([language === "EN" ? "Balance Check (Assets = Liab + Equity)" : "Cuadre Contable (Activo = Pasivo + PN)", "—", ...allPeriods.map(p => Math.abs(p.balanceDiscrepancy) < 1000000 ? "✓ CUADRADO" : `Δ ${formatCurrency(p.balanceDiscrepancy)}`)]);
     }
 
@@ -398,7 +398,7 @@ No constituye asesoría de inversión.`;
       rows.push([language === "EN" ? "--- 3. CASH FLOW STATEMENT ---" : "--- 3. ESTADO DE FLUJOS DE EFECTIVO ---", "", ...allPeriods.map(() => "")]);
       rows.push([language === "EN" ? "Cash Flow from Operations (OCF)" : "Flujo de Operación (OCF)", cOcf, ...allPeriods.map(p => formatCurrency(p.operatingCashFlow))]);
       rows.push([language === "EN" ? "Capital Expenditures (Capex)" : "Inversiones de Capital (Capex)", cCapex, ...allPeriods.map(p => `-${formatCurrency(p.capitalExpenditures)}`)]);
-      rows.push([language === "EN" ? "FREE CASH FLOW (FCF = OCF - Capex)" : "FREE CASH FLOW (FCF = OCF - Capex)", cFcf, ...allPeriods.map(p => formatCurrency(p.freeCashFlow))]);
+      rows.push([language === "EN" ? "FREE CASH FLOW (FCF = OCF - Capex)" : "FLUJO DE CAJA LIBRE (FCF = flujo operativo - capex)", cFcf, ...allPeriods.map(p => formatCurrency(p.freeCashFlow))]);
       rows.push([language === "EN" ? "Ending Cash Balance" : "Saldo Final de Caja", "—", ...allPeriods.map(p => formatCurrency(p.endingCash))]);
     }
 
@@ -419,7 +419,7 @@ No constituye asesoría de inversión.`;
           if (isSection) {
             return `<tr style="background:#0f172a; color:#38bdf8; font-weight:bold;"><td colspan="${headerCols.length}" style="border:1px solid #334155; padding:6px 10px;">${row[0].replace(/---/g, "").trim()}</td></tr>`;
           }
-          const isHighlight = row[0].includes("Total Revenue") || row[0].includes("TOTAL ASSETS") || row[0].includes("Net Income") || row[0].includes("FREE CASH FLOW");
+          const isHighlight = /Total Revenue|Ingresos totales|TOTAL ASSETS|ACTIVOS TOTALES|TOTAL ACTIVOS|Net Income|Beneficio neto|FREE CASH FLOW|FLUJO DE CAJA LIBRE/i.test(row[0]);
           return `<tr style="${isHighlight ? "background:#1e293b; font-weight:bold;" : ""}">
             ${row.map((cell, idx) => `<td style="border:1px solid #334155; padding:4px 8px; text-align:${idx > 0 ? "right" : "left"}; color:${idx === 1 ? "#38bdf8" : "#ffffff"};">${cell}</td>`).join("")}
           </tr>`;
@@ -571,7 +571,7 @@ No constituye asesoría de inversión.`;
             <span className="text-white font-bold">${dcfValuation.currentPrice.toFixed(2)}</span>
           </div>
           <div className="bg-slate-900/80 px-3 py-1.5 rounded-xl border border-slate-800 flex items-center gap-2">
-            <span className="text-slate-400">{language === "EN" ? "DCF Fair Value:" : "Fair Value DCF:"}</span>
+            <span className="text-slate-400">{language === "EN" ? "DCF Fair Value:" : "Valor razonable DCF:"}</span>
             <span className={`font-bold ${dcfValuation.upsideDownsidePct >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
               ${dcfValuation.fairValuePerShare.toFixed(2)} ({dcfValuation.upsideDownsidePct >= 0 ? "+" : ""}{dcfValuation.upsideDownsidePct.toFixed(1)}%)
             </span>
@@ -687,7 +687,7 @@ No constituye asesoría de inversión.`;
               {periodicity === "annual" && (
                 <div className="flex items-center gap-1.5">
                   <span className="w-2.5 h-2.5 rounded-full bg-sky-400 inline-block" />
-                  <span className="text-sky-300 font-bold">{language === "EN" ? "TTM (Year-to-Date Calibrated)" : "TTM (Calibrado con Quarters)"}</span>
+                  <span className="text-sky-300 font-bold">{language === "EN" ? "TTM (Year-to-Date Calibrated)" : "TTM (calibrado con trimestres)"}</span>
                 </div>
               )}
               <div className="flex items-center gap-1.5">
@@ -804,7 +804,7 @@ No constituye asesoría de inversión.`;
                   <th className="py-3 px-3 text-right bg-slate-900/95 text-sky-400 font-bold border-l border-slate-800/80 min-w-[110px]" title={language === "EN" ? "Historical CAGR from Financials used as Base Case projection" : "CAGR histórico calculado en Estados Financieros usado como Base Case proyectado"}>
                     <div>{language === "EN" ? "Base CAGR" : "CAGR Base"}</div>
                     <div className="text-[9px] font-normal text-sky-300/80">
-                      {language === "EN" ? "(Financials)" : "(Financials)"}
+                      {language === "EN" ? "(Financials)" : "(estados financieros)"}
                     </div>
                   </th>
                   {allPeriods.map((p, idx) => (
@@ -825,7 +825,7 @@ No constituye asesoría de inversión.`;
                          scenario === "base" ? (language === "EN" ? "Forecast (Base)" : "Proy. (Base)") :
                          scenario === "bull" ? (language === "EN" ? "Forecast (Bull)" : "Proy. (Alcista)") :
                          scenario === "bear" ? (language === "EN" ? "Forecast (Bear)" : "Proy. (Bajista)") :
-                         (language === "EN" ? "Forecast (Custom)" : "Proy. (Custom)")}
+                         (language === "EN" ? "Forecast (Custom)" : "Proy. (personalizado)")}
                       </div>
                     </th>
                   ))}
@@ -845,7 +845,7 @@ No constituye asesoría de inversión.`;
                     {/* Revenue */}
                     <tr className="hover:bg-slate-800/30">
                       <td className="py-2 px-4 text-white font-bold sticky left-0 bg-[#0b0d14]">
-                        {language === "EN" ? "Total Revenue" : "Ingresos Totales (Revenue)"}
+                        {language === "EN" ? "Total Revenue" : "Ingresos totales"}
                       </td>
                       <td className="py-2 px-3 text-right text-sky-400 font-mono font-bold border-l border-slate-800/50 bg-sky-950/15">
                         {cagrDisplay ? formatPercent(cagrDisplay.revenueCAGR / 100) : "—"}
@@ -875,7 +875,7 @@ No constituye asesoría de inversión.`;
                     {/* Gross Profit */}
                     <tr className="hover:bg-slate-800/30 text-slate-300">
                       <td className="py-1.5 px-4 pl-6 sticky left-0 bg-[#0b0d14]">
-                        {language === "EN" ? "Gross Profit" : "Utilidad Bruta (Gross Profit)"}
+                        {language === "EN" ? "Gross Profit" : "Beneficio bruto"}
                       </td>
                       <td className="py-1.5 px-3 text-right text-sky-400 font-mono font-bold border-l border-slate-800/50 bg-sky-950/15">
                         {cagrDisplay ? formatPercent(cagrDisplay.grossProfitCAGR / 100) : "—"}
@@ -935,7 +935,7 @@ No constituye asesoría de inversión.`;
                     {/* Net Income */}
                     <tr className="hover:bg-slate-800/30 font-bold bg-emerald-950/20 border-b-2 border-slate-800">
                       <td className="py-2.5 px-4 text-emerald-400 sticky left-0 bg-[#0b0d14]">
-                        {language === "EN" ? "Net Income (Bottom Line)" : "Utilidad Neta (Net Income)"}
+                        {language === "EN" ? "Net Income (Bottom Line)" : "Beneficio neto"}
                       </td>
                       <td className="py-2.5 px-3 text-right text-sky-400 font-mono font-bold border-l border-slate-800/50 bg-sky-950/15">
                         {cagrDisplay ? formatPercent(cagrDisplay.netIncomeCAGR / 100) : "—"}
@@ -1040,7 +1040,7 @@ No constituye asesoría de inversión.`;
                     {/* Stockholders' Equity */}
                     <tr className="hover:bg-slate-800/30 text-emerald-300">
                       <td className="py-2 px-4 sticky left-0 bg-[#0b0d14]">
-                        {language === "EN" ? "Stockholders' Equity" : "Patrimonio Neto (Equity)"}
+                        {language === "EN" ? "Stockholders' Equity" : "Patrimonio neto"}
                       </td>
                       <td className="py-2 px-3 text-right text-slate-500 font-mono border-l border-slate-800/50">—</td>
                       {allPeriods.map((p, idx) => (
@@ -1076,7 +1076,7 @@ No constituye asesoría de inversión.`;
                   <>
                     <tr className="bg-slate-900/60 text-amber-400 font-bold text-xs uppercase tracking-wider">
                       <td colSpan={allPeriods.length + 2} className="py-2.5 px-4 sticky left-0 bg-slate-900/95">
-                        💵 3. {language === "EN" ? "CASH FLOW STATEMENT" : "ESTADO DE FLUJOS DE EFECTIVO (CASH FLOW)"}
+                        💵 3. {language === "EN" ? "CASH FLOW STATEMENT" : "ESTADO DE FLUJOS DE EFECTIVO"}
                       </td>
                     </tr>
 
@@ -1113,7 +1113,7 @@ No constituye asesoría de inversión.`;
                     {/* Free Cash Flow (FCF) */}
                     <tr className="hover:bg-slate-800/30 font-black bg-emerald-950/30 text-emerald-300">
                       <td className="py-2.5 px-4 sticky left-0 bg-[#0b0d14]">
-                        💎 {language === "EN" ? "FREE CASH FLOW (FCF = OCF − Capex)" : "FREE CASH FLOW (FCF = OCF − Capex)"}
+                        💎 {language === "EN" ? "FREE CASH FLOW (FCF = OCF − Capex)" : "FLUJO DE CAJA LIBRE (FCF = flujo operativo − capex)"}
                       </td>
                       <td className="py-2.5 px-3 text-right text-emerald-400 font-mono font-black border-l border-slate-800/50 bg-emerald-950/20">
                         {cagrDisplay ? formatPercent(cagrDisplay.fcfCAGR / 100) : "—"}
@@ -1336,7 +1336,7 @@ No constituye asesoría de inversión.`;
             <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
               <h3 className="text-sm font-bold text-white uppercase tracking-wider flex items-center gap-2">
                 <Scale size={16} className="text-emerald-400" />
-                <span>{language === "EN" ? "Sensitivity Matrix: Fair Value ($) (WACC × g_terminal)" : "Matriz de Sensibilidad: Fair Value ($) (WACC × g_terminal)"}</span>
+                <span>{language === "EN" ? "Sensitivity Matrix: Fair Value ($) (WACC × g_terminal)" : "Matriz de sensibilidad: valor razonable ($) (WACC × g terminal)"}</span>
               </h3>
               <span className="text-[11px] font-mono text-slate-400">
                 {language === "EN" ? "Green: Premium vs Price | Red: Discount vs Price" : "Verde: Con margen de seguridad | Rojo: Sobrevalorado"}
@@ -1347,7 +1347,7 @@ No constituye asesoría de inversión.`;
               <table className="w-full text-center text-xs font-mono border-collapse">
                 <thead>
                   <tr className="bg-slate-900/60 border-b border-slate-800 text-slate-300">
-                    <th className="py-2.5 px-3 text-left">{language === "EN" ? "WACC \\ g_term" : "WACC \\ g_term"}</th>
+                    <th className="py-2.5 px-3 text-left">{language === "EN" ? "WACC \\ g_term" : "WACC \\ g terminal"}</th>
                     {dcfValuation.sensitivityMatrix[0]?.map(col => (
                       <th key={col.terminalGrowth} className="py-2.5 px-3">
                         {col.terminalGrowth.toFixed(1)}%

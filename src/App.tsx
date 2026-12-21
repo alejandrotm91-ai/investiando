@@ -133,7 +133,27 @@ export default function App() {
     if (sidebarTab !== "stocks") setExplorerSubTab("overview");
   }, [sidebarTab]);
   const [selectedPortfolioId, setSelectedPortfolioId] = useState<string>("user");
-  const [language, setLanguage] = useState<"EN" | "ES">("EN");
+  // Idioma: el elegido se recuerda en este navegador; la primera vez, el del navegador (español → ES)
+  const [language, setLanguageState] = useState<"EN" | "ES">(() => {
+    try {
+      const saved = localStorage.getItem("investiando_language");
+      if (saved === "ES" || saved === "EN") return saved;
+      return (navigator.language || "").toLowerCase().startsWith("es") ? "ES" : "EN";
+    } catch {
+      return "EN";
+    }
+  });
+  const setLanguage = (l: "EN" | "ES") => {
+    setLanguageState(l);
+    try {
+      localStorage.setItem("investiando_language", l);
+    } catch {
+      // sin almacenamiento: no se recuerda
+    }
+  };
+  useEffect(() => {
+    document.documentElement.lang = language === "ES" ? "es" : "en";
+  }, [language]);
   // Modo claro por defecto; la elección del usuario se recuerda en este navegador
   const [theme, setTheme] = useState<"dark" | "light">(() => {
     try {
@@ -1192,7 +1212,7 @@ export default function App() {
           <button
             onClick={() => setMobileSidebarOpen(true)}
             className="lg:hidden p-2 rounded-xl border border-theme-border bg-theme-input text-theme-text-muted hover:text-theme-text-bright transition-all cursor-pointer flex-shrink-0"
-            title="Open Menu"
+            title={language === "ES" ? "Abrir menú" : "Open Menu"}
           >
             <Menu size={18} />
           </button>
@@ -1222,7 +1242,7 @@ export default function App() {
             >
               <Sparkles size={14} className="text-emerald-400" />
               <span className="hidden xl:inline text-[11px] font-bold text-slate-300">
-                {language === "EN" ? "Tour" : "Tour"}
+                {language === "EN" ? "Tour" : "Guía"}
               </span>
             </button>
 
@@ -1414,11 +1434,11 @@ export default function App() {
                                 ? "text-emerald-800 hover:text-emerald-900 bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-600/50 hover:border-emerald-600"
                                 : "text-emerald-400 hover:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/40 hover:border-emerald-500/70"
                             }`}
-                            title="+ Add Portfolio"
-                            aria-label="+ Add Portfolio"
+                            title={language === "ES" ? "+ Añadir cartera" : "+ Add Portfolio"}
+                            aria-label={language === "ES" ? "+ Añadir cartera" : "+ Add Portfolio"}
                           >
                             <Plus size={14} className="shrink-0" />
-                            <span>+ Add Portfolio</span>
+                            <span>{language === "ES" ? "+ Añadir cartera" : "+ Add Portfolio"}</span>
                           </button>
                         )}
                       </div>
@@ -1854,11 +1874,11 @@ export default function App() {
         <footer className="border-t border-slate-900/60 bg-[#0f111a]/40 py-5 px-6 flex flex-col sm:flex-row items-center justify-between text-[10px] text-slate-600 font-medium tracking-wide uppercase mt-auto">
           <div className="flex gap-4">
             <span>investiando.app Terminal API v2.4.1</span>
-            <span>Latency: 35ms</span>
+            <span>{language === "ES" ? "Latencia: 35 ms" : "Latency: 35ms"}</span>
           </div>
           <div className="flex gap-4 mt-2 sm:mt-0">
-            <span>Session ID: 4920-XF-22</span>
-            <span className="text-emerald-500 font-bold">System Stable</span>
+            <span>{language === "ES" ? "ID de sesión: 4920-XF-22" : "Session ID: 4920-XF-22"}</span>
+            <span className="text-emerald-500 font-bold">{language === "ES" ? "Sistema estable" : "System Stable"}</span>
           </div>
         </footer>
 
@@ -1910,7 +1930,7 @@ export default function App() {
               </div>
               <div>
                 <h3 className={`text-xl font-extrabold tracking-tight ${theme === "light" ? "text-[#1b1917]" : "text-white"}`}>
-                  + Add Portfolio
+                  {language === "ES" ? "+ Añadir cartera" : "+ Add Portfolio"}
                 </h3>
                 <p className={`text-xs mt-0.5 ${theme === "light" ? "text-[#787366]" : "text-slate-400"}`}>
                   {language === "EN" 

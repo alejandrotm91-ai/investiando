@@ -139,6 +139,15 @@ const fmtPrice = (v: number) =>
 const HEADER = 16; // alto de la franja con el nombre del sector
 const GAP = 2;
 
+// Etiquetas cortas de las baldosas de materias primas en español (el servidor las da en inglés)
+const COMMODITY_LABEL_ES: Record<string, string> = {
+  "NAT GAS": "GAS NAT.", "HEAT OIL": "GASÓLEO", GASOLINE: "GASOLINA", GOLD: "ORO", SILVER: "PLATA", PLATINUM: "PLATINO",
+  PALLADIUM: "PALADIO", COPPER: "COBRE", ALUMINUM: "ALUMINIO", CORN: "MAÍZ", WHEAT: "TRIGO", "KC WHEAT": "TRIGO KC",
+  SOYBEAN: "SOJA", "SOY MEAL": "HARINA SOJA", "SOY OIL": "ACEITE SOJA", OATS: "AVENA", RICE: "ARROZ", COFFEE: "CAFÉ",
+  COCOA: "CACAO", SUGAR: "AZÚCAR", COTTON: "ALGODÓN", "ORANGE J": "ZUMO NAR.", LUMBER: "MADERA", CATTLE: "GANADO",
+  FEEDER: "GANADO ENG.", HOGS: "CERDO", MILK: "LECHE",
+};
+
 export default function StockHeatmap({ sectors, timeframe, language, variant = "stocks", heightClass = "h-[560px] sm:h-[540px]", caption }: Props) {
   const isES = language === "ES";
   const equal = variant === "commodities";
@@ -239,7 +248,7 @@ export default function StockHeatmap({ sectors, timeframe, language, variant = "
               {b.tiles.map((t) => {
                 const rv = t.item.returns[timeframe];
                 const r = typeof rv === "number" ? rv : 0;
-                const text: string = t.item.label || t.item.symbol;
+                const text: string = (isES && variant === "commodities" && COMMODITY_LABEL_ES[t.item.label || ""]) || t.item.label || t.item.symbol;
                 // Ancho del texto ≈ 0,68 × tamaño de letra por carácter (negrita)
                 const fs = Math.max(8, Math.min(18, (t.w - 6) / (Math.max(text.length, 4) * 0.68), t.h / 2.8));
                 const showTicker = t.h > 13 && text.length * fs * 0.68 <= t.w - 4;

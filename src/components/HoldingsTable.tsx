@@ -1,3 +1,4 @@
+import { typeLabel, typeTitle, recommendationLabel, countryLabel } from "../utils/i18nLabels";
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { getAnalystData } from "../utils/analystData";
 import { motion } from "motion/react";
@@ -646,17 +647,17 @@ function StockDetailPanel({ position, language, onClose, financialsData }: { pos
     ES: {
       prevClose: "Cierre Anterior",
       open: "Apertura",
-      range52: "52wk range",
+      range52: "Rango 52 semanas",
       volume: "Volumen",
       avgVolume: "Volumen Prom.",
       mktCap: "Cap. de Mercado",
       beta: "Beta (5Y Mensual)",
-      peTTM: "Ratio P/E (TTM)",
-      epsTTM: "EPS (TTM)",
+      peTTM: "PER (12 meses)",
+      epsTTM: "BPA (12 meses)",
       fwdPe: "P/E Siguiente",
       peg: "Ratio PEG",
       targetEst: "Obj. 1 Año Est.",
-      divYield: "Dividendo(yield)",
+      divYield: "Rent. dividendo",
       earningsDate: "Fecha de Reporte",
       summary: "RESUMEN",
       priceChart: "GRÁFICO DE PRECIO",
@@ -2348,7 +2349,7 @@ export default function HoldingsTable({
               }`}
             >
               <Briefcase size={11} className="shrink-0 sm:w-3 sm:h-3" />
-              <span>Basis</span>
+              <span>{language === "ES" ? "Posición" : "Basis"}</span>
             </button>
             <button aria-pressed={!!(holdingsTabMode === "valuation")}
               id="holdings-tab-valuation"
@@ -2360,7 +2361,7 @@ export default function HoldingsTable({
               }`}
             >
               <Sparkles size={11} className="shrink-0 sm:w-3 sm:h-3" />
-              <span>Valuation</span>
+              <span>{language === "ES" ? "Valoración" : "Valuation"}</span>
             </button>
             <button aria-pressed={!!(holdingsTabMode === "health")}
               id="holdings-tab-health"
@@ -2497,7 +2498,7 @@ export default function HoldingsTable({
           <span className="text-slate-500 font-normal text-[10px] basis-full">
             {language === "EN"
               ? "DCF: same model as Stock Explorer, by scenario. Fair value: diluted EPS TTM × median P/E of the selected range."
-              : "DCF: el mismo modelo que Stock Explorer, según el escenario. Valor razonable: BPA diluido TTM × PER mediano del rango elegido."}
+              : "DCF: el mismo modelo que el Buscador de Acciones, según el escenario. Valor razonable: BPA diluido TTM × PER mediano del rango elegido."}
           </span>
         </div>
       )}
@@ -2779,7 +2780,7 @@ export default function HoldingsTable({
                         {/* Tooltip Card */}
                         <div className="absolute right-0 bottom-full mb-2 hidden group-hover/val:block w-72 p-3.5 bg-[#0b0e17]/95 border border-slate-700/90 rounded-2xl shadow-2xl z-50 pointer-events-none text-left backdrop-blur-xl ring-1 ring-white/10">
                           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-800 pb-1.5 mb-2 flex items-center justify-between font-mono">
-                            <span>{language === "ES" ? "Desglose 52wk High" : "52wk High Breakdown"}</span>
+                            <span>{language === "ES" ? "Desglose máx. 52 semanas" : "52wk High Breakdown"}</span>
                             <span className="text-emerald-400">{total52wkGain >= 0 ? "+" : ""}{formatCurrency(total52wkGain)}</span>
                           </div>
 
@@ -2857,7 +2858,7 @@ export default function HoldingsTable({
                         {/* Tooltip Card */}
                         <div className="absolute right-0 bottom-full mb-2 hidden group-hover/val:block w-72 p-3.5 bg-[#0b0e17]/95 border border-slate-700/90 rounded-2xl shadow-2xl z-50 pointer-events-none text-left backdrop-blur-xl ring-1 ring-white/10">
                           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-800 pb-1.5 mb-2 flex items-center justify-between font-mono">
-                            <span>{language === "ES" ? "Desglose Avg Target" : "Avg Target Breakdown"}</span>
+                            <span>{language === "ES" ? "Desglose objetivo medio" : "Avg Target Breakdown"}</span>
                             <span className="text-emerald-400">{totalAvgTargetGain >= 0 ? "+" : ""}{formatCurrency(totalAvgTargetGain)}</span>
                           </div>
 
@@ -2935,7 +2936,7 @@ export default function HoldingsTable({
                         {/* Tooltip Card */}
                         <div className="absolute right-0 bottom-full mb-2 hidden group-hover/val:block w-72 p-3.5 bg-[#0b0e17]/95 border border-slate-700/90 rounded-2xl shadow-2xl z-50 pointer-events-none text-left backdrop-blur-xl ring-1 ring-white/10">
                           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-800 pb-1.5 mb-2 flex items-center justify-between font-mono">
-                            <span>{language === "ES" ? "Desglose High Target" : "High Target Breakdown"}</span>
+                            <span>{language === "ES" ? "Desglose objetivo alto" : "High Target Breakdown"}</span>
                             <span className="text-emerald-400">{totalHighTargetGain >= 0 ? "+" : ""}{formatCurrency(totalHighTargetGain)}</span>
                           </div>
 
@@ -3003,7 +3004,7 @@ export default function HoldingsTable({
                 {projectionTab === "portfolio" ? (
                   <div className="bg-[#121420]/60 border border-slate-900 rounded-2xl p-4 mt-2">
                     <span className="text-[9px] text-slate-500 font-bold uppercase tracking-wider block mb-3 font-mono">
-                      {t.projectionBreakdown} ({years}Y · CAGR {cagr.toFixed(1)}%)
+                      {t.projectionBreakdown} ({years}{language === "ES" ? " años" : "Y"} · CAGR {cagr.toFixed(1)}%)
                     </span>
 
                     <div className="space-y-2.5 text-xs">
@@ -3225,7 +3226,7 @@ export default function HoldingsTable({
              <ScoreDonut score={portfolioWeightedFactors.growth} label={language === "EN" ? "Growth" : "Crecimiento"} colorClass={getScoreColorClass(portfolioWeightedFactors.growth)} />
              <ScoreDonut score={portfolioWeightedFactors.quality} label={language === "EN" ? "Quality" : "Calidad"} colorClass={getScoreColorClass(portfolioWeightedFactors.quality)} />
              <ScoreDonut score={portfolioWeightedFactors.stability} label={language === "EN" ? "Stability" : "Estabilidad"} colorClass={getScoreColorClass(portfolioWeightedFactors.stability)} />
-             <ScoreDonut score={portfolioWeightedFactors.valuation} label={language === "EN" ? "Valuation" : "Valuación"} colorClass={getScoreColorClass(portfolioWeightedFactors.valuation)} />
+             <ScoreDonut score={portfolioWeightedFactors.valuation} label={language === "EN" ? "Valuation" : "Valoración"} colorClass={getScoreColorClass(portfolioWeightedFactors.valuation)} />
           </div>
           <div className="hidden xl:block xl:w-1/4"></div>
         </div>
@@ -3275,7 +3276,7 @@ export default function HoldingsTable({
                 {language === "EN" ? "Group by" : "Agrupar por"}:{" "}
                 <span className="text-emerald-400">
                   {groupBy.sector && groupBy.subsector
-                    ? language === "EN" ? "Sector + Subsector" : "Sector + Subsector"
+                    ? language === "EN" ? "Sector + Subsector" : "Sector + subsector"
                     : groupBy.sector
                       ? "Sector"
                       : groupBy.subsector
@@ -3350,11 +3351,11 @@ export default function HoldingsTable({
                   </>
                 ) : holdingsTabMode === "valuation" ? (
                   <>
-                    {stackTh("P/E", "Fwd P/E", "py-2 px-1 md:px-1.5 2xl:px-2 text-center")}
+                    {stackTh(language === "ES" ? "PER" : "P/E", language === "ES" ? "PER prev." : "Fwd P/E", "py-2 px-1 md:px-1.5 2xl:px-2 text-center")}
                     <th className="py-2 px-1 md:px-1.5 2xl:px-2 text-center border-r border-slate-700/50">PEG</th>
-                    {stackTh(language === "EN" ? "Avg Upside" : "Upside Prom.", language === "EN" ? "High Upside" : "Upside Alto", "py-2 px-1 md:px-1.5 2xl:px-2 text-center border-r border-slate-700/50")}
-                    {stackTh(`DCF (${dcfScenario === "bear" ? (language === "EN" ? "Bear" : "Bajista") : dcfScenario === "base" ? "Base" : language === "EN" ? "Bull" : "Alcista"})`, "Upside", "py-2 px-1 md:px-1.5 2xl:px-2 text-right border-r border-slate-700/50")}
-                    {stackTh(`${language === "EN" ? "Fair Value" : "Valor razonable"} (${fvRange === "ALL" ? (language === "EN" ? "All" : "Todo") : fvRange})`, "Upside", "py-2 px-1 md:px-1.5 2xl:px-2 text-right border-r border-slate-700/50")}
+                    {stackTh(language === "EN" ? "Avg Upside" : "Potencial medio", language === "EN" ? "High Upside" : "Potencial alto", "py-2 px-1 md:px-1.5 2xl:px-2 text-center border-r border-slate-700/50")}
+                    {stackTh(`DCF (${dcfScenario === "bear" ? (language === "EN" ? "Bear" : "Bajista") : dcfScenario === "base" ? "Base" : language === "EN" ? "Bull" : "Alcista"})`, language === "EN" ? "Upside" : "Potencial", "py-2 px-1 md:px-1.5 2xl:px-2 text-right border-r border-slate-700/50")}
+                    {stackTh(`${language === "EN" ? "Fair Value" : "Valor razonable"} (${fvRange === "ALL" ? (language === "EN" ? "All" : "Todo") : fvRange})`, language === "EN" ? "Upside" : "Potencial", "py-2 px-1 md:px-1.5 2xl:px-2 text-right border-r border-slate-700/50")}
                     {stackTh(language === "EN" ? "200d MA" : "Media 200d", language === "EN" ? "50d MA" : "Media 50d")}
                   </>
                 ) : (
@@ -3363,7 +3364,7 @@ export default function HoldingsTable({
                     <th className="py-2 px-1 md:px-1.5 2xl:px-2 text-center">{language === "ES" ? "Crecimiento" : "Growth"}</th>
                     <th className="py-2 px-1 md:px-1.5 2xl:px-2 text-center">{language === "ES" ? "Calidad" : "Quality"}</th>
                     <th className="py-2 px-1 md:px-1.5 2xl:px-2 text-center">{language === "ES" ? "Estabilidad" : "Stability"}</th>
-                    <th className="py-2 px-1 md:px-1.5 2xl:px-2 text-center">{language === "ES" ? "Valuación" : "Valuation"}</th>
+                    <th className="py-2 px-1 md:px-1.5 2xl:px-2 text-center">{language === "ES" ? "Valoración" : "Valuation"}</th>
                     <th className="py-2 px-1 md:px-1.5 2xl:px-2 text-left">{language === "ES" ? "Tipo" : "Type"}</th>
                     {stackTh("200d MA", "50d MA", "py-2 px-1 md:px-1.5 2xl:px-2 text-center hidden xl:table-cell")}
                   </>
@@ -3381,7 +3382,7 @@ export default function HoldingsTable({
                       className={sector ? "bg-slate-800/40 text-slate-100" : "bg-slate-800/15 text-slate-300"}
                     >
                       <td colSpan={holdingsTabMode === "basis" ? 3 : 2} className={`py-1 ${sector ? "px-1 md:px-1.5 2xl:px-2" : "pl-5 md:pl-7 pr-2"} text-[11px] md:text-xs font-bold uppercase tracking-wider`}>
-                        <span className={sector ? "text-emerald-400" : "text-slate-400"}>{sector ? "■" : "▸"}</span> {row.label}
+                        <span className={sector ? "text-emerald-400" : "text-slate-400"}>{sector ? "■" : "▸"}</span> {sector && language === "ES" ? getSectorSpanish(row.label) : row.label}
                         <span className="ml-1.5 font-normal normal-case tracking-normal text-slate-500">
                           ({row.count})
                         </span>
@@ -3496,7 +3497,7 @@ export default function HoldingsTable({
                               {formatCurrency(pos.price)}
                               {pos.isAfterHoursPrice && (
                                 <span
-                                  title={`Precio Extended Hours (${getExtendedHoursLabel(pos.marketState)} - ${pos.marketState || "CLOSED"})`}
+                                  title={language === "ES" ? `Precio fuera de horario (${getExtendedHoursLabel(pos.marketState) === "PRE" ? "preapertura" : "tras el cierre"})` : `Extended hours price (${getExtendedHoursLabel(pos.marketState)} - ${pos.marketState || "CLOSED"})`}
                                   className="absolute left-full top-1/2 -translate-y-1/2 ml-1 text-[9px] leading-none px-1 py-0.5 rounded bg-amber-500/15 text-amber-400 border border-amber-500/30 font-sans font-semibold tracking-wide"
                                 >
                                   {getExtendedHoursLabel(pos.marketState)}
@@ -3594,7 +3595,7 @@ export default function HoldingsTable({
                         <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-center font-mono text-slate-400" title={multiplesOf(pos).title}>
                           {pos.isCash ? "—" : formatNumber(multiplesOf(pos).pe, 1)}
                           {!pos.isCash && (
-                            <div className="text-[10px] md:text-[11px] text-slate-500" title="Fwd P/E">{formatNumber(multiplesOf(pos).fwdPe, 1)}</div>
+                            <div className="text-[10px] md:text-[11px] text-slate-500" title={language === "ES" ? "PER previsto" : "Fwd P/E"}>{formatNumber(multiplesOf(pos).fwdPe, 1)}</div>
                           )}
                         </td>
 
@@ -3758,11 +3759,11 @@ export default function HoldingsTable({
                           ) : (
                             <span
                               className={`text-[11px] font-bold px-2.5 py-1 rounded border block w-max truncate max-w-[170px] ${getTypeBadgeConfig(scoredRow?.type).className}`}
-                              title={scoredRow?.type ? `${scoredRow?.type}\n${language === 'ES' ? 'Método:' : 'Method:'} ${scoredRow?.valuationMethod}` : ""}
+                              title={typeTitle(scoredRow?.type, scoredRow?.valuationMethod, language)}
                             >
                               <span className="xl:mr-1.5 opacity-80">{getTypeBadgeConfig(scoredRow?.type).icon}</span>
                               {/* Por debajo de 1280 px solo el icono (el tipo completo va en el título) */}
-                              <span className="hidden xl:inline">{scoredRow?.type || "—"}</span>
+                              <span className="hidden xl:inline">{typeLabel(scoredRow?.type, language) || "—"}</span>
                             </span>
                           )}
                         </td>
@@ -4169,8 +4170,8 @@ export default function HoldingsTable({
                   ) : holdingsTabMode === "valuation" ? (
                     <div className="border-t border-slate-800 pt-3 grid grid-cols-2 gap-x-3 gap-y-2.5 mt-auto">
                       {[
-                        { label: language === "EN" ? "AVG UPSIDE" : "UPSIDE PROM.", value: null as number | null, up: upsideAvg },
-                        { label: language === "EN" ? "HIGH UPSIDE" : "UPSIDE ALTO", value: null as number | null, up: upsideHigh },
+                        { label: language === "EN" ? "AVG UPSIDE" : "POTENCIAL MEDIO", value: null as number | null, up: upsideAvg },
+                        { label: language === "EN" ? "HIGH UPSIDE" : "POTENCIAL ALTO", value: null as number | null, up: upsideHigh },
                         {
                           label: `DCF (${dcfScenario === "bear" ? (language === "EN" ? "BEAR" : "BAJISTA") : dcfScenario === "base" ? "BASE" : language === "EN" ? "BULL" : "ALCISTA"})`,
                           value: valuationByTicker[pos.ticker.toUpperCase()]?.dcf ?? null,
@@ -4208,9 +4209,9 @@ export default function HoldingsTable({
                           {language === "EN" ? "TYPE" : "TIPO"}
                         </span>
                         <div className="flex items-center gap-1.5 mt-1">
-                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border truncate max-w-full inline-flex items-center ${getTypeBadgeConfig(cardScoredRow?.type).className}`} title={cardScoredRow?.type ? `${cardScoredRow?.type}\n${language === 'ES' ? 'Método:' : 'Method:'} ${cardScoredRow?.valuationMethod}` : ""}>
+                          <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border truncate max-w-full inline-flex items-center ${getTypeBadgeConfig(cardScoredRow?.type).className}`} title={typeTitle(cardScoredRow?.type, cardScoredRow?.valuationMethod, language)}>
                             <span className="mr-1 opacity-80 shrink-0">{getTypeBadgeConfig(cardScoredRow?.type).icon}</span>
-                            <span className="truncate">{cardScoredRow?.type || "—"}</span>
+                            <span className="truncate">{typeLabel(cardScoredRow?.type, language) || "—"}</span>
                           </span>
                         </div>
                       </div>
@@ -4250,7 +4251,7 @@ export default function HoldingsTable({
               </div>
               <div>
                 <h3 className="text-sm font-display font-bold text-white tracking-wider uppercase flex items-center gap-2">
-                  Ticker Performance
+                  {language === "ES" ? "Rendimiento por valor" : "Ticker Performance"}
                 </h3>
                 <p className="text-xs text-slate-500 mt-1">
                   {language === "ES"

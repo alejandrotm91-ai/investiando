@@ -1,3 +1,4 @@
+import { typeLabel, typeTitle, recommendationLabel, countryLabel } from "../utils/i18nLabels";
 import { ProGate, ProBadge } from "./ProUpgrade";
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { 
@@ -51,7 +52,7 @@ import {
   ReferenceLine,
   Legend
 } from "recharts";
-import { CompanyLogo, getTickerSector, getSectorSpanish, getSectorColor, getTypeBadgeConfig, registerTickerProfiles } from "./HoldingsTable";
+import { CompanyLogo, getTickerSector, getTickerSubsector, getSectorSpanish, getSectorColor, getTypeBadgeConfig, registerTickerProfiles } from "./HoldingsTable";
 import { CompanyFinancials } from "./CompanyFinancials";
 import BogleAnalysisDashboard from "./BogleAnalysisDashboard";
 import ThreeStatementModel from "./ThreeStatementModel";
@@ -1354,13 +1355,13 @@ export default function StockSearchExplorer({
                     {stockData.profile.industry && (
                       <span className="flex items-center gap-1">
                         <Briefcase size={12} className="text-emerald-400" />
-                        {stockData.profile.industry}
+                        {language === "ES" ? getTickerSubsector(stockData.symbol, false, "ES") || stockData.profile.industry : stockData.profile.industry}
                       </span>
                     )}
                     {stockData.profile.country && (
                       <span className="flex items-center gap-1">
                         <MapPin size={12} className="text-blue-400" />
-                        {stockData.profile.city ? `${stockData.profile.city}, ` : ""}{stockData.profile.country}
+                        {stockData.profile.city ? `${stockData.profile.city}, ` : ""}{countryLabel(stockData.profile.country, language)}
                       </span>
                     )}
                     {stockData.profile.website && (
@@ -1620,7 +1621,7 @@ export default function StockSearchExplorer({
                                 : "text-theme-text-muted hover:text-theme-text-bright hover:bg-theme-card-hover"
                             }`}
                           >
-                            {r}
+                            {r === "ALL" && language === "ES" ? "TODO" : r}
                           </button>
                         ))}
                       </div>
@@ -1886,10 +1887,10 @@ export default function StockSearchExplorer({
                                 {scoredRow.type && (
                                   <span 
                                     className={`text-[10px] font-bold px-2 py-0.5 rounded-md border inline-flex items-center shadow-sm ${getTypeBadgeConfig(scoredRow.type).className}`}
-                                    title={scoredRow.valuationMethod ? `${scoredRow.type}\n${language === 'ES' ? 'Método:' : 'Method:'} ${scoredRow.valuationMethod}` : scoredRow.type}
+                                    title={typeTitle(scoredRow.type, scoredRow.valuationMethod, language)}
                                   >
                                     <span className="mr-1 opacity-90">{getTypeBadgeConfig(scoredRow.type).icon}</span>
-                                    {scoredRow.type}
+                                    {typeLabel(scoredRow.type, language)}
                                   </span>
                                 )}
                               </div>
@@ -1909,7 +1910,7 @@ export default function StockSearchExplorer({
                                   ? "bg-rose-500/10 text-rose-400 border-rose-500/20"
                                   : "bg-amber-500/10 text-amber-400 border-amber-500/20"
                               }`}>
-                                {stockData.recommendationKey.replace(/_/g, " ")}
+                                {language === "ES" ? recommendationLabel(stockData.recommendationKey, "ES") : stockData.recommendationKey.replace(/_/g, " ")}
                               </span>
                             </div>
                           )}
@@ -2196,11 +2197,11 @@ export default function StockSearchExplorer({
                       <span className="font-mono font-bold text-theme-text-bright">{formatLargeNumber(stockData.marketCap)}</span>
                     </div>
                     <div className="flex justify-between items-center py-1 border-b border-theme-border/40">
-                      <span className="text-theme-text-muted">{language === "EN" ? "Trailing P/E (TTM)" : "P/E Trailing (TTM)"}</span>
+                      <span className="text-theme-text-muted">{language === "EN" ? "Trailing P/E (TTM)" : "PER (12 meses)"}</span>
                       <span className="font-mono font-bold text-emerald-400">{formatNumber(stockData.trailingPE)}x</span>
                     </div>
                     <div className="flex justify-between items-center py-1 border-b border-theme-border/40">
-                      <span className="text-theme-text-muted">{language === "EN" ? "Forward P/E" : "Forward P/E (1A)"}</span>
+                      <span className="text-theme-text-muted">{language === "EN" ? "Forward P/E" : "PER previsto (1 año)"}</span>
                       <span className="font-mono font-bold text-theme-text-bright">{formatNumber(stockData.forwardPE)}x</span>
                     </div>
                     <div className="flex justify-between items-center py-1 border-b border-theme-border/40">
@@ -2250,7 +2251,7 @@ export default function StockSearchExplorer({
                       <span className="font-mono font-bold text-theme-text-bright">{formatPercent(stockData.returnOnAssets, true)}</span>
                     </div>
                     <div className="flex justify-between items-center py-1 border-b border-theme-border/40">
-                      <span className="text-theme-text-muted">{language === "EN" ? "Trailing EPS" : "EPS Trailing (BPA)"}</span>
+                      <span className="text-theme-text-muted">{language === "EN" ? "Trailing EPS" : "BPA (12 meses)"}</span>
                       <span className="font-mono font-bold text-theme-text-bright">{formatCurrency(stockData.trailingEps)}</span>
                     </div>
                     <div className="flex justify-between items-center py-1">
@@ -2332,8 +2333,8 @@ export default function StockSearchExplorer({
                       </span>
                     </div>
                     <div className="flex justify-between items-center py-1">
-                      <span className="text-theme-text-muted" title={language === "EN" ? "Dividend Yield + Annual Shares Reduction CAGR (Buyback Yield)" : "Dividend Yield + CAGR anual de reducción de acciones (Buyback Yield)"}>
-                        {language === "EN" ? "Shareholder Yield" : "Shareholder Yield"}
+                      <span className="text-theme-text-muted" title={language === "EN" ? "Dividend Yield + Annual Shares Reduction CAGR (Buyback Yield)" : "Rentabilidad por dividendo + reducción anual compuesta de acciones (recompras)"}>
+                        {language === "EN" ? "Shareholder Yield" : "Rentabilidad para el accionista"}
                       </span>
                       <span className="font-mono font-bold text-emerald-400">
                         {shareholderYieldData.total !== null ? `${shareholderYieldData.total.toFixed(2)}%` : "—"}
@@ -2374,7 +2375,7 @@ export default function StockSearchExplorer({
                       {/* Trailing P/E */}
                       <tr className="hover:bg-theme-input/40 transition-colors">
                         <td className="py-2.5 px-3 font-medium text-theme-text-bright">
-                          {language === "EN" ? "Trailing P/E Ratio" : "Múltiplo P/E Trailing"}
+                          {language === "EN" ? "Trailing P/E Ratio" : "PER de los últimos 12 meses"}
                         </td>
                         <td className="py-2.5 px-3 font-mono font-bold text-theme-text-bright bg-emerald-500/5">
                           {stockData.trailingPE ? `${stockData.trailingPE.toFixed(1)}x` : "—"}

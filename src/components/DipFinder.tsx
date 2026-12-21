@@ -100,7 +100,7 @@ const ETF_GROUPS: { id: string; icon: LucideIcon; es: string; en: string; shortE
   { id: "ITA", icon: Rocket, es: "Aeroespacial y defensa", en: "Aerospace & defense", shortEs: "Defensa", shortEn: "Defense" },
   { id: "XLE", icon: Flame, es: "Energía", en: "Energy", shortEs: "Energía", shortEn: "Energy" },
   { id: "VIG", icon: Sprout, es: "Crecimiento del dividendo", en: "Dividend growth", shortEs: "Div. creciente", shortEn: "Div. growth" },
-  { id: "MOAT", icon: Castle, es: "Ventaja competitiva (Morningstar)", en: "Wide moat (Morningstar)", shortEs: "Moat", shortEn: "Wide moat" },
+  { id: "MOAT", icon: Castle, es: "Ventaja competitiva (Morningstar)", en: "Wide moat (Morningstar)", shortEs: "Foso defensivo", shortEn: "Wide moat" },
 ];
 /** Ticker de una posición del ETF como lo usa el Dip Finder (BRK.B → BRK-B, GOOG → GOOGL). */
 const etfKey = (t: string) => {

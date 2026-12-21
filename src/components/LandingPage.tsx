@@ -424,7 +424,7 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="e.g. investor@investiando.app"
+                    placeholder={language === "ES" ? "p. ej. inversor@investiando.app" : "e.g. investor@investiando.app"}
                     className="w-full bg-[#05070e] border border-slate-900 rounded-xl pl-9 pr-4 py-2.5 text-xs text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-emerald-500 transition-colors"
                     required
                   />
@@ -932,7 +932,7 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
                       ? (language === "EN" ? "Account Recovery" : "Recuperar Cuenta")
                       : (language === "EN" ? "Terminal Sign In" : "Iniciar Sesión")}
                   </h4>
-                  <span className="text-[10px] text-slate-500 font-mono block">investiando.app terminal</span>
+                  <span className="text-[10px] text-slate-500 font-mono block">{language === "ES" ? "terminal de investiando.app" : "investiando.app terminal"}</span>
                 </div>
               </div>
               <button
