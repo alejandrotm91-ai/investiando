@@ -257,7 +257,7 @@ export async function syncCompany(db: D1Database, ticker: string, ua?: string): 
       });
       if (classEps.result) ({ annual, quarterly } = classEps.result);
     }
-    if (annual.length === 0 && quarterly.length === 0) throw new Error(`${t}: sin 10-K/10-Q normalizables${foreignForms ? " (20-F sin cifras en dólares)" : ""}`);
+    if (annual.length === 0 && quarterly.length === 0) throw new Error(`${t}: sin 10-K/10-Q normalizables${foreignForms ? " (empresa extranjera: su 20-F/40-F no está en dólares)" : ""}`);
     const latest = [...annual, ...quarterly].sort((a, b) => (b.filed || "").localeCompare(a.filed || ""))[0];
     const lastPeriod = [quarterly[0]?.date, annual[0]?.date].filter(Boolean).sort().pop() ?? null;
     const now = Date.now();

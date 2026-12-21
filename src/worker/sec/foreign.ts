@@ -82,11 +82,19 @@ export async function foreignCompanyFacts(
     for (const [tag, node] of Object.entries(factsFrom6K(periods, { accn: r.accn, filed: r.filed })))
       for (const [unit, list] of Object.entries(node.units)) ((gaap[tag] ||= { units: {} }).units[unit] ||= []).push(...list);
   }
-  // Seguimiento diario de sus 6-K (runForeignCron)
-  await db
-    .prepare("INSERT INTO sec_meta (key, value, updated_at) VALUES (?, ?, 0) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
-    .bind(`foreign:${ticker}`, JSON.stringify({ cik }))
-    .run();
+  // Seguimiento diario de sus 6-K (runForeignCron), solo si el 20-F está en dólares: con cuentas en
+  // otra moneda (Canadian National en CAD, Ferrovial en EUR) los 6-K se rechazarían todos
+  const usd = ["NetIncomeLoss", "ProfitLoss", "Revenues"].some((tag) => (gaap[tag]?.units?.USD ?? []).some((f) => f.form.startsWith("10-K")));
+  if (usd)
+    await db
+      .prepare("INSERT INTO sec_meta (key, value, updated_at) VALUES (?, ?, 0) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+      .bind(`foreign:${ticker}`, JSON.stringify({ cik }))
+      .run();
+  else
+    await db.batch([
+      db.prepare("DELETE FROM sec_meta WHERE key = ?").bind(`foreign:${ticker}`),
+      db.prepare("DELETE FROM sec_foreign WHERE ticker = ?").bind(ticker),
+    ]);
   return { cf: { cik, entityName: all[0]?.entityName ?? ticker, facts: { "us-gaap": gaap } }, forms };
 }
 
