@@ -15,7 +15,7 @@ import { askClaudeJson, SEC_MODEL, type ClaudeEnv } from "./claude";
 import { htmlToText } from "./earnings";
 import { fetchFilingText, foreignFilingsList, isBudgetError } from "./sync";
 import {
-  annualFactsFromForeign, isForeignFiler, quarterEndFor, docPriority, statementsScore, statementsExcerpt,
+  annualFactsFromForeign, isForeignFiler, reportsInUsd, quarterEndFor, docPriority, statementsScore, statementsExcerpt,
   EXTRACT_SCHEMA, EXTRACT_SYSTEM, validateExtraction, factsFrom6K, type Extraction, type ExtractedPeriod,
 } from "./foreignCore";
 
@@ -84,7 +84,7 @@ export async function foreignCompanyFacts(
   }
   // Seguimiento diario de sus 6-K (runForeignCron), solo si el 20-F está en dólares: con cuentas en
   // otra moneda (Canadian National en CAD, Ferrovial en EUR) los 6-K se rechazarían todos
-  const usd = ["NetIncomeLoss", "ProfitLoss", "Revenues"].some((tag) => (gaap[tag]?.units?.USD ?? []).some((f) => f.form.startsWith("10-K")));
+  const usd = reportsInUsd(merged);
   if (usd)
     await db
       .prepare("INSERT INTO sec_meta (key, value, updated_at) VALUES (?, ?, 0) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
@@ -95,7 +95,8 @@ export async function foreignCompanyFacts(
       db.prepare("DELETE FROM sec_meta WHERE key = ?").bind(`foreign:${ticker}`),
       db.prepare("DELETE FROM sec_foreign WHERE ticker = ?").bind(ticker),
     ]);
-  return { cf: { cik, entityName: all[0]?.entityName ?? ticker, facts: { "us-gaap": gaap } }, forms };
+  // Cuentas en otra moneda: sin cifras (la conversión de cortesía a dólares es solo del último año)
+  return { cf: { cik, entityName: all[0]?.entityName ?? ticker, facts: { "us-gaap": usd ? gaap : {} } }, forms };
 }
 
 // ---------------------------------------------------------------- cola de 6-K

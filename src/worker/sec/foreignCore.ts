@@ -90,6 +90,25 @@ export function annualFactsFromForeign(facts: CompanyFacts["facts"]): { gaap: Co
   return { gaap, forms };
 }
 
+/**
+ * ¿Presenta sus cuentas anuales en dólares? Ingresos o beneficio del 20-F/40-F en USD y en ninguna otra
+ * moneda: Baidu da sus cuentas en yuanes con una conversión de cortesía a dólares en el mismo XBRL.
+ */
+export function reportsInUsd(facts: CompanyFacts["facts"]): boolean {
+  const tags = new Set(["Revenue", "ProfitLoss", "ProfitLossAttributableToOwnersOfParent", "Revenues", "NetIncomeLoss", "RevenueFromContractWithCustomerExcludingAssessedTax"]);
+  let usd = false;
+  for (const ns of ["ifrs-full", "us-gaap"])
+    for (const [tag, node] of Object.entries(facts[ns] ?? {})) {
+      if (!tags.has(tag)) continue;
+      for (const [unit, list] of Object.entries(node.units || {})) {
+        if (!list.some((f) => ANNUAL_FORMS[f.form])) continue;
+        if (unit === "USD") usd = true;
+        else if (/^[A-Z]{3}$/.test(unit)) return false;
+      }
+    }
+  return usd;
+}
+
 /** ¿Presenta la empresa 20-F/40-F con XBRL (y ningún 10-K/10-Q)? */
 export function isForeignFiler(facts: CompanyFacts["facts"]): boolean {
   let foreign = false;
@@ -136,8 +155,21 @@ const CASH_RE = /statements?\s+of\s+(?:consolidated\s+)?cash\s+flows?/i;
 
 /** ¿Tiene el texto una cuenta de resultados con BPA? (y cuánto de completo es: +1 balance, +1 flujos) */
 export function statementsScore(text: string): number {
-  if (!INCOME_RE.test(text) || !/per\s+share/i.test(text)) return 0;
-  return 1 + (BALANCE_RE.test(text) ? 1 : 0) + (CASH_RE.test(text) ? 1 : 0);
+  // El título debe ir seguido de una tabla de cifras: estatutos o circulares de junta nombran la cuenta de
+  // resultados y el BPA sin traerlos (Baidu)
+  if (tableAt(text, INCOME_RE) < 0 || !/per\s+(?:ordinary\s+|common\s+)?share|per\s+ADS/i.test(text)) return 0;
+  return 1 + (tableAt(text, BALANCE_RE) >= 0 ? 1 : 0) + (tableAt(text, CASH_RE) >= 0 ? 1 : 0);
+}
+
+/** Posición del primer título `re` seguido de una tabla de cifras (≥ 25 importes con separador de miles en 3.000 caracteres). */
+function tableAt(text: string, re: RegExp, from = 0): number {
+  const g = new RegExp(re.source, "gi");
+  g.lastIndex = from;
+  for (let m = g.exec(text); m; m = g.exec(text)) {
+    const after = text.slice(m.index, m.index + 3000);
+    if ((after.match(/\(?\d{1,3}(?:,\d{3})+\)?/g)?.length ?? 0) >= 25) return m.index;
+  }
+  return -1;
 }
 
 /**
@@ -146,19 +178,10 @@ export function statementsScore(text: string): number {
  */
 export function statementsExcerpt(text: string, max = 60000): string {
   // Primer título seguido de una tabla de cifras (el índice del principio también los nombra)
-  const tableAt = (re: RegExp, from = 0): number => {
-    const g = new RegExp(re.source, "gi");
-    g.lastIndex = from;
-    for (let m = g.exec(text); m; m = g.exec(text)) {
-      const after = text.slice(m.index, m.index + 3000);
-      if ((after.match(/\(?\d{1,3}(?:,\d{3})+\)?/g)?.length ?? 0) >= 25) return m.index;
-    }
-    return -1;
-  };
-  const firsts = [INCOME_RE, BALANCE_RE].map((re) => tableAt(re)).filter((i) => i >= 0);
+  const firsts = [INCOME_RE, BALANCE_RE].map((re) => tableAt(text, re)).filter((i) => i >= 0);
   if (!firsts.length) return text.slice(0, max);
   const start = Math.max(0, Math.min(...firsts) - 600);
-  const cash = tableAt(CASH_RE, start);
+  const cash = tableAt(text, CASH_RE, start);
   const end = cash >= 0 ? cash + 20000 : start + max;
   return text.slice(start, Math.min(end, start + max));
 }
