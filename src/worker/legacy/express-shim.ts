@@ -41,6 +41,7 @@ function wrap(handler: LegacyHandler) {
     let body: any = {};
     if (c.req.method !== "GET" && c.req.method !== "HEAD") {
       body = await c.req.json().catch(() => ({}));
+      if (!body || typeof body !== "object") body = {};
     }
     const req: LegacyReq = {
       method: c.req.method,

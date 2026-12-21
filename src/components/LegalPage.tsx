@@ -42,22 +42,22 @@ const DOCS: Record<Kind, Record<Lang, { title: string; sections: [string, string
     ES: {
       title: "Política de privacidad",
       sections: [
-        ["1. Qué datos guardamos", ["Tu nombre, tu correo y tu contraseña cifrada (nunca la guardamos en claro).", "Los datos que introduces en la app: carteras, posiciones, lista de seguimiento y preferencias.", "Datos técnicos mínimos para el funcionamiento y la seguridad (por ejemplo, registros de acceso)."]],
+        ["1. Qué datos guardamos", ["Tu nombre, tu correo y tu contraseña cifrada (nunca la guardamos en claro).", "Los datos que introduces en la app: carteras, posiciones, lista de seguimiento y preferencias.", "Datos técnicos mínimos para el funcionamiento y la seguridad (por ejemplo, registros de acceso y la dirección IP, para frenar abusos)."]],
         ["2. Pagos", ["No vemos ni guardamos los datos de tu tarjeta. Los pagos los gestiona Paddle, que nos informa del estado de tu suscripción (prueba, activa, cancelada) y de un identificador de cliente."]],
         ["3. Para qué los usamos", ["Para darte el servicio, mantener tu cuenta, enviarte correos de verificación y recuperación de contraseña y avisos importantes sobre el servicio. No vendemos tus datos."]],
-        ["4. Proveedores", ["Cloudflare (alojamiento y base de datos), Paddle (pagos), el proveedor de correo con el que enviamos los avisos y Anthropic (funciones con IA, que reciben solo los datos necesarios para cada consulta)."]],
-        ["5. Tus derechos", ["Puedes pedir acceso, corrección o eliminación de tus datos, y la baja de tu cuenta, escribiendo a hola@investiando.app o desde la sección de Ayuda y Soporte. Conservamos los datos mientras tengas cuenta y los borramos cuando la eliminas, salvo los que la ley obligue a conservar."]],
+        ["4. Proveedores", ["Cloudflare (alojamiento y base de datos), Paddle (pagos), el proveedor de correo con el que enviamos los avisos y Anthropic (funciones con IA, que reciben solo los datos necesarios para cada consulta). Los logotipos de las empresas se cargan desde Parqet y Financial Modeling Prep, que reciben la dirección IP de tu navegador."]],
+        ["5. Tus derechos", ["En Mi Cuenta puedes descargar tus datos y eliminar tu cuenta en cualquier momento. También puedes pedir acceso, corrección o eliminación escribiendo a hola@investiando.app. Conservamos los datos mientras tengas cuenta y los borramos cuando la eliminas, salvo los que la ley obligue a conservar."]],
         ["6. Cookies", ["Usamos una cookie de sesión necesaria para mantenerte conectado y el almacenamiento local del navegador para tus preferencias. No usamos cookies publicitarias."]],
       ],
     },
     EN: {
       title: "Privacy Policy",
       sections: [
-        ["1. Data we keep", ["Your name, email and hashed password (never stored in plain text).", "Data you enter in the app: portfolios, holdings, watchlist and preferences.", "Minimal technical data needed for operation and security (such as access logs)."]],
+        ["1. Data we keep", ["Your name, email and hashed password (never stored in plain text).", "Data you enter in the app: portfolios, holdings, watchlist and preferences.", "Minimal technical data needed for operation and security (such as access logs and IP address, to stop abuse)."]],
         ["2. Payments", ["We never see or store your card details. Payments are handled by Paddle, which tells us your subscription status (trial, active, cancelled) and a customer identifier."]],
         ["3. How we use it", ["To provide the service, keep your account, send verification and password-reset emails and important service notices. We do not sell your data."]],
-        ["4. Providers", ["Cloudflare (hosting and database), Paddle (payments), our email provider and Anthropic (AI features, which receive only the data needed for each request)."]],
-        ["5. Your rights", ["You can ask to access, correct or delete your data, or close your account, by writing to hola@investiando.app or from the Help and Support section. We keep data while you have an account and delete it when you close it, except where the law requires otherwise."]],
+        ["4. Providers", ["Cloudflare (hosting and database), Paddle (payments), our email provider and Anthropic (AI features, which receive only the data needed for each request). Company logos load from Parqet and Financial Modeling Prep, which receive your browser's IP address."]],
+        ["5. Your rights", ["In My Account you can download your data and delete your account at any time. You can also ask us to access, correct or delete your data by writing to hola@investiando.app. We keep data while you have an account and delete it when you close it, except where the law requires otherwise."]],
         ["6. Cookies", ["We use one session cookie needed to keep you signed in and the browser's local storage for your preferences. We do not use advertising cookies."]],
       ],
     },

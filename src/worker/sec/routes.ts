@@ -64,7 +64,7 @@ secRoutes.post("/kpis/process", requireAdmin, async (c) => {
 });
 
 // Capa 4: reorganizaciones de segmentos detectadas y su histórico rehecho (sin las cifras)
-secRoutes.get("/recasts", async (c) => {
+secRoutes.get("/recasts", requireAdmin, async (c) => {
   const t = c.req.query("ticker")?.toUpperCase();
   const { results } = await c.env.DB.prepare(
     `SELECT id, ticker, axis, status, accn, filed, doc_url, checks, error, updated_at,
@@ -85,8 +85,8 @@ secRoutes.post("/recast/process", requireAdmin, async (c) => {
   return c.json({ id, result: await processRecast(c.env.DB, c.env, id) });
 });
 
-// Estado de la carga: qué empresas tienen datos y de qué informe.
-secRoutes.get("/status", async (c) => {
+// Estado de la carga: qué empresas tienen datos y de qué informe (solo admin: recorre toda la tabla).
+secRoutes.get("/status", requireAdmin, async (c) => {
   const { results } = await c.env.DB.prepare(
     `SELECT c.ticker, c.name, c.in_universe, c.last_filed, c.last_form, c.last_period, c.synced_at, c.error,
             json_array_length(c.annual) AS years, json_array_length(c.quarterly) AS quarters,

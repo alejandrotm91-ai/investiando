@@ -47,11 +47,17 @@ export async function recallQuotes(tickers: string[]): Promise<Record<string, Ca
   const list = Array.from(new Set(tickers.map((t) => t.toUpperCase()))).filter(Boolean);
   if (!d || list.length === 0) return out;
   try {
-    const { results } = await d
-      .prepare(`SELECT ticker, data, updated_at FROM quote_cache WHERE ticker IN (${list.map(() => "?").join(",")})`)
-      .bind(...list)
-      .all<{ ticker: string; data: string; updated_at: string }>();
-    for (const r of results) {
+    // D1 admite como mucho 100 parámetros por consulta
+    const chunks: string[][] = [];
+    for (let i = 0; i < list.length; i += 90) chunks.push(list.slice(i, i + 90));
+    const parts = await Promise.all(
+      chunks.map((ch) =>
+        d.prepare(`SELECT ticker, data, updated_at FROM quote_cache WHERE ticker IN (${ch.map(() => "?").join(",")})`)
+          .bind(...ch)
+          .all<{ ticker: string; data: string; updated_at: string }>()
+      )
+    );
+    for (const r of parts.flatMap((p) => p.results)) {
       try {
         out[r.ticker] = { data: JSON.parse(r.data), updatedAt: r.updated_at };
       } catch {

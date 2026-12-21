@@ -26,17 +26,55 @@ import { runKpisCron } from "./sec/kpis";
 import { runForeignCron } from "./sec/foreign";
 import { startFetchBudget, endFetchBudget } from "./sec/client";
 import { dipRoutes, runDipCron, DIP_CRON } from "./dipFinder";
+import { securityHeaders, sameOrigin, limitBody, limitByIp, sessionGate, edgeCache, checkTickerParam } from "./security/http";
 
-// API de investiando en Cloudflare Workers. Las rutas de server.ts se migran aquí por fases;
-// mientras tanto, las que faltan responden 404 en JSON.
+// API de investiando en Cloudflare Workers.
 const app = new Hono<AppEnv>();
+
+// Un fallo inesperado nunca enseña su mensaje interno: se registra con una referencia y se devuelve esa.
+app.onError((e, c) => {
+  const ref = crypto.randomUUID().slice(0, 8);
+  console.error(`Error ${ref} ${c.req.method} ${c.req.path}`, e);
+  return c.json({ error: "Error interno. Inténtalo de nuevo en unos minutos.", code: "INTERNAL", ref }, 500);
+});
+
+// Defensas de toda la API (security/http.ts), en este orden: cabeceras, origen (CSRF), límite por IP,
+// tamaño del cuerpo y sesión. Una ruta nueva nace protegida; las públicas son las de PUBLIC en http.ts.
+app.use("/api/*", securityHeaders, sameOrigin, limitByIp, limitBody, sessionGate);
+
+// Rutas con el ticker en la dirección
+for (const p of ["/api/stock/:t", "/api/chart/:t", "/api/valuation/:t", "/api/etf/:t", "/api/sec/financials/:t", "/api/sec/segments/:t", "/api/sec/preview/:t", "/api/sec/kpis/:t"]) app.use(p, checkTickerParam);
+
+// Funciones Pro también en el servidor (la interfaz ya las oculta)
+app.use("/api/sec/kpis/:t", requirePro);
+app.use("/api/sec/segments/:t", requirePro);
+app.use("/api/dipfinder", async (c, next) => (c.req.query("only") ? next() : requirePro(c, next)));
+
+// Datos iguales para todos: una consulta a Yahoo o D1 por ventana aunque haya muchos usuarios a la vez
+const MINUTE = 60;
+app.use("/api/stock/:t", edgeCache(20));
+app.use("/api/chart/:t", edgeCache((c) => (c.req.query("range") === "1D" ? MINUTE : 5 * MINUTE)));
+app.use("/api/valuation/:t", edgeCache(15 * MINUTE));
+app.use("/api/etf/:t", edgeCache(30 * MINUTE));
+app.use("/api/sec/financials/:t", edgeCache(10 * MINUTE));
+app.use("/api/sec/segments/:t", edgeCache(10 * MINUTE));
+app.use("/api/sec/kpis/:t", edgeCache(10 * MINUTE));
+app.use("/api/sec/preview/:t", edgeCache(10 * MINUTE));
+app.use("/api/dipfinder", edgeCache((c) => (c.req.query("extra") || c.req.query("only") ? 0 : 2 * MINUTE)));
+app.use("/api/scores/benchmarks", edgeCache(30 * MINUTE));
+app.use("/api/market/*", edgeCache(30));
+app.use("/api/superinvestors/holdings", edgeCache(5 * MINUTE));
+app.use("/api/superinvestors/stats", edgeCache(MINUTE));
+app.use("/api/earnings/*", edgeCache(5 * MINUTE));
+app.use("/api/search", edgeCache(10 * MINUTE));
+app.use("/api/fx", edgeCache(5 * MINUTE));
 
 app.get("/api/health", async (c) => {
   // Comprueba también que la base D1 responde.
   const db = await c.env.DB.prepare("SELECT 1 AS ok").first<{ ok: number }>().catch(() => null);
   // Desde dónde sale el proxy de Claude (debe ser EE. UU.)
   const claudeProxy = c.req.query("proxy") && c.env.CLAUDE_PROXY ? await c.env.CLAUDE_PROXY.fetch("https://proxy.internal/__trace").then((r) => r.text()).catch((e) => String(e)) : undefined;
-  return c.json({ status: "ok", d1: db?.ok === 1, ...(claudeProxy !== undefined ? { claudeProxy } : {}) });
+  return c.json({ status: db?.ok === 1 ? "ok" : "degraded", d1: db?.ok === 1, ...(claudeProxy !== undefined ? { claudeProxy } : {}) });
 });
 
 // Fase 3: usuarios en D1 (registro, sesión, recuperación de contraseña y datos de la app).
@@ -76,11 +114,8 @@ app.route("/api/dipfinder", dipRoutes);
 const AI_ROUTES = [
   "/api/portfolio/generate-ai",
   "/api/portfolio/extract-from-image",
-  "/api/news",
-  "/api/chat",
   "/api/financials-analysis",
   "/api/portfolio/ai-report",
-  "/api/watchlist/scan-sector",
 ];
 // Cupo diario por usuario y tope global (security/aiQuota.ts)
 // Crear carteras con IA: solo Pro de verdad (suscripción o admin), también mientras Paddle no esté activo.
@@ -99,7 +134,7 @@ app.post("/api/portfolio/generate-ai", async (c) => {
     return c.json(await generateAiPortfolio(body, (p) => c.executionCtx.waitUntil(p)));
   } catch (e: any) {
     console.error("generate-ai", e);
-    return c.json({ error: String(e?.message || e) }, 503);
+    return c.json({ error: body?.language === "EN" ? "No market data available right now. Try again in a few minutes." : "No hay datos de mercado disponibles ahora mismo. Inténtalo de nuevo en unos minutos.", code: "NO_DATA" }, 503);
   }
 });
 
@@ -108,7 +143,7 @@ app.post("/api/portfolio/generate-ai", async (c) => {
 app.get("/api/portfolio/ai-report", getAiReport);
 app.post("/api/portfolio/ai-report", postAiReport);
 
-// Fases 2 y 4: rutas de datos de server.ts (mercado con Yahoo Finance e IA con Claude).
+// Rutas de datos heredadas de la versión Express (mercado con Yahoo Finance e IA con Claude).
 registerLegacyRoutes(legacyApp(app));
 
 app.all("/api/*", (c) => c.json({ error: `API route ${c.req.method} ${c.req.path} not found` }, 404));

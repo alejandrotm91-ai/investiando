@@ -15,6 +15,7 @@ import { fillExtensionCapex } from "./capex";
 import { fillClassEps } from "./classEps";
 import { SEC_UNIVERSE } from "./universe";
 import { foreignCompanyFacts, isForeignFiler } from "./foreign";
+import { hit } from "../security/rateLimit";
 
 export interface SecFinancials {
   ticker: string;
@@ -77,7 +78,8 @@ export async function resolveCik(db: D1Database, ticker: string, ua?: string): P
   let map: Record<string, [number, string]> | null = null;
   const meta = await db.prepare("SELECT value, updated_at FROM sec_meta WHERE key = 'tickers'").first<{ value: string; updated_at: number }>();
   if (meta && Date.now() - meta.updated_at < REVIEW_EVERY) map = JSON.parse(meta.value);
-  if (!map || !map[t]) {
+  // El listado cambia poco: si el ticker no está, solo se vuelve a descargar cuando tiene más de un día
+  if (!map || (!map[t] && Date.now() - (meta?.updated_at ?? 0) > DAY)) {
     const r = await secFetch("https://www.sec.gov/files/company_tickers.json", ua);
     if (!r.ok) return map?.[t] ? { cik: map[t][0], name: map[t][1] } : null;
     const all = (await r.json()) as Record<string, { cik_str: number; ticker: string; title: string }>;
@@ -312,12 +314,13 @@ export async function getSecFinancials(db: D1Database, ticker: string, opts: { s
     // Falló hace poco: no se reintenta en cada petición
     if (row.error && row.synced_at && Date.now() - row.synced_at < DAY) return null;
   }
-  if (!opts.syncIfMissing) return null;
+  if (!opts.syncIfMissing || (!row && !(await mayLoadNew(db, t)))) return null;
   try {
     const f = await syncCompany(db, t, opts.ua);
     await db.prepare("UPDATE sec_companies SET requested_at = ? WHERE ticker = ?").bind(Date.now(), t).run().catch(() => {});
     return f;
   } catch {
+    if (!row) rememberMiss(t);
     return null;
   }
 }
@@ -486,6 +489,23 @@ export async function runSecCron(db: D1Database, ua?: string, max = 12): Promise
  * Estados de la SEC para los modelos sin hacer esperar a la petición: si el ticker aún no está
  * cargado, la carga se lanza en segundo plano (`background`) y esta vez se devuelve null.
  */
+const NOT_IN_SEC_TTL = 6 * 60 * 60 * 1000;
+const notInSec = new Map<string, number>();
+// Empresas nuevas (fuera del universo) que se pueden dar de alta al día entre todos los usuarios: cada una
+// ocupa ~300 kB en D1 y gasta conexiones con la SEC
+const NEW_COMPANIES_PER_DAY = 150;
+
+/** ¿Se puede cargar ahora esta empresa por primera vez? */
+async function mayLoadNew(db: D1Database, t: string): Promise<boolean> {
+  if (Date.now() - (notInSec.get(t) ?? 0) < NOT_IN_SEC_TTL) return false;
+  return (await hit(db, "sec-new", NEW_COMPANIES_PER_DAY, DAY)).ok;
+}
+/** Tras un intento fallido: si la SEC no conoce el ticker (ETF, cripto, errata), no se repite en 6 h. */
+function rememberMiss(t: string) {
+  if (notInSec.size > 3000) notInSec.clear();
+  notInSec.set(t, Date.now());
+}
+
 export async function secForModels(db: D1Database | null, ticker: string, background: (p: Promise<unknown>) => void, ua?: string): Promise<SecFinancials | null> {
   if (!db || !ticker || ticker === "CASH") return null;
   try {
@@ -496,7 +516,13 @@ export async function secForModels(db: D1Database | null, ticker: string, backgr
     const recentlyFailed = row?.error && row.synced_at && Date.now() - row.synced_at < DAY;
     if (!recentlyFailed && !inFlight.has(t)) {
       inFlight.add(t);
-      background(syncCompany(db, t, ua).catch(() => null).finally(() => inFlight.delete(t)));
+      background(
+        (async () => {
+          if (row || (await mayLoadNew(db, t))) await syncCompany(db, t, ua);
+        })()
+          .catch(() => { if (!row) rememberMiss(t); })
+          .finally(() => inFlight.delete(t))
+      );
     }
   } catch (e) {
     console.warn("SEC", ticker, e);

@@ -1,5 +1,7 @@
 import React, { useState, useEffect, useRef } from "react";
 import LandingShowcase from "./LandingShowcase";
+import { apiErrorMessage, readJson } from "../lib/apiErrors";
+import type { SessionUserInfo } from "../lib/session";
 import { Turnstile, type TurnstileHandle } from "../lib/turnstile";
 import { 
   LogIn, 
@@ -25,14 +27,16 @@ import {
 } from "lucide-react";
 
 interface LandingPageProps {
-  onAuthSuccess: (user: { id: string; name: string; email: string }, token: string) => void;
+  onAuthSuccess: (user: SessionUserInfo) => void;
+  /** "expired": llega aquí porque su sesión caducó o se cerró desde otro dispositivo */
+  notice?: "expired" | null;
   language: "EN" | "ES";
   theme?: "light" | "dark";
   onThemeChange?: (t: "light" | "dark") => void;
   onLanguageChange?: (l: "EN" | "ES") => void;
 }
 
-export default function LandingPage({ onAuthSuccess, language, theme = "dark", onThemeChange, onLanguageChange }: LandingPageProps) {
+export default function LandingPage({ onAuthSuccess, notice, language, theme = "dark", onThemeChange, onLanguageChange }: LandingPageProps) {
   const [mode, setMode] = useState<"hero" | "signin" | "signup" | "verify" | "forgot_request" | "forgot_reset">("hero");
   const [isAuthModalOpen, setIsAuthModalOpen] = useState(false);
   const [name, setName] = useState("");
@@ -76,6 +80,15 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
     }
   }, [isAuthModalOpen]);
 
+  // Sesión caducada: se abre directamente el inicio de sesión con el motivo
+  useEffect(() => {
+    if (notice !== "expired") return;
+    setMode("signin");
+    setError(language === "EN" ? "Your session has expired. Sign in again to continue." : "Tu sesión ha caducado. Inicia sesión de nuevo para continuar.");
+    setIsAuthModalOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [notice]);
+
   const openAuthModal = (targetMode: "signin" | "signup") => {
     setError(null);
     setSuccessMsg(null);
@@ -100,17 +113,10 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
         body: JSON.stringify({ email, password, turnstileToken: captchaToken }),
       });
 
-      const data = await res.json();
+      const data = await readJson(res);
 
       if (!res.ok) {
-        if (res.status === 404) {
-          setError(language === "EN"
-            ? "No account found with that email. Would you like to register?"
-            : "No encontramos una cuenta con ese correo. ¿Quieres registrarte?");
-          setMode("signup");
-          return;
-        }
-        if (res.status === 403 && data.code === "EMAIL_NOT_VERIFIED") {
+        if (res.status === 403 && data?.code === "EMAIL_NOT_VERIFIED") {
           setError(language === "EN"
             ? "Account pending verification. Check your email — it may be in Spam."
             : "Cuenta pendiente de verificación. Revisa tu correo — puede estar en Spam.");
@@ -118,25 +124,16 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
           setMode("verify");
           return;
         }
-        if (res.status === 403 && data.code === "ACCOUNT_SUSPENDED") {
-          setError(language === "EN"
-            ? "Account suspended. Contact the administrator."
-            : "Cuenta suspendida. Contacta al administrador.");
-          return;
-        }
-        if (res.status === 401) {
-          setError(language === "EN"
-            ? "Wrong password. Please check your credentials."
-            : "Contraseña incorrecta. Verifica tus credenciales.");
-          return;
-        }
-        
-        setError(data.error || (language === "EN" ? "Authentication failed" : "Error al autenticar"));
+        setError(data?.code === "BAD_CREDENTIALS"
+          ? (language === "EN"
+            ? "Wrong email or password. If you don't have an account yet, create one below."
+            : "Correo o contraseña incorrectos. Si aún no tienes cuenta, créala abajo.")
+          : apiErrorMessage(data, res.status, language, { EN: "We couldn't sign you in. Try again.", ES: "No pudimos iniciar tu sesión. Inténtalo de nuevo." }));
         return;
       }
 
       setIsAuthModalOpen(false);
-      onAuthSuccess(data.user, data.token);
+      onAuthSuccess(data.user);
     } catch (err) {
       setError(language === "EN" ? "Connection error" : "Error de conexión");
     } finally {
@@ -172,10 +169,10 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
         body: JSON.stringify({ name, email, password, turnstileToken: captchaToken }),
       });
 
-      const data = await res.json();
+      const data = await readJson(res);
 
       if (!res.ok) {
-        setError(data.error || (language === "EN" ? "Registration failed" : "Error al registrarse"));
+        setError(apiErrorMessage(data, res.status, language, { EN: "Registration failed", ES: "Error al registrarse" }));
         return;
       }
 
@@ -215,16 +212,16 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
         body: JSON.stringify({ email: emailToVerify, code: verificationCode }),
       });
 
-      const data = await res.json();
+      const data = await readJson(res);
 
       if (!res.ok) {
-        setError(data.error || (language === "EN" ? "Verification failed" : "Código incorrecto o vencido"));
+        setError(apiErrorMessage(data, res.status, language, { EN: "Verification failed", ES: "Código incorrecto o vencido" }));
         return;
       }
 
       setSuccessMsg(null);
       setIsAuthModalOpen(false);
-      onAuthSuccess(data.user, data.token);
+      onAuthSuccess(data.user);
     } catch (err) {
       setError(language === "EN" ? "Connection error" : "Error de conexión");
     } finally {
@@ -244,10 +241,10 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
         body: JSON.stringify({ email: emailToVerify, turnstileToken: captchaToken }),
       });
 
-      const data = await res.json();
+      const data = await readJson(res);
 
       if (!res.ok) {
-        setError(data.error || "Failed to resend code");
+        setError(apiErrorMessage(data, res.status, language, { EN: "Failed to resend code", ES: "No se pudo reenviar el código" }));
         return;
       }
 
@@ -278,10 +275,10 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
         body: JSON.stringify({ email: resetEmail, turnstileToken: captchaToken }),
       });
 
-      const data = await res.json();
+      const data = await readJson(res);
 
       if (!res.ok) {
-        setError(data.error || (language === "EN" ? "Failed to send reset code" : "No se pudo enviar el código de restablecimiento"));
+        setError(apiErrorMessage(data, res.status, language, { EN: "Failed to send reset code", ES: "No se pudo enviar el código de restablecimiento" }));
         return;
       }
 
@@ -322,10 +319,10 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
         body: JSON.stringify({ email: resetEmail, code: resetCode, newPassword }),
       });
 
-      const data = await res.json();
+      const data = await readJson(res);
 
       if (!res.ok) {
-        setError(data.error || (language === "EN" ? "Failed to reset password" : "No se pudo restablecer la contraseña"));
+        setError(apiErrorMessage(data, res.status, language, { EN: "Failed to reset password", ES: "No se pudo restablecer la contraseña" }));
         return;
       }
 
@@ -420,7 +417,8 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
                 </label>
                 <div className="relative">
                   <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={14} />
-                  <input 
+                  <input
+                    autoComplete="username"
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -437,7 +435,8 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
                 </label>
                 <div className="relative">
                   <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={14} />
-                  <input 
+                  <input
+                    autoComplete="current-password"
                     type={showPassword ? "text" : "password"}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -519,7 +518,9 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
                 </label>
                 <div className="relative">
                   <User className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={14} />
-                  <input 
+                  <input
+                    autoComplete="name"
+                    maxLength={80}
                     type="text"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
@@ -536,7 +537,8 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
                 </label>
                 <div className="relative">
                   <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={14} />
-                  <input 
+                  <input
+                    autoComplete="username"
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
@@ -553,7 +555,9 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
                 </label>
                 <div className="relative">
                   <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={14} />
-                  <input 
+                  <input
+                    autoComplete="new-password"
+                    maxLength={128}
                     type={showPassword ? "text" : "password"}
                     value={password}
                     onChange={(e) => setPassword(e.target.value)}
@@ -583,7 +587,9 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
                 </label>
                 <div className="relative">
                   <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={14} />
-                  <input 
+                  <input
+                    autoComplete="new-password"
+                    maxLength={128}
                     type={showConfirmPassword ? "text" : "password"}
                     value={confirmPassword}
                     onChange={(e) => setConfirmPassword(e.target.value)}
@@ -658,7 +664,9 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
               <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1 text-left">
                 {language === "EN" ? "6-Digit Verification Code" : "Código de Verificación de 6 Dígitos"}
               </label>
-              <input 
+              <input
+                autoComplete="one-time-code"
+                inputMode="numeric"
                 type="text"
                 maxLength={6}
                 value={verificationCode}
@@ -743,7 +751,8 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
               </label>
               <div className="relative">
                 <Mail className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={14} />
-                <input 
+                <input
+                  autoComplete="username"
                   type="email"
                   value={resetEmail}
                   onChange={(e) => setResetEmail(e.target.value)}
@@ -805,7 +814,9 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
                 <label className="text-[10px] uppercase font-bold text-slate-400 block mb-1 text-left">
                   {language === "EN" ? "6-Digit Reset Code" : "Código de Recuperación (6 dígitos)"}
                 </label>
-                <input 
+                <input
+                  autoComplete="one-time-code"
+                  inputMode="numeric"
                   type="text"
                   maxLength={6}
                   value={resetCode}
@@ -822,7 +833,9 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
                 </label>
                 <div className="relative">
                   <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={14} />
-                  <input 
+                  <input
+                    autoComplete="new-password"
+                    maxLength={128}
                     type={showNewPassword ? "text" : "password"}
                     value={newPassword}
                     onChange={(e) => setNewPassword(e.target.value)}
@@ -852,7 +865,9 @@ export default function LandingPage({ onAuthSuccess, language, theme = "dark", o
                 </label>
                 <div className="relative">
                   <Lock className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500" size={14} />
-                  <input 
+                  <input
+                    autoComplete="new-password"
+                    maxLength={128}
                     type={showConfirmNewPassword ? "text" : "password"}
                     value={confirmNewPassword}
                     onChange={(e) => setConfirmNewPassword(e.target.value)}

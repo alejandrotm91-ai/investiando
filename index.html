@@ -1,21 +1,27 @@
 <!doctype html>
-<html lang="en">
+<html lang="es">
   <head>
-    <!-- Tema antes de pintar (evita un destello oscuro): claro salvo que el usuario haya elegido oscuro -->
-    <script>
-      try { document.documentElement.classList.add(localStorage.getItem("investiando_theme") === "dark" ? "dark" : "light"); }
-      catch (e) { document.documentElement.classList.add("light"); }
-    </script>
     <meta charset="UTF-8" />
+    <!-- Tema antes de pintar (evita un destello oscuro). En un archivo aparte porque la CSP no admite scripts en línea -->
+    <script src="/theme.js"></script>
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>investiando.app</title>
+    <meta name="description" content="Terminal de inversión para el largo plazo: estados financieros oficiales de la SEC, valoración, KPIs y análisis de tu cartera. / Investment terminal for long-term investors." />
+    <meta name="theme-color" content="#f6f4ee" />
+    <link rel="canonical" href="https://investiando.app/" />
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="investiando.app" />
+    <meta property="og:title" content="investiando.app" />
+    <meta property="og:description" content="Simula, analiza y domina tus inversiones con datos oficiales de la SEC." />
+    <meta property="og:url" content="https://investiando.app/" />
+    <meta property="og:image" content="https://investiando.app/mascot.png" />
     <link rel="icon" type="image/png" href="/mascot.png" />
     <link rel="shortcut icon" href="/mascot.png" />
     <link rel="apple-touch-icon" href="/mascot.png" />
-    <title>investiando.app</title>
   </head>
   <body>
     <div id="root"></div>
+    <noscript>investiando.app necesita JavaScript. / investiando.app needs JavaScript.</noscript>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
-

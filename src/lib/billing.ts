@@ -50,22 +50,13 @@ export function getBillingConfig(): Promise<BillingConfig | null> {
 export async function refreshPlan(): Promise<PlanInfo | null> {
   set({ loading: true });
   try {
-    const r = await fetch("/api/billing/status", { credentials: "include", headers: authHeaders() });
+    const r = await fetch("/api/billing/status", { credentials: "same-origin" });
     const info = r.ok ? ((await r.json()) as PlanInfo) : null;
     set({ info, loading: false });
     return info;
   } catch {
     set({ loading: false });
     return null;
-  }
-}
-
-function authHeaders(): Record<string, string> {
-  try {
-    const t = localStorage.getItem("stock_tracker_user_token");
-    return t ? { Authorization: `Bearer ${t}` } : {};
-  } catch {
-    return {};
   }
 }
 
@@ -196,7 +187,7 @@ export async function startCheckout(opts: { interval: "annual" | "monthly"; emai
 
 /** Portal de cliente de Paddle (cambiar tarjeta, plan o cancelar). */
 export async function openBillingPortal(): Promise<void> {
-  const r = await fetch("/api/billing/portal", { method: "POST", credentials: "include", headers: authHeaders() });
+  const r = await fetch("/api/billing/portal", { method: "POST", credentials: "same-origin" });
   const j = await r.json().catch(() => null);
   if (!r.ok || !j?.url) throw new Error(j?.error || "portal");
   window.open(j.url, "_blank", "noopener");

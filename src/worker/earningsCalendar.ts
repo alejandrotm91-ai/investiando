@@ -324,12 +324,18 @@ async function loadDay(date: string, waitUntil?: (p: Promise<unknown>) => void, 
 
 export const earningsRoutes = new Hono<AppEnv>();
 
+/** Fecha real y a menos de un año de hoy: cada día nuevo se descarga y se guarda en D1. */
+function validDay(date: string): boolean {
+  const t = /^\d{4}-\d{2}-\d{2}$/.test(date) ? Date.parse(`${date}T12:00:00Z`) : NaN;
+  return Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === date && Math.abs(t - Date.now()) < 366 * 86400000;
+}
+
 /** Varios días seguidos (1-14) desde `start`: las filas de cada uno. */
 earningsRoutes.get("/week", async (c) => {
   const today = todayNY();
   const start = c.req.query("start") || today;
-  const days = Math.min(14, Math.max(1, Number(c.req.query("days")) || 7));
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(start)) return c.json({ error: "start = AAAA-MM-DD" }, 400);
+  const days = Math.min(14, Math.max(1, Math.floor(Number(c.req.query("days"))) || 7));
+  if (!validDay(start)) return c.json({ error: "start = AAAA-MM-DD" }, 400);
   const dates = Array.from({ length: days }, (_, i) => addDays(start, i));
   const wu = (p: Promise<unknown>) => c.executionCtx.waitUntil(p);
   // De dos en dos para no lanzar 14 consultas a la vez contra Nasdaq y Yahoo.
@@ -342,6 +348,6 @@ earningsRoutes.get("/week", async (c) => {
 
 earningsRoutes.get("/day/:date", async (c) => {
   const date = c.req.param("date");
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) return c.json({ error: "AAAA-MM-DD" }, 400);
+  if (!validDay(date)) return c.json({ error: "AAAA-MM-DD" }, 400);
   return c.json(await earningsDay(date, (p) => c.executionCtx.waitUntil(p)));
 });

@@ -430,18 +430,19 @@ etfRoutes.get("/:ticker", async (c) => {
   const ticker = c.req.param("ticker").trim().toUpperCase().replace(/\./g, "-");
   if (!/^[A-Z0-9^=-]{1,12}$/.test(ticker)) return c.json({ error: "Invalid ticker" }, 400);
   const hit = memo.get(ticker);
-  if (hit && Date.now() - hit.at < RESPONSE_TTL && !c.req.query("refresh")) {
+  if (hit && Date.now() - hit.at < RESPONSE_TTL) {
     c.header("Cache-Control", "public, max-age=1800");
     return c.json(hit.data);
   }
   try {
     const data = await etfData(ticker, c.env, (p) => c.executionCtx.waitUntil(p));
     const complete = !!(data as any).complete;
+    if (data.isFund && memo.size > 200) memo.delete(memo.keys().next().value!);
     if (data.isFund) memo.set(ticker, { at: complete ? Date.now() : Date.now() - RESPONSE_TTL + 5 * 60 * 1000, data });
     c.header("Cache-Control", `public, max-age=${complete ? 1800 : 300}`);
     return c.json(data);
   } catch (e: any) {
     console.error("etf", ticker, e);
-    return c.json({ error: String(e?.message || e) }, 503);
+    return c.json({ error: "No fund data available", code: "NO_DATA" }, 503);
   }
 });

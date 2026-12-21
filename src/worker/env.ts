@@ -3,6 +3,9 @@ import type { SessionUser } from "./auth/session";
 export interface Env {
   ASSETS: Fetcher;
   DB: D1Database;
+  // Límite de peticiones por IP (security/http.ts): toda la API y las rutas costosas
+  RL_API?: RateLimit;
+  RL_COSTLY?: RateLimit;
   CLAUDE_PROXY?: Fetcher; // proxy de la API de Claude ubicado en EE. UU. (workers/claude-proxy)
   // Secretos (npx wrangler secret put NOMBRE)
   SESSION_SECRET: string;

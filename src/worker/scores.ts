@@ -162,10 +162,14 @@ export async function ensureServerScoreBenchmarks(waitUntil?: (p: Promise<unknow
   if (!cache) {
     const saved = await recallPayload<{ rows: BenchmarkRow[]; asOf: string }>(KEY);
     if (saved?.data?.rows?.length) {
-      cache = { rows: saved.data.rows, asOf: saved.data.asOf, at: 0 };
+      cache = { rows: saved.data.rows, asOf: saved.data.asOf, at: Date.parse(saved.updatedAt) || 0 };
       setScoreBenchmarks(cache.rows, cache.asOf);
-      const p = refreshOnce(db);
-      if (waitUntil) waitUntil(p);
+      // Solo si lo guardado ya venció: recalcular lee los estados de ~100 empresas (22.000 filas de D1) y
+      // cada instancia nueva del Worker pasa por aquí
+      if (Date.now() - cache.at > TTL) {
+        const p = refreshOnce(db);
+        if (waitUntil) waitUntil(p);
+      }
     } else {
       await refreshOnce(db);
     }

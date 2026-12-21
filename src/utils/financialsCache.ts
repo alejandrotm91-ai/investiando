@@ -53,21 +53,25 @@ export async function fetchFinancialsForTickers(
   const missingTickers = uniqueTickers.filter((t) => !getCachedFinancials(t));
 
   if (missingTickers.length > 0) {
-    const results = await Promise.all(
-      missingTickers.map(async (t) => {
+    // De seis en seis: una cartera grande pediría cientos de empresas a la vez
+    const queue = [...missingTickers];
+    const results: { ticker: string; data: any }[] = [];
+    const load = async (t: string) => {
         try {
           const res = await fetch("/api/portfolio/financials", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ ticker: t }),
           });
-          const data = await res.json();
+          const data = res.ok ? await res.json() : null;
           return { ticker: t, data };
         } catch (e) {
           return { ticker: t, data: null };
         }
-      })
-    );
+    };
+    await Promise.all(Array.from({ length: Math.min(6, queue.length) }, async () => {
+      for (let t = queue.shift(); t; t = queue.shift()) results.push(await load(t));
+    }));
 
     const sortFn = (a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime();
     results.forEach((r) => {

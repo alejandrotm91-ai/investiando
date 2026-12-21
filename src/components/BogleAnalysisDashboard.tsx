@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { fetchFinancialsForTickers } from "../utils/financialsCache";
 import { tickersKey } from "../utils/market";
 import { buildBogleInputs, computeBogle, defaultHurdle, BogleInputs, EXIT_PE_CAP_BASE, growthNoteEN } from "../utils/bogleEngine";
 import { PortfolioData, Position } from "../types";
@@ -154,16 +155,11 @@ export default function BogleAnalysisDashboard({
 
       try {
         // 1. Fetch financials and single stock endpoints in parallel for all holdings
-        const [finRes, ...stockResponses] = await Promise.all([
-          fetch("/api/portfolio/financials", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ tickers })
-          }).catch(() => null),
+        const [fins, ...stockResponses] = await Promise.all([
+          fetchFinancialsForTickers(tickers) as Promise<Record<string, any>>,
           ...activePositions.map(pos => fetch(`/api/stock/${pos.ticker}`).catch(() => null))
         ]);
 
-        const fins = (finRes && finRes.ok) ? await finRes.json() : {};
         // Si alguna cotización falla (Yahoo o red), se reintenta una vez antes de excluirla.
         const stockDataList = await Promise.all(
           stockResponses.map(async (res, i) => {

@@ -1,33 +1,16 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
+import React, { lazy, Suspense, useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { Holding, Position, PortfolioData, TabType, SidebarTabType, UserPortfolio } from "./types";
 import { getMarketStatus, isUsQuoteWindow } from "./utils/market";
-import SummaryDashboard from "./components/SummaryDashboard";
 import HoldingsTable, { registerTickerProfiles, activityKey } from "./components/HoldingsTable";
 import SuperinvestorSoldPanel from "./components/SuperinvestorSoldPanel";
 import { loadFundScores } from "./utils/etf";
-import AnalystInsights from "./components/AnalystInsights";
-import StockScorecard from "./components/StockScorecard";
-import WhatIfSimulator from "./components/WhatIfSimulator";
-import AskAIAnalyst from "./components/AskAIAnalyst";
-import PortfolioAIReport from "./components/PortfolioAIReport";
-import EditHoldingsModal from "./components/EditHoldingsModal";
-import CreatePortfolioAIModal from "./components/CreatePortfolioAIModal";
 import Sidebar from "./components/Sidebar";
-import MarketDashboard from "./components/MarketDashboard";
-import WatchlistDashboard from "./components/WatchlistDashboard";
-import EarningsCalendar from "./components/EarningsCalendar";
-import SupportDashboard from "./components/SupportDashboard";
-import AccountSettings from "./components/AccountSettings";
-import LandingPage from "./components/LandingPage";
-import SuperinvestorsCardsPage from "./components/SuperinvestorsCardsPage";
-import StockSearchExplorer from "./components/StockSearchExplorer";
-import DipFinder from "./components/DipFinder";
-import BogleAnalysisDashboard from "./components/BogleAnalysisDashboard";
 import { TopTickersMarquee } from "./components/TopTickersMarquee";
 import EducationalDisclaimerModal from "./components/EducationalDisclaimerModal";
 import WelcomePlatformModal from "./components/WelcomePlatformModal";
 import AppWalkthrough from "./components/AppWalkthrough";
-import { saveUserCloudData, subscribeUserCloudData } from "./lib/cloudData";
+import { flushPendingSync, forgetCloudData, hasPendingSync, saveUserCloudData, setSyncUser, subscribeUserCloudData } from "./lib/cloudData";
+import { SESSION_EXPIRED_EVENT, clearLocalUserData, clearSignedIn, fetchSessionUser, finishPendingLogout, hasSessionHint, markSignedIn, serverLogout, type SessionUserInfo } from "./lib/session";
 import { fetchFinancialsForTickers, getAllCachedFinancials } from "./utils/financialsCache";
 import { 
   BarChart3, 
@@ -79,8 +62,35 @@ const DEFAULT_HOLDINGS: Holding[] = DEFAULT_COMPOUNDERS_HOLDINGS;
 
 import { SUPERINVESTORS, applySuperinvestorUpdates, getSuperinvestorDataVersion } from "./superinvestors";
 import { PricingModal, ProGate, ProBadge } from "./components/ProUpgrade";
+import { ErrorBoundary } from "./components/ErrorBoundary";
 import LegalPage, { legalKindFromPath } from "./components/LegalPage";
-import { installProInterceptor, openUpgrade, refreshPlan, usePlan } from "./lib/billing";
+import { openUpgrade, refreshPlan, usePlan } from "./lib/billing";
+// Cada pantalla se descarga la primera vez que se abre
+const LandingPage = lazy(() => import("./components/LandingPage"));
+const SummaryDashboard = lazy(() => import("./components/SummaryDashboard"));
+const AnalystInsights = lazy(() => import("./components/AnalystInsights"));
+const WhatIfSimulator = lazy(() => import("./components/WhatIfSimulator"));
+const PortfolioAIReport = lazy(() => import("./components/PortfolioAIReport"));
+const EditHoldingsModal = lazy(() => import("./components/EditHoldingsModal"));
+const CreatePortfolioAIModal = lazy(() => import("./components/CreatePortfolioAIModal"));
+const MarketDashboard = lazy(() => import("./components/MarketDashboard"));
+const WatchlistDashboard = lazy(() => import("./components/WatchlistDashboard"));
+const EarningsCalendar = lazy(() => import("./components/EarningsCalendar"));
+const SupportDashboard = lazy(() => import("./components/SupportDashboard"));
+const AccountSettings = lazy(() => import("./components/AccountSettings"));
+const SuperinvestorsCardsPage = lazy(() => import("./components/SuperinvestorsCardsPage"));
+const StockSearchExplorer = lazy(() => import("./components/StockSearchExplorer"));
+const DipFinder = lazy(() => import("./components/DipFinder"));
+const BogleAnalysisDashboard = lazy(() => import("./components/BogleAnalysisDashboard"));
+
+function ViewLoading({ language }: { language: "EN" | "ES" }) {
+  return (
+    <section className="py-24 flex items-center justify-center gap-2.5 text-xs font-semibold text-theme-text-muted" role="status">
+      <RefreshCw size={15} className="animate-spin" />
+      {language === "EN" ? "Loading…" : "Cargando…"}
+    </section>
+  );
+}
 
 function sanitizeUserPortfolios(ports: any[], fallbackLanguage: "EN" | "ES" = "ES"): UserPortfolio[] {
   if (!Array.isArray(ports)) return [];
@@ -166,7 +176,6 @@ export default function App() {
   const [selectedStockTicker, setSelectedStockTicker] = useState<string>("NVDA");
   
   const [activeTab, setActiveTab] = useState<TabType>("summary");
-  const [hedgeFundSubTab, setHedgeFundSubTab] = useState<"memo" | "stress" | "factors" | "ai_analyst">("memo");
   const [holdingsTabMode, setHoldingsTabMode] = useState<"basis" | "valuation" | "health" | "financials">("basis");
 
   // User Portfolios (Maximum 2 portfolios per user)
@@ -188,11 +197,6 @@ export default function App() {
   const [deleteConfirmChecked, setDeleteConfirmChecked] = useState<boolean>(false);
   const [selectedChartTicker, setSelectedChartTicker] = useState<string>("PORTFOLIO");
   const [marketOpen, setMarketOpen] = useState<boolean>(getMarketStatus().isOpen);
-  const [headerIndices, setHeaderIndices] = useState<any[]>([
-    { nameEN: "S&P 500 Index", nameES: "Índice S&P 500", symbol: "^GSPC", price: "7,743.41", change: "+39.28", changePct: 0.51 },
-    { nameEN: "Nasdaq Composite", nameES: "Nasdaq Composite", symbol: "^IXIC", price: "27,068.72", change: "+129.34", changePct: 0.48 }
-  ]);
-  const [indicesLoading, setIndicesLoading] = useState<boolean>(false);
   const [financialsMap, setFinancialsMap] = useState<Record<string, { annual: any[]; quarterly: any[] }>>(() => getAllCachedFinancials());
 
   useEffect(() => {
@@ -227,32 +231,6 @@ export default function App() {
     };
   }, [userPortfolios, activeUserPortfolioId, language]);
 
-  const fetchHeaderIndices = useCallback(async () => {
-    setIndicesLoading(true);
-    try {
-      const res = await fetch("/api/market/indices");
-      if (res.ok) {
-        const contentType = res.headers.get("content-type");
-        if (contentType && contentType.includes("application/json")) {
-          const data = await res.json();
-          if (Array.isArray(data) && data.length > 0) {
-            setHeaderIndices(data);
-          }
-        }
-      }
-    } catch (err) {
-      console.warn("Notice: could not load header indices:", err);
-    } finally {
-      setIndicesLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    fetchHeaderIndices();
-    const interval = setInterval(fetchHeaderIndices, 30000);
-    return () => clearInterval(interval);
-  }, [fetchHeaderIndices]);
-
   useEffect(() => {
     const checkMarket = () => {
       setMarketOpen(getMarketStatus().isOpen);
@@ -278,7 +256,9 @@ export default function App() {
   }, [theme]);
 
   // User session state variables
-  const [user, setUser] = useState<{ id: string; name: string; email: string } | null>(null);
+  const [user, setUser] = useState<SessionUserInfo | null>(null);
+  // Los cambios pendientes de enviar son los de quien tiene la sesión (antes de cargar sus carteras)
+  useEffect(() => setSyncUser(user?.email ?? null), [user?.email]);
   // Plan (gratuito / Pro con Paddle): se consulta al iniciar sesión; un 402 de la API abre el selector
   const { isPro, isPaidPro } = usePlan();
   // Crear carteras con IA: solo Pro de verdad (también con Paddle sin configurar); si no, selector de planes
@@ -290,68 +270,86 @@ export default function App() {
     setShowCreateAIModal(true);
   };
   useEffect(() => {
-    installProInterceptor();
     if (user?.id) refreshPlan();
   }, [user?.id]);
-  const [token, setToken] = useState<string | null>(null);
+  const [authNotice, setAuthNotice] = useState<"expired" | null>(null);
   const [checkingAuth, setCheckingAuth] = useState<boolean>(true);
   const [showWelcomeModal, setShowWelcomeModal] = useState<boolean>(false);
   const [isManualWelcome, setIsManualWelcome] = useState<boolean>(false);
   const [showDisclaimerModal, setShowDisclaimerModal] = useState<boolean>(false);
   const [showWalkthrough, setShowWalkthrough] = useState<boolean>(false);
 
-  // Check auth session on startup
-  useEffect(() => {
-    const savedToken = localStorage.getItem("stock_tracker_user_token");
-    if (!savedToken) {
-      setCheckingAuth(false);
-      const hasSeenWelcome = localStorage.getItem("investiando_welcome_seen") === "true";
-      if (!hasSeenWelcome) {
-        setIsManualWelcome(false);
-        setShowWelcomeModal(true);
-      } else if (sessionStorage.getItem("investiando_disclaimer_accepted_session") !== "true") {
-        setShowDisclaimerModal(true);
-      } else if (localStorage.getItem("investiando_walkthrough_completed") !== "true") {
-        setShowWalkthrough(true);
-      }
-      return;
+  // Bienvenida, aviso legal o guía, lo primero que falte por ver
+  const showIntro = (email?: string) => {
+    const seenWelcome = localStorage.getItem("investiando_welcome_seen") === "true" ||
+      (email ? localStorage.getItem(`investiando_welcome_seen_${email}`) === "true" : false);
+    if (!seenWelcome) {
+      setIsManualWelcome(false);
+      setShowWelcomeModal(true);
+    } else if (sessionStorage.getItem("investiando_disclaimer_accepted_session") !== "true") {
+      setShowDisclaimerModal(true);
+    } else if (localStorage.getItem("investiando_walkthrough_completed") !== "true") {
+      setShowWalkthrough(true);
     }
+  };
 
-    const checkToken = async () => {
-      try {
-        const res = await fetch("/api/auth/me", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ token: savedToken })
-        });
-        if (res.ok && res.headers.get("content-type")?.includes("application/json")) {
-          const data = await res.json();
-          setUser(data.user);
-          setToken(savedToken);
-          
-          const hasSeenWelcome = localStorage.getItem("investiando_welcome_seen") === "true" || 
-            (data.user?.email ? localStorage.getItem(`investiando_welcome_seen_${data.user.email}`) === "true" : false);
-
-          if (!hasSeenWelcome) {
-            setIsManualWelcome(false);
-            setShowWelcomeModal(true);
-          } else if (sessionStorage.getItem("investiando_disclaimer_accepted_session") !== "true") {
-            setShowDisclaimerModal(true);
-          } else if (localStorage.getItem("investiando_walkthrough_completed") !== "true") {
-            setShowWalkthrough(true);
-          }
-        } else {
-          localStorage.removeItem("stock_tracker_user_token");
-        }
-      } catch (err) {
-        console.error("Auth check failed:", err);
-      } finally {
-        setCheckingAuth(false);
+  // Al arrancar: si en este navegador había sesión, se pregunta al servidor (la cookie no se puede leer)
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      await finishPendingLogout();
+      const me = hasSessionHint() ? await fetchSessionUser() : null;
+      if (!alive) return;
+      if (me) {
+        setUser(me);
+        showIntro(me.email);
       }
+      setCheckingAuth(false);
+    })();
+    return () => {
+      alive = false;
     };
-
-    checkToken();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // La sesión caducó o se cerró desde otro dispositivo: vuelta al acceso, sin borrar lo que falte por enviar
+  useEffect(() => {
+    if (!user) return;
+    const onExpired = () => {
+      clearSignedIn();
+      setAuthNotice("expired");
+      setUser(null);
+      setPortfolioData(null);
+      setUserPortfolioData(null);
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onExpired);
+  }, [user]);
+
+  // Salir: se envía lo pendiente, se cierra la sesión en el servidor y se borran de este navegador los
+  // datos de la persona. La recarga vacía también todo lo que había en memoria.
+  const [leaving, setLeaving] = useState(false);
+  const leaveApp = async (accountDeleted = false) => {
+    if (!user || leaving) return;
+    setLeaving(true);
+    const { email } = user;
+    if (!accountDeleted) {
+      await Promise.race([flushPendingSync(email), new Promise((r) => setTimeout(r, 4000))]);
+      const keep = hasPendingSync(email) && !window.confirm(language === "ES"
+        ? "Hay cambios que no se han podido guardar en el servidor. Si sales ahora se perderán. ¿Salir de todos modos?"
+        : "Some changes couldn't be saved to the server. If you sign out now you'll lose them. Sign out anyway?");
+      if (keep) {
+        setLeaving(false);
+        return;
+      }
+      await serverLogout();
+    }
+    setSyncUser(null);
+    forgetCloudData();
+    clearSignedIn();
+    clearLocalUserData(email);
+    window.location.assign("/");
+  };
 
   const getPortfoliosStorageKey = useCallback(() => {
     return user ? `stock_tracker_user_portfolios_${user.email}` : "stock_tracker_user_portfolios";
@@ -365,9 +363,9 @@ export default function App() {
     return user ? `stock_tracker_user_holdings_${user.email}` : LOCAL_STORAGE_KEY;
   }, [user]);
 
-  // Load portfolios on mount or when user changes + real-time Firestore sync
+  // Carteras de la persona: las guardadas en este navegador y después las del servidor
   useEffect(() => {
-    if (checkingAuth) return;
+    if (checkingAuth || !user) return;
 
     const portKey = getPortfoliosStorageKey();
     const activeKey = getActivePortfolioStorageKey();
@@ -485,7 +483,7 @@ export default function App() {
             });
           }
         } else if (cloudData && Array.isArray(cloudData.holdings) && cloudData.holdings.length > 0) {
-          // Push legacy cloud holdings into portfolio-1 locally only; never mutate Firestore inside a listener
+          // Push legacy cloud holdings into portfolio-1 locally only; never save inside a listener
           const migrated: UserPortfolio[] = [
             {
               id: "portfolio-1",
@@ -665,6 +663,7 @@ export default function App() {
   // mientras no llegan, o si falla, se usan los datos fijos de src/data/superinvestors.
   const [superinvestorDataVersion, setSuperinvestorDataVersion] = useState(getSuperinvestorDataVersion());
   useEffect(() => {
+    if (!user?.id) return;
     let cancelled = false;
     fetch("/api/superinvestors/holdings")
       .then((r) => (r.ok ? r.json() : null))
@@ -675,7 +674,7 @@ export default function App() {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [user?.id]);
 
   const getActiveHoldings = useCallback(() => {
     if (selectedPortfolioId === "user") {
@@ -711,6 +710,7 @@ export default function App() {
 
   // Sync holdings to backend calculations
   useEffect(() => {
+    if (!user) return;
     const currentActiveHoldings = getActiveHoldings();
     if (currentActiveHoldings.length > 0) {
       fetchQuotesAndCalculations(currentActiveHoldings);
@@ -721,7 +721,7 @@ export default function App() {
       }
       setLoading(false);
     }
-  }, [selectedPortfolioId, userPortfolios, activeUserPortfolioId, fetchQuotesAndCalculations, getActiveHoldings]);
+  }, [user, selectedPortfolioId, userPortfolios, activeUserPortfolioId, fetchQuotesAndCalculations, getActiveHoldings]);
 
   // Refresco automático de las cotizaciones de la cartera: cada 60 s con la pestaña visible y en la franja
   // en que cotiza EE. UU. (4:00-20:00 de Nueva York, días laborables), y al volver a la pestaña.
@@ -998,29 +998,17 @@ export default function App() {
   };
 
   const triggerManualRefresh = () => {
-    fetchHeaderIndices();
     const activeHoldings = getActiveHoldings();
     if (activeHoldings.length > 0) {
       fetchQuotesAndCalculations(activeHoldings, true);
     }
   };
 
-  const handleAuthSuccess = (authUser: { id: string; name: string; email: string }, authToken: string) => {
-    localStorage.setItem("stock_tracker_user_token", authToken);
+  const handleAuthSuccess = (authUser: SessionUserInfo) => {
+    markSignedIn();
+    setAuthNotice(null);
     setUser(authUser);
-    setToken(authToken);
-
-    const hasSeenWelcome = localStorage.getItem("investiando_welcome_seen") === "true" || 
-      (authUser?.email ? localStorage.getItem(`investiando_welcome_seen_${authUser.email}`) === "true" : false);
-
-    if (!hasSeenWelcome) {
-      setIsManualWelcome(false);
-      setShowWelcomeModal(true);
-    } else if (sessionStorage.getItem("investiando_disclaimer_accepted_session") !== "true") {
-      setShowDisclaimerModal(true);
-    } else if (localStorage.getItem("investiando_walkthrough_completed") !== "true") {
-      setShowWalkthrough(true);
-    }
+    showIntro(authUser?.email);
   };
 
   const handleContinueFromWelcome = () => {
@@ -1140,16 +1128,7 @@ export default function App() {
 
   const handleSidebarTabChange = (tab: SidebarTabType) => {
     if (tab === "logout") {
-      // Borra también la cookie de sesión del servidor.
-      fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" }).catch(() => {});
-      localStorage.removeItem("stock_tracker_user_token");
-      sessionStorage.removeItem("investiando_disclaimer_accepted_session");
-      sessionStorage.removeItem("investiando_welcome_session");
-      setUser(null);
-      setToken(null);
-      setShowWelcomeModal(false);
-      setShowDisclaimerModal(false);
-      setSidebarTab("market");
+      void leaveApp();
     } else {
       setSidebarTab(tab);
       if (tab === "portfolios") {
@@ -1162,7 +1141,7 @@ export default function App() {
   const legalKind = typeof window !== "undefined" ? legalKindFromPath(window.location.pathname) : null;
   if (legalKind) return <LegalPage kind={legalKind} language={language} theme={theme} />;
 
-  if (checkingAuth) {
+  if (checkingAuth || leaving) {
     return (
       <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col items-center justify-center gap-4">
         <Activity className="animate-pulse text-emerald-400" size={36} />
@@ -1175,13 +1154,16 @@ export default function App() {
 
   if (!user) {
     return (
+      <Suspense fallback={null}>
       <LandingPage 
         onAuthSuccess={handleAuthSuccess} 
+        notice={authNotice}
         language={language} 
         theme={theme}
         onThemeChange={setTheme}
         onLanguageChange={setLanguage}
       />
+      </Suspense>
     );
   }
 
@@ -1303,6 +1285,8 @@ export default function App() {
 
         {/* CORE CONTAINER */}
         <main className="flex-1 px-4 sm:px-6 lg:px-8 py-5 sm:py-6 w-full max-w-[1580px] mx-auto">
+          <ErrorBoundary resetKey={`${sidebarTab}|${selectedPortfolioId}|${activeTab}`} language={language}>
+          <Suspense fallback={<ViewLoading language={language} />}>
           <div>
             {/* 1. VIEW PORTFOLIOS */}
             {sidebarTab === "portfolios" && (
@@ -1867,33 +1851,12 @@ export default function App() {
 
               {/* 7. VIEW ACCOUNT */}
               {sidebarTab === "account" && (
-                <AccountSettings language={language} user={user} theme={theme} />
+                <AccountSettings language={language} user={user} theme={theme} onLogout={() => handleSidebarTabChange("logout")} onAccountDeleted={() => leaveApp(true)} />
               )}
 
-              {/* 8. VIEW LOGOUT */}
-              {sidebarTab === "logout" && (
-                <div className="py-20 flex flex-col items-center justify-center text-center max-w-sm mx-auto">
-                  <div className="w-16 h-16 rounded-full bg-slate-900 border border-slate-850 flex items-center justify-center text-rose-500 mb-6 shadow-lg shadow-rose-500/5 animate-pulse">
-                    <ShieldAlert size={28} />
-                  </div>
-                  <h3 className="text-lg font-bold text-white uppercase tracking-wider">
-                    {language === "EN" ? "Session Disconnected" : "Sesión Finalizada"}
-                  </h3>
-                  <p className="text-xs text-slate-500 mt-2 font-sans leading-relaxed">
-                    {language === "EN" 
-                      ? "Your local stock terminal credentials have been safely cleared from current memory. Reconnect to resume."
-                      : "Las credenciales locales de tu terminal se han cerrado de forma segura. Conéctate de nuevo para reanudar."}
-                  </p>
-                  <button
-                    onClick={() => setSidebarTab("portfolios")}
-                    className="mt-6 px-6 py-2.5 bg-blue-500 hover:bg-blue-600 text-slate-950 font-bold rounded-xl text-xs flex items-center gap-2 cursor-pointer transition-colors"
-                  >
-                    <LogIn size={15} />
-                    {language === "EN" ? "Reconnect Terminal" : "Reconectar Terminal"}
-                  </button>
-                </div>
-              )}
             </div>
+          </Suspense>
+          </ErrorBoundary>
         </main>
 
         {/* PERSISTENT FOOTER */}
@@ -1913,6 +1876,7 @@ export default function App() {
 
       {/* EDIT MODAL DIALOG */}
       {showEditModal && (
+        <Suspense fallback={null}>
         <EditHoldingsModal
           holdings={activeUserPortfolio.holdings}
           positions={displayPositions}
@@ -1920,6 +1884,7 @@ export default function App() {
           onSave={(newHoldings) => handleSaveHoldings(newHoldings, activeUserPortfolio.name, activeUserPortfolio.id)}
           language={language}
         />
+        </Suspense>
       )}
 
       {/* ADD PORTFOLIO CHOICE MODAL (MANUAL VS AI) */}
@@ -2085,6 +2050,8 @@ export default function App() {
       {user && <PricingModal language={language} theme={theme} user={user} />}
 
       {/* CREATE PORTFOLIO WITH AI MODAL */}
+      {showCreateAIModal && (
+      <Suspense fallback={null}>
       <CreatePortfolioAIModal
         isOpen={showCreateAIModal}
         onClose={() => setShowCreateAIModal(false)}
@@ -2095,6 +2062,8 @@ export default function App() {
         activePortfolioId={activeUserPortfolioId}
         initialPortfolioName={newPortfolioName.trim() || undefined}
       />
+      </Suspense>
+      )}
 
       {/* DELETE PORTFOLIO CONFIRMATION POPUP MODAL */}
       {portfolioToDelete && (

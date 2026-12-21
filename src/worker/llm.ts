@@ -31,6 +31,8 @@ export interface GenerateParams {
   /** Nombre de modelo de Gemini en server.ts; se ignora. */
   primaryModel?: string;
   effort?: Effort;
+  /** Tope de longitud (incluye el razonamiento). Con tope propio, una respuesta cortada se devuelve igualmente. */
+  maxTokens?: number;
 }
 
 const IMAGE_TYPES = new Set(["image/jpeg", "image/png", "image/gif", "image/webp"]);
@@ -105,7 +107,7 @@ function cleanJson(text: string): string {
   return stripped;
 }
 
-export async function generateContent({ contents, config, effort = "medium" }: GenerateParams): Promise<{ text: string }> {
+export async function generateContent({ contents, config, effort = "medium", maxTokens }: GenerateParams): Promise<{ text: string }> {
   // trim: al pegar la clave en el panel o en la terminal es fácil que se cuele un espacio o salto de línea.
   const apiKey = ((env as any).ANTHROPIC_API_KEY as string | undefined)?.trim();
   if (!apiKey) throw new Error("Falta el secreto ANTHROPIC_API_KEY en Cloudflare.");
@@ -130,7 +132,7 @@ export async function generateContent({ contents, config, effort = "medium" }: G
   for (let attempt = 0; attempt < 4; attempt++) {
     const stream = client.beta.messages.stream({
       model: MODEL,
-      max_tokens: 32000,
+      max_tokens: maxTokens ?? 32000,
       output_config: { effort },
       // Si los filtros de seguridad rechazan la solicitud, Anthropic la reintenta con otro modelo.
       betas: ["server-side-fallback-2026-07-01"],
@@ -146,7 +148,7 @@ export async function generateContent({ contents, config, effort = "medium" }: G
 
   if (!message) throw new Error("El modelo no respondió.");
   if (message.stop_reason === "refusal") throw new Error("El modelo rechazó la solicitud.");
-  if (message.stop_reason === "max_tokens") throw new Error("La respuesta del modelo quedó incompleta (límite de longitud).");
+  if (message.stop_reason === "max_tokens" && !maxTokens) throw new Error("La respuesta del modelo quedó incompleta (límite de longitud).");
 
   // Con búsqueda web, la respuesta final es el texto que viene después del último resultado de búsqueda.
   const blocks = message.content;

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { Holding, Position, SearchResult } from "../types";
+import { apiErrorMessage, readJson } from "../lib/apiErrors";
 import { X, Search, Trash2, Plus, Loader2, DollarSign, RefreshCw, ShieldAlert, Percent, UploadCloud, Camera, Check } from "lucide-react";
 
 interface EditHoldingsModalProps {
@@ -42,6 +43,7 @@ export default function EditHoldingsModal({ holdings, positions, onClose, onSave
   const [cashAmount, setCashAmount] = useState<number>(0);
   const [marginPaidAmount, setMarginPaidAmount] = useState<number>(0);
   const [isExtracting, setIsExtracting] = useState(false);
+  const [importMsg, setImportMsg] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [saveSuccess, setSaveSuccess] = useState(false);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
@@ -51,15 +53,13 @@ export default function EditHoldingsModal({ holdings, positions, onClose, onSave
   useEffect(() => {
     const fetchRates = async () => {
       try {
-        const [eurRes, copRes] = await Promise.all([
-          fetch("/api/fx?from=EUR&to=USD").then(r => r.json()),
-          fetch("/api/fx?from=COP&to=USD").then(r => r.json())
-        ]);
-        setFxRates(prev => ({
-          ...prev,
-          EUR: eurRes.rate || 1.1,
-          COP: copRes.rate || 0.00025
-        }));
+        // Sin cambio real la divisa queda desactivada: antes se convertía con un cambio fijo
+        const rate = (from: string) => fetch(`/api/fx?from=${from}&to=USD`)
+          .then(r => (r.ok ? r.json() : null))
+          .then(j => (Number(j?.rate) > 0 ? Number(j.rate) : null))
+          .catch(() => null);
+        const [EUR, COP] = await Promise.all([rate("EUR"), rate("COP")]);
+        setFxRates(prev => ({ ...prev, ...(EUR ? { EUR } : {}), ...(COP ? { COP } : {}) }));
       } catch (err) {
         console.error("Error fetching FX:", err);
       }
@@ -71,40 +71,58 @@ export default function EditHoldingsModal({ holdings, positions, onClose, onSave
     const file = e.target.files?.[0];
     if (!file) return;
 
+    if (fileInputRef.current) fileInputRef.current.value = "";
+    setImportMsg(null);
+    if (!/^image\/(png|jpeg|webp|gif)$/.test(file.type) || file.size > 5 * 1024 * 1024) {
+      setImportMsg(apiErrorMessage({ code: "BAD_IMAGE" }, 400, language));
+      return;
+    }
+
     setIsExtracting(true);
     try {
-      const reader = new FileReader();
-      reader.onloadend = async () => {
-        const base64 = reader.result as string;
-        const res = await fetch("/api/portfolio/extract-from-image", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ imageBase64: base64 })
-        });
-        
-        if (!res.ok) throw new Error("Failed to extract");
-        const data = await res.json();
-        
-        if (Array.isArray(data)) {
-          const newHoldings: LocalHolding[] = data.map((item: any) => ({
-            ticker: item.ticker.toUpperCase(),
-            shares: Number(item.shares) || 1,
-            avgCost: 0,
-            originalCost: "",
-            inputCurrency: "USD",
-            isMargin: false
-          }));
-          
-          setLocalHoldings(prev => [...prev, ...newHoldings]);
-        }
-      };
-      reader.readAsDataURL(file);
+      const base64 = await new Promise<string>((resolve, reject) => {
+        const reader = new FileReader();
+        reader.onload = () => resolve(String(reader.result));
+        reader.onerror = () => reject(reader.error);
+        reader.readAsDataURL(file);
+      });
+      const res = await fetch("/api/portfolio/extract-from-image", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ imageBase64: base64 })
+      });
+      const data = await readJson(res);
+      if (!res.ok) {
+        setImportMsg(res.status === 402
+          ? (language === "EN" ? "AI import is part of the Pro plan." : "La importación con IA es parte del plan Pro.")
+          : apiErrorMessage(data, res.status, language));
+        return;
+      }
+      const rows = (Array.isArray(data) ? data : []).filter((r: any) => typeof r?.ticker === "string" && Number(r.shares) > 0);
+      if (!rows.length) {
+        setImportMsg(language === "EN" ? "We didn't find any positions in that image." : "No hemos encontrado posiciones en esa imagen.");
+        return;
+      }
+      // Lo que ya está en la lista no se duplica
+      const have = new Set(localHoldings.map((h) => h.ticker.toUpperCase()));
+      const fresh = rows.filter((r: any) => !have.has(r.ticker.toUpperCase()));
+      setLocalHoldings((prev) => [...prev, ...fresh.map((r: any): LocalHolding => ({
+        ticker: r.ticker.toUpperCase(),
+        shares: Number(r.shares),
+        avgCost: 0,
+        originalCost: "",
+        inputCurrency: "USD",
+        isMargin: false
+      }))]);
+      const skipped = rows.length - fresh.length;
+      setImportMsg(language === "EN"
+        ? `${fresh.length} position(s) added${skipped ? `, ${skipped} already in the list` : ""}. Check the shares and enter each average cost before saving.`
+        : `${fresh.length} posición(es) añadida(s)${skipped ? `, ${skipped} ya estaba(n) en la lista` : ""}. Revisa las acciones y escribe el costo medio antes de guardar.`);
     } catch (err) {
       console.error(err);
-      alert(language === "EN" ? "Failed to extract portfolio from image." : "Error al extraer el portafolio de la imagen.");
+      setImportMsg(language === "EN" ? "Failed to extract portfolio from image." : "Error al extraer el portafolio de la imagen.");
     } finally {
       setIsExtracting(false);
-      if (fileInputRef.current) fileInputRef.current.value = "";
     }
   };
 
@@ -168,8 +186,8 @@ export default function EditHoldingsModal({ holdings, positions, onClose, onSave
       setSearching(true);
       try {
         const res = await fetch(`/api/search?q=${encodeURIComponent(searchQuery)}`);
-        const data = await res.json();
-        setSearchResults(data);
+        const data = res.ok ? await res.json() : [];
+        setSearchResults(Array.isArray(data) ? data : []);
       } catch (err) {
         console.error("Search error:", err);
       } finally {
@@ -193,8 +211,8 @@ export default function EditHoldingsModal({ holdings, positions, onClose, onSave
         const item = copy[index];
         const cost = typeof item.originalCost === "string" ? parseFloat(item.originalCost) || 0 : Number(item.originalCost) || 0;
         const currency = item.inputCurrency || "USD";
-        const rate = fxRates[currency] || 1;
-        item.avgCost = cost * rate;
+        const rate = currency === "USD" ? 1 : fxRates[currency];
+        if (rate) item.avgCost = cost * rate;
       }
       
       return copy;
@@ -248,7 +266,8 @@ export default function EditHoldingsModal({ holdings, positions, onClose, onSave
     const shares = !isNaN(parsedShares) && parsedShares > 0 ? parsedShares : 1;
     const parsedCost = typeof pendingAvgCost === "string" ? parseFloat(pendingAvgCost) : Number(pendingAvgCost);
     const costInput = !isNaN(parsedCost) && parsedCost > 0 ? parsedCost : 1;
-    const rate = fxRates[pendingCurrency] || 1;
+    const rate = pendingCurrency === "USD" ? 1 : fxRates[pendingCurrency];
+    if (!rate) return;
     const avgCostUSD = costInput * rate;
 
     setLocalHoldings((prev) => [
@@ -417,7 +436,7 @@ export default function EditHoldingsModal({ holdings, positions, onClose, onSave
                 type="file" 
                 ref={fileInputRef} 
                 onChange={handleImageUpload} 
-                accept="image/*" 
+                accept="image/png,image/jpeg,image/webp,image/gif" 
                 className="hidden" 
               />
               <button
@@ -436,6 +455,9 @@ export default function EditHoldingsModal({ holdings, positions, onClose, onSave
               </button>
             </div>
           </div>
+          {importMsg && (
+            <p role="status" className="text-xs text-slate-300 leading-relaxed bg-slate-950 border border-slate-800 rounded-xl px-3.5 py-2.5">{importMsg}</p>
+          )}
           <div className="hidden">
             <label className="text-[11px] text-emerald-400 font-bold uppercase tracking-wider block">
               {language === "EN" ? "Add New Asset (Search Market)" : "Agregar Nuevo Activo (Buscar en Mercado)"}
@@ -742,8 +764,8 @@ export default function EditHoldingsModal({ holdings, positions, onClose, onSave
                               className="shrink-0 bg-slate-900 border-y border-r border-slate-800 focus:border-emerald-500 rounded-r px-1 py-1 text-[10px] text-slate-300 outline-none font-bold cursor-pointer"
                             >
                               <option value="USD">USD</option>
-                              <option value="EUR">EUR</option>
-                              <option value="COP">COP</option>
+                              <option value="EUR" disabled={!fxRates.EUR}>EUR</option>
+                              <option value="COP" disabled={!fxRates.COP}>COP</option>
                             </select>
                           </div>
                         </div>
@@ -892,8 +914,8 @@ export default function EditHoldingsModal({ holdings, positions, onClose, onSave
                     className="bg-slate-900 border-y border-r border-slate-800 focus:border-emerald-500 rounded-r-xl px-2 py-2 text-xs text-slate-300 outline-none font-bold cursor-pointer"
                   >
                     <option value="USD">USD</option>
-                    <option value="EUR">EUR</option>
-                    <option value="COP">COP</option>
+                    <option value="EUR" disabled={!fxRates.EUR}>EUR</option>
+                    <option value="COP" disabled={!fxRates.COP}>COP</option>
                   </select>
                 </div>
               </div>

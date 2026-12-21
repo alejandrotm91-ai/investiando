@@ -174,7 +174,7 @@ export default function LandingShowcase({ language, theme, onThemeChange, onLang
               <button type="button" className="lp-nav-link" onClick={() => go("lp-market")}>{t("Market", "Mercado")}</button>
               <button type="button" className="lp-nav-link" onClick={() => go("lp-explorer")}>{t("Stock Explorer", "Buscador de Acciones")}</button>
               <button type="button" className="lp-nav-link" onClick={() => go("lp-portfolio")}>{t("Portfolio", "Portafolio")}</button>
-              <button type="button" className="lp-nav-link" onClick={() => go("lp-ai")}>{t("AI Analyst", "Analista IA")}</button>
+              <button type="button" className="lp-nav-link" onClick={() => go("lp-ai")}>{t("AI", "IA")}</button>
               <button type="button" className="lp-nav-link" onClick={() => go("lp-pricing")}>{t("Pricing", "Precios")}</button>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginLeft: "auto" }}>
@@ -450,7 +450,7 @@ export default function LandingShowcase({ language, theme, onThemeChange, onLang
               {[
                 { d: "M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9zM14 3v6h6M8 13h8M8 17h5", l: t("Official SEC 10-K & 10-Q data", "Datos oficiales de la SEC (10-K y 10-Q)") },
                 { d: "M3 17l6-6 4 4 8-8", l: t("Live market quotes", "Cotizaciones en tiempo real") },
-                { d: "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z", l: t("AI analyst powered by Claude", "Analista IA con Claude") },
+                { d: "M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z", l: t("AI analysis powered by Claude", "Análisis con IA de Claude") },
                 { d: "M12 2l8 4v6c0 5-3.4 8.7-8 10-4.6-1.3-8-5-8-10V6z", l: t("Educational — not financial advice", "Educativo, no es asesoría financiera") },
               ].map((x) => (
                 <span key={x.l} style={{ display: "flex", alignItems: "center", gap: 10 }}>
@@ -742,17 +742,17 @@ export default function LandingShowcase({ language, theme, onThemeChange, onLang
           <section id="lp-ai" style={{ padding: "140px 24px 40px", scrollMarginTop: 72 }}>
             <div style={{ maxWidth: 1200, margin: "0 auto", display: "flex", flexWrap: "wrap", gap: 56, alignItems: "center" }}>
               <div className="lp-rv" style={{ flex: "1 1 380px", minWidth: 0 }}>
-                <div className="lp-mono" style={eyebrow}>04 · {t("AI ANALYST", "ANALISTA IA")}</div>
-                <h2 className="lp-h" style={h2}>{t("An analyst that reads the numbers with you", "Un analista que lee los números contigo")}</h2>
+                <div className="lp-mono" style={eyebrow}>04 · {t("AI", "IA")}</div>
+                <h2 className="lp-h" style={h2}>{t("AI that reads the statements with you", "IA que lee las cuentas contigo")}</h2>
                 <p style={lead}>
                   {t(
-                    "Ask about a company or your portfolio in plain language. The AI works from the same filings and prices you see, and explains its reasoning.",
-                    "Pregunta por una empresa o por tu cartera con tus palabras. La IA trabaja con los mismos informes y precios que ves y explica su razonamiento."
+                    "Get a plain-language read of a company's revenue, margins, cash flow and debt. The AI works from the same official filings you see on screen.",
+                    "Recibe una lectura clara de las ventas, los márgenes, la caja y la deuda de una empresa. La IA trabaja con los mismos informes oficiales que ves en pantalla."
                   )}
                 </p>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12, marginTop: 26 }}>
                   {[
-                    [t("Investment memos", "Memos de inversión"), t("Bull and bear case, risks and stress tests", "Escenario alcista y bajista, riesgos y pruebas de estrés")],
+                    [t("Statement analysis", "Análisis de cuentas"), t("Revenue, margins, cash flow and balance sheet", "Ventas, márgenes, caja y balance")],
                     [t("Portfolio builder", "Creador de carteras"), t("A starting portfolio from your strategy", "Una cartera inicial según tu estrategia")],
                     [t("Import a screenshot", "Importa una captura"), t("Load positions from your broker's screen", "Carga posiciones desde la pantalla de tu bróker")],
                   ].map(([a, b]) => (
@@ -766,16 +766,16 @@ export default function LandingShowcase({ language, theme, onThemeChange, onLang
               <div className="lp-rv-scale" style={{ flex: "1.1 1 460px", minWidth: 0 }}>
                 <div style={{ ...card, padding: 24, display: "flex", flexDirection: "column", gap: 14 }}>
                   <div style={{ alignSelf: "flex-end", maxWidth: "80%", padding: "12px 16px", borderRadius: "16px 16px 4px 16px", background: "var(--selected)", fontSize: 14 }}>
-                    {t("Is my portfolio too concentrated in tech?", "¿Está mi cartera demasiado concentrada en tecnología?")}
+                    {t("Analyze the company's financial statements", "Analiza los estados financieros de la empresa")}
                   </div>
                   <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
                     <span style={{ flex: "none", width: 34, height: 34, borderRadius: 10, background: "var(--accent-bg)", color: "var(--on-accent)", display: "flex", alignItems: "center", justifyContent: "center" }}>
                       <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" /></svg>
                     </span>
                     <div style={{ padding: "14px 16px", borderRadius: "4px 16px 16px 16px", background: "var(--card-2)", fontSize: 14, lineHeight: 1.6 }}>
-                      <div style={{ fontWeight: 700, marginBottom: 6 }}>{t("Analyst memo", "Memo del analista")}</div>
-                      <div>{t("Technology is 42.8% of your portfolio versus about a third of the S&P 500. Two positions drive most of that weight.", "La tecnología es el 42,8 % de tu cartera, frente a cerca de un tercio del S&P 500. Dos posiciones explican casi todo ese peso.")}</div>
-                      <div style={{ marginTop: 8, color: "var(--muted)" }}>{t("Ideas to consider: healthcare and staples would lower your beta without changing your growth profile much.", "Ideas a considerar: salud y consumo básico bajarían tu beta sin cambiar mucho tu perfil de crecimiento.")}</div>
+                      <div style={{ fontWeight: 700, marginBottom: 6 }}>{t("Free cash flow", "Flujo de caja libre")}</div>
+                      <div>{t("Sales grew 12% and operating margin rose to 31%. Free cash flow covers the dividend and the share buybacks.", "Las ventas crecieron un 12 % y el margen operativo subió al 31 %. El flujo de caja libre cubre el dividendo y las recompras.")}</div>
+                      <div style={{ marginTop: 8, color: "var(--muted)" }}>{t("To watch: debt is up for the second year in a row, although cash still exceeds it.", "A vigilar: la deuda sube por segundo año seguido, aunque la caja todavía la supera.")}</div>
                     </div>
                   </div>
                   <div style={{ fontSize: 11, color: "var(--muted)", textAlign: "right" }}>{t("Illustrative answer", "Respuesta ilustrativa")}</div>
@@ -852,7 +852,7 @@ export default function LandingShowcase({ language, theme, onThemeChange, onLang
                       t("Company KPIs and segments", "KPIs y segmentos de cada empresa"),
                       t("Valuation: multiples, fair value, DCF and Bogle engines", "Valoración: múltiplos, valor razonable, DCF y motores de Bogle"),
                       t("Portfolio simulation and analysis", "Simulación y análisis de tu cartera"),
-                      t("AI analyst and AI-built portfolios", "Analista IA y carteras creadas con IA"),
+                      t("AI statement analysis, portfolios and screenshot import", "Análisis de estados financieros, carteras e importación de capturas con IA"),
                       t("Up to 2 portfolios", "Hasta 2 carteras"),
                     ],
                   },

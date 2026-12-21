@@ -291,7 +291,7 @@ export async function postAiReport(c: Context<AppEnv>) {
       const friendly = credit
         ? lang === "EN" ? "The AI service is temporarily unavailable. Please try again later." : "El servicio de IA no está disponible en este momento. Inténtalo más tarde."
         : lang === "EN" ? "The report could not be generated. Please try again." : "No se pudo generar el informe. Inténtalo de nuevo.";
-      await writer.write(enc.encode(JSON.stringify({ error: friendly, details: msg.slice(0, 300) }))).catch(() => {});
+      await writer.write(enc.encode(JSON.stringify({ error: friendly }))).catch(() => {});
     } finally {
       clearInterval(hb);
       await writer.close().catch(() => {});

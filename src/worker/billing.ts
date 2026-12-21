@@ -31,9 +31,10 @@ interface SubRow {
 }
 
 async function latestSubscription(env: Env, userId: string, email: string): Promise<SubRow | null> {
-  // La que da acceso primero; si no, la más reciente
+  // La que da acceso primero; si no, la más reciente. El correo solo cuenta si la suscripción no lleva
+  // user_id: lo rellena el navegador al pagar y, si no, una suscripción serviría para dos cuentas.
   const { results } = await env.DB.prepare(
-    "SELECT id, customer_id, status, interval, trial_ends_at, current_period_end, next_billed_at, cancel_at FROM subscriptions WHERE user_id = ? OR lower(email) = lower(?) ORDER BY updated_at DESC"
+    "SELECT id, customer_id, status, interval, trial_ends_at, current_period_end, next_billed_at, cancel_at FROM subscriptions WHERE user_id = ? OR (user_id IS NULL AND lower(email) = lower(?)) ORDER BY updated_at DESC"
   )
     .bind(userId, email)
     .all<SubRow>();
@@ -70,7 +71,8 @@ export async function planOf(env: Env, user: { id: string; email: string }): Pro
 /** Rutas solo para Pro (las de IA, que cuestan dinero). Va después de requireUser. */
 export const requirePro: MiddlewareHandler<AppEnv> = async (c, next) => {
   const user = c.get("user") ?? (await readSession(c));
-  if (!user) return c.json({ error: "Sesión no iniciada o vencida." }, 401);
+  if (!user) return c.json({ error: "Sesión no iniciada o vencida.", code: "SESSION_EXPIRED" }, 401);
+  if (!billingConfigured(c.env) || user.role === "admin") return next();
   const p = await planOf(c.env, user);
   if (p.plan !== "pro") return c.json({ error: "Función del plan Pro.", code: "PRO_REQUIRED" }, 402);
   await next();
@@ -128,7 +130,8 @@ async function upsertSubscription(env: Env, d: any, occurredAt: string) {
      ON CONFLICT(id) DO UPDATE SET user_id = COALESCE(excluded.user_id, subscriptions.user_id), email = COALESCE(excluded.email, subscriptions.email),
        customer_id = excluded.customer_id, status = excluded.status, price_id = excluded.price_id, interval = excluded.interval,
        trial_ends_at = excluded.trial_ends_at, current_period_end = excluded.current_period_end, next_billed_at = excluded.next_billed_at,
-       cancel_at = excluded.cancel_at, canceled_at = excluded.canceled_at, occurred_at = excluded.occurred_at, updated_at = excluded.updated_at`
+       cancel_at = excluded.cancel_at, canceled_at = excluded.canceled_at, occurred_at = excluded.occurred_at, updated_at = excluded.updated_at
+     WHERE subscriptions.occurred_at IS NULL OR excluded.occurred_at >= subscriptions.occurred_at`
   )
     .bind(
       d.id,

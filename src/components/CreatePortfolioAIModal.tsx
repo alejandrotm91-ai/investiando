@@ -1,3 +1,4 @@
+import { apiErrorMessage } from "../lib/apiErrors";
 import React, { useState, useEffect, useMemo } from "react";
 import { Holding, UserPortfolio } from "../types";
 import {
@@ -334,7 +335,7 @@ export default function CreatePortfolioAIModal({
 
       if (!res.ok) {
         const errData = await res.json().catch(() => ({}));
-        throw new Error(errData.error || "Failed to generate AI portfolio");
+        throw new Error(apiErrorMessage(errData, res.status, isES ? "ES" : "EN", { ES: "No se pudo generar el portafolio. Inténtalo de nuevo.", EN: "Couldn't generate the portfolio. Try again." }));
       }
 
       const data: GenerationResult = await res.json();
@@ -1133,7 +1134,7 @@ export default function CreatePortfolioAIModal({
           {step === "generating" && (
             <div className="w-full flex justify-center py-1">
               <span className={`text-xs font-mono ${isLight ? "text-[#787366]" : "text-slate-400"}`}>
-                {isES ? "Procesando con Gemini AI..." : "Processing with Gemini AI..."}
+                {isES ? "Seleccionando empresas…" : "Selecting companies…"}
               </span>
             </div>
           )}

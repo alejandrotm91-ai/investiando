@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { apiErrorMessage, readJson } from "../lib/apiErrors";
 import { Loader2, ChevronLeft, ChevronRight, DollarSign, Activity, FileText, Calendar, Building, Building2, LayoutGrid, Table, Coins, Wallet, Sparkles, TrendingUp, TrendingDown, Search } from "lucide-react";
 
 interface CompanyFinancialsProps {
@@ -123,8 +124,17 @@ export function CompanyFinancials({
   const [aiLoading, setAiLoading] = useState(false);
   const [aiError, setAiError] = useState<string | null>(null);
 
+  // El análisis es de una empresa: al cambiar de valor se quita, y una respuesta tardía no se muestra en otro
+  const tickerRef = React.useRef(selectedTicker);
+  tickerRef.current = selectedTicker;
+  useEffect(() => {
+    setAiAnalysis(null);
+    setAiError(null);
+  }, [selectedTicker]);
+
   const generateAIAnalysis = async () => {
     if (!financials) return;
+    const ticker = selectedTicker;
     setAiLoading(true);
     setAiError(null);
     try {
@@ -146,19 +156,18 @@ export function CompanyFinancials({
       const res = await fetch("/api/financials-analysis", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ticker: selectedTicker, financials: compactFinancials }),
+        body: JSON.stringify({ ticker, financials: compactFinancials, language }),
       });
-      if (!res.ok) throw new Error("Failed to generate AI analysis");
-      const data = await res.json();
-      let parsed = [];
-      try {
-        parsed = JSON.parse(data.text.replace(/```json/g, "").replace(/```/g, "").trim());
-      } catch (e) {
-        throw new Error("Invalid format received from AI.");
+      const data = await readJson(res);
+      if (!res.ok) {
+        if (res.status !== 402) setAiError(apiErrorMessage(data, res.status, language)); // 402: ya se abre el selector de planes
+        return;
       }
-      setAiAnalysis(parsed);
-    } catch (err: any) {
-      setAiError(err.message);
+      const parsed = JSON.parse(String(data?.text ?? "").replace(/```json/g, "").replace(/```/g, "").trim());
+      if (!Array.isArray(parsed)) throw new Error("format");
+      if (tickerRef.current === ticker) setAiAnalysis(parsed.filter((c) => c && typeof c === "object"));
+    } catch {
+      setAiError(language === "EN" ? "The analysis couldn't be generated. Try again." : "No se pudo generar el análisis. Inténtalo de nuevo.");
     } finally {
       setAiLoading(false);
     }
@@ -213,6 +222,8 @@ export function CompanyFinancials({
   useEffect(() => {
     if (!selectedTicker) return;
 
+    let cancelled = false;
+    setCurrentPrice(null); // sin precio real la comparación no se muestra
     const fetchQuote = async () => {
       try {
         const res = await fetch("/api/portfolio/quotes", {
@@ -222,20 +233,18 @@ export function CompanyFinancials({
         });
         if (res.ok) {
           const data = await res.json();
-          if (data.positions && data.positions.length > 0 && data.positions[0].price) {
-            setCurrentPrice(data.positions[0].price);
-            return;
-          }
+          const pos = data.positions?.[0];
+          if (!cancelled && pos?.price && pos.dataSource !== "synthetic") setCurrentPrice(pos.price);
         }
       } catch (err) {
-        // Fallback gracefully on fetch failure
+        // sin precio: la comparación con el DCF no se muestra
       }
-      // If price was not set, establish a plausible fallback price for DCF calculations
-      const fallbackPrice = 100 + ((selectedTicker.charCodeAt(0) || 65) * 3 % 150);
-      setCurrentPrice((prev) => prev || fallbackPrice);
     };
     
     fetchQuote();
+    return () => {
+      cancelled = true;
+    };
   }, [selectedTicker]);
 
   useEffect(() => {
@@ -1265,8 +1274,8 @@ export function CompanyFinancials({
             </h3>
             <p className="text-xs text-theme-text-muted mt-1">
               {language === "EN" 
-                ? "Generate an AI-powered CFA-level analysis of the company's financials."
-                : "Genera un análisis nivel CFA impulsado por IA sobre las finanzas de la empresa."}
+                ? "Get an AI read of the company's revenue, margins, cash flow and debt."
+                : "Recibe una lectura con IA de las ventas, los márgenes, la caja y la deuda de la empresa."}
             </p>
           </div>
           <button

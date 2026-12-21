@@ -1,6 +1,7 @@
 import { Hono, type MiddlewareHandler } from "hono";
 import type { AppEnv } from "../env";
-import { readSession } from "../auth/session";
+import { readSession, forgetAccountState } from "../auth/session";
+import { deleteAccount } from "../auth/account";
 import { sendEmail, deliverEmail, emailProvider, emailSender } from "../email";
 
 // Panel de administración (Fase 5). Mismo contrato que server.ts, con dos cambios de seguridad:
@@ -9,6 +10,7 @@ import { sendEmail, deliverEmail, emailProvider, emailSender } from "../email";
 // - El correo sale por Resend con los secretos del Worker; ya no se guarda SMTP en disco.
 
 const MAIN_ADMIN = "alejandrotm91@gmail.com"; // no se puede borrar ni suspender
+const MAX_BROADCAST = 40;
 const MASK = "••••••••••••";
 
 const now = () => new Date().toISOString();
@@ -20,7 +22,7 @@ function escapeHtml(s: string): string {
 
 export const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
   const session = await readSession(c);
-  if (!session) return c.json({ error: "Sesión no iniciada o vencida." }, 401);
+  if (!session) return c.json({ error: "Sesión no iniciada o vencida.", code: "SESSION_EXPIRED" }, 401);
   const row = await c.env.DB.prepare("SELECT id, role, status FROM users WHERE email = ?")
     .bind(session.email).first<{ id: string; role: string; status: string }>();
   if (!row || row.id !== session.id || row.status === "suspended" || row.role !== "admin") {
@@ -35,8 +37,8 @@ adminRoutes.use("*", requireAdmin);
 
 adminRoutes.get("/users", async (c) => {
   const { results } = await c.env.DB.prepare(
-    "SELECT id, name, email, email_verified, status, created_at, last_login, data FROM users ORDER BY created_at"
-  ).all<{ id: string; name: string; email: string; email_verified: number; status: string; created_at: string; last_login: string | null; data: string }>();
+    "SELECT id, name, email, email_verified, status, role, created_at, last_login, data FROM users ORDER BY created_at"
+  ).all<{ id: string; name: string; email: string; email_verified: number; status: string; role: string; created_at: string; last_login: string | null; data: string }>();
   return c.json(results.map((u) => {
     let d: any = {};
     try { d = JSON.parse(u.data || "{}"); } catch {}
@@ -47,6 +49,7 @@ adminRoutes.get("/users", async (c) => {
       email: u.email,
       emailVerified: !!u.email_verified,
       status: u.status || "active",
+      isAdmin: u.role === "admin",
       createdAt: u.created_at,
       lastLogin: u.last_login,
       holdingsCount: Array.isArray(d.holdings)
@@ -64,7 +67,10 @@ adminRoutes.post("/delete-user", async (c) => {
   if (target === MAIN_ADMIN || target === c.get("user").email) {
     return c.json({ error: "No se puede eliminar la cuenta del administrador principal." }, 400);
   }
-  await c.env.DB.prepare("DELETE FROM users WHERE email = ?").bind(target).run();
+  const row = await c.env.DB.prepare("SELECT id, email FROM users WHERE email = ?").bind(target).first<{ id: string; email: string }>();
+  if (!row) return c.json({ error: "Usuario no encontrado." }, 404);
+  await deleteAccount(c.env.DB, row);
+  forgetAccountState(target);
   return c.json({ success: true, message: `El usuario ${target} ha sido eliminado definitivamente del sistema.` });
 });
 
@@ -80,6 +86,7 @@ adminRoutes.post("/toggle-user-status", async (c) => {
 
   const newStatus = status === "active" || status === "suspended" ? status : row.status === "suspended" ? "active" : "suspended";
   await c.env.DB.prepare("UPDATE users SET status = ?, updated_at = ? WHERE email = ?").bind(newStatus, now(), target).run();
+  forgetAccountState(target);
   return c.json({
     success: true,
     status: newStatus,
@@ -126,6 +133,11 @@ adminRoutes.post("/broadcast-email", async (c) => {
     targets = [row];
   }
   if (targets.length === 0) return c.json({ error: "No hay destinatarios válidos para enviar este correo." }, 400);
+
+  // Cada correo abre una conexión y Cloudflare corta en 50 por petición: mejor no empezar que dejarlo a medias
+  if (targets.length > MAX_BROADCAST) {
+    return c.json({ error: `Son ${targets.length} destinatarios y desde aquí se pueden enviar como mucho ${MAX_BROADCAST}. Usa un servicio de correo masivo.` }, 400);
+  }
 
   const sentTo: string[] = [];
   const errors: string[] = [];

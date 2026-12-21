@@ -235,7 +235,10 @@ dipRoutes.get("/", async (c) => {
     if (!resultMemo || Date.now() - resultMemo.at > 5 * 60 * 1000) {
       const uni = [...bases.entries()].filter(([, v]) => v.universe).map(([k]) => k);
       const { rows, sectorMed, recompute } = await computeRows(db, uni, bases);
-      if (recompute.length) c.executionCtx.waitUntil(db.prepare(`UPDATE dip_base SET computed_at = 0 WHERE ticker IN (${recompute.map(() => "?").join(",")})`).bind(...recompute).run().catch(() => null));
+      if (recompute.length) {
+        const list = recompute.slice(0, 90); // D1: como mucho 100 parámetros; el resto, en la próxima
+        c.executionCtx.waitUntil(db.prepare(`UPDATE dip_base SET computed_at = 0 WHERE ticker IN (${list.map(() => "?").join(",")})`).bind(...list).run().catch(() => null));
+      }
       const total = await db.prepare("SELECT COUNT(*) AS n FROM sec_companies WHERE in_universe = 1").first<{ n: number }>();
       resultMemo = { at: Date.now(), rows, meta: { sectorMed, universe: total?.n ?? null } };
     }
@@ -281,6 +284,6 @@ dipRoutes.get("/", async (c) => {
     });
   } catch (e: any) {
     console.error("dipfinder", e);
-    return c.json({ error: String(e?.message || e) }, 500);
+    return c.json({ error: "Dip Finder unavailable", code: "NO_DATA" }, 503);
   }
 });

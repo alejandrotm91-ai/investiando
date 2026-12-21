@@ -1,11 +1,11 @@
 import { UserPortfolio } from "../types";
 
 // Datos de la app del usuario (carteras, posiciones, watchlist, margen) guardados en el servidor
-// (Cloudflare D1) mediante /api/user/*. La sesión viaja en una cookie, así que no hace falta
-// enviar ningún token. Reemplaza a src/lib/firebase.ts con las mismas funciones.
+// (Cloudflare D1) mediante /api/user/*. La sesión viaja en una cookie.
 //
 // - Cada cambio se aplica al instante en memoria y en localStorage, y se envía al servidor.
-// - Si el envío falla (sin conexión, error), queda pendiente y se reintenta cada 30 s.
+// - Si el envío falla (sin conexión, error), queda pendiente y se reintenta cada 30 s. Se apunta qué
+//   campos faltan por enviar y se envían siempre de uno en uno, el más reciente el último.
 // - Las suscripciones consultan el servidor cada 60 s y al volver a la pestaña, para ver
 //   cambios hechos desde otro dispositivo.
 
@@ -45,27 +45,47 @@ function setStoredLocalData(cleanEmail: string, data: UserCloudData): void {
   }
 }
 
-function markPendingSync(cleanEmail: string) {
-  try { localStorage.setItem(PENDING_SYNC_PREFIX + cleanEmail, "1"); } catch {}
-}
+// Cambios por enviar, por campo ("portfolios", "watchlist"…). La lista vive también en localStorage para
+// sobrevivir a un cierre; el número de versión distingue un cambio hecho mientras se enviaba el anterior.
+const ALL_KEYS = ["portfolios", "activePortfolioId", "holdings", "watchlist", "marginPositions"];
+const versions = new Map<string, number>();
+let versionSeq = 0;
 
-function clearPendingSync(cleanEmail: string) {
-  try { localStorage.removeItem(PENDING_SYNC_PREFIX + cleanEmail); } catch {}
-}
-
-function hasPendingSync(cleanEmail: string): boolean {
-  try { return localStorage.getItem(PENDING_SYNC_PREFIX + cleanEmail) === "1"; } catch { return false; }
-}
-
-function pendingEmails(): string[] {
-  const emails: string[] = [];
+function pendingKeys(cleanEmail: string): string[] {
   try {
-    for (let i = 0; i < localStorage.length; i++) {
-      const key = localStorage.key(i);
-      if (key?.startsWith(PENDING_SYNC_PREFIX)) emails.push(key.slice(PENDING_SYNC_PREFIX.length));
+    const raw = localStorage.getItem(PENDING_SYNC_PREFIX + cleanEmail);
+    if (raw) {
+      if (raw === "1") return ALL_KEYS; // formato anterior
+      const list = JSON.parse(raw);
+      if (Array.isArray(list)) return list.filter((k) => ALL_KEYS.includes(k));
     }
-  } catch {}
-  return emails;
+  } catch {
+    // sin almacenamiento: queda lo que haya en memoria
+  }
+  return ALL_KEYS.filter((k) => versions.has(`${cleanEmail}|${k}`));
+}
+
+function storePending(cleanEmail: string, keys: string[]) {
+  try {
+    if (keys.length) localStorage.setItem(PENDING_SYNC_PREFIX + cleanEmail, JSON.stringify(keys));
+    else localStorage.removeItem(PENDING_SYNC_PREFIX + cleanEmail);
+  } catch {
+    // sin almacenamiento
+  }
+}
+
+function markPending(cleanEmail: string, keys: string[]) {
+  for (const k of keys) versions.set(`${cleanEmail}|${k}`, ++versionSeq);
+  storePending(cleanEmail, Array.from(new Set([...pendingKeys(cleanEmail), ...keys])));
+}
+
+export const hasPendingSync = (email: string) => pendingKeys(clean(email)).length > 0;
+
+// Persona con la sesión abierta: solo se envía lo suyo (sin sesión, o con otra, el servidor lo rechaza)
+let currentEmail: string | null = null;
+export function setSyncUser(email: string | null) {
+  currentEmail = email ? clean(email) : null;
+  if (currentEmail) void flushPendingSync(currentEmail);
 }
 
 // --- Suscriptores ---
@@ -103,38 +123,70 @@ async function fetchFromServer(cleanEmail: string): Promise<UserCloudData | null
 async function refreshFromServer(cleanEmail: string) {
   if (hasPendingSync(cleanEmail)) return;
   const data = await fetchFromServer(cleanEmail);
-  if (!data) return;
+  // Un cambio hecho mientras llegaba la respuesta manda sobre ella
+  if (!data || hasPendingSync(cleanEmail)) return;
   const current = memoryCache.get(cleanEmail) || getStoredLocalData(cleanEmail);
   if (current && JSON.stringify(current) === JSON.stringify(data)) return;
   notifySubscribers(cleanEmail, data);
 }
 
-export async function getUserCloudData(email: string): Promise<UserCloudData | null> {
-  if (!email) return null;
-  const cleanEmail = clean(email);
-  if (memoryCache.has(cleanEmail)) return memoryCache.get(cleanEmail)!;
-  const data = await fetchFromServer(cleanEmail);
-  if (data) {
-    memoryCache.set(cleanEmail, data);
-    setStoredLocalData(cleanEmail, data);
-    return data;
-  }
-  return getStoredLocalData(cleanEmail);
-}
-
-async function pushToServer(cleanEmail: string, partial: Partial<UserCloudData>): Promise<boolean> {
+/** true si el servidor lo guardó; "rejected" si no lo aceptará aunque se reintente (datos demasiado grandes). */
+async function pushToServer(cleanEmail: string, partial: Partial<UserCloudData>): Promise<true | false | "rejected"> {
   try {
     const res = await fetch("/api/user/save-cloud-data", {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email: cleanEmail, data: partial }),
+      signal: AbortSignal.timeout(20_000),
     });
+    if (res.status === 400 || res.status === 413) return "rejected";
     const json = await res.json().catch(() => null);
     return res.ok && !!json?.success;
   } catch {
     return false;
   }
+}
+
+const flushing = new Map<string, Promise<boolean>>();
+const rejectedAt = new Map<string, number>(); // versión con la que el servidor rechazó los datos
+
+/**
+ * Envía los cambios pendientes, de uno en uno por persona: así un envío lento no puede llegar después de
+ * otro más nuevo y pisarlo. Devuelve true si no queda nada por enviar.
+ */
+export function flushPendingSync(email: string): Promise<boolean> {
+  const cleanEmail = clean(email);
+  const running = flushing.get(cleanEmail);
+  if (running) return running;
+  const run = (async () => {
+    for (let round = 0; round < 5; round++) {
+      const keys = pendingKeys(cleanEmail);
+      if (!keys.length) return true;
+      if (cleanEmail !== currentEmail || rejectedAt.get(cleanEmail) === versionSeq) return false;
+      const local = (getStoredLocalData(cleanEmail) || memoryCache.get(cleanEmail)) as Record<string, any> | null;
+      const send = keys.filter((k) => local && local[k] !== undefined);
+      const sent = new Map(keys.map((k) => [k, versions.get(`${cleanEmail}|${k}`)]));
+      const seq = versionSeq;
+      const ok = send.length ? await pushToServer(cleanEmail, Object.fromEntries(send.map((k) => [k, local![k]]))) : true;
+      if (ok !== true) {
+        if (ok === "rejected") rejectedAt.set(cleanEmail, seq);
+        console.warn("Could not sync user data with the server; will retry automatically.");
+        return false;
+      }
+      // Lo que cambió mientras se enviaba sigue pendiente
+      const left = pendingKeys(cleanEmail).filter((k) => {
+        const v = versions.get(`${cleanEmail}|${k}`);
+        const done = keys.includes(k) && v === sent.get(k);
+        if (done) versions.delete(`${cleanEmail}|${k}`);
+        return !done;
+      });
+      storePending(cleanEmail, left);
+    }
+    return !hasPendingSync(cleanEmail);
+  })().finally(() => flushing.delete(cleanEmail));
+  flushing.set(cleanEmail, run);
+  return run;
 }
 
 export async function saveUserCloudData(email: string, data: Partial<UserCloudData>): Promise<void> {
@@ -144,37 +196,24 @@ export async function saveUserCloudData(email: string, data: Partial<UserCloudDa
   // 1. Al instante en memoria y localStorage, y aviso a los suscriptores locales.
   const existing = memoryCache.get(cleanEmail) || getStoredLocalData(cleanEmail) || { email: cleanEmail };
   const merged: UserCloudData = { ...existing, ...data, email: cleanEmail, updatedAt: new Date().toISOString() };
+  markPending(cleanEmail, Object.keys(data).filter((k) => ALL_KEYS.includes(k)));
   notifySubscribers(cleanEmail, merged);
 
-  // 2. Al servidor (D1). Si falla, queda pendiente y se reintenta con el estado completo.
-  markPendingSync(cleanEmail);
-  const ok = await Promise.race([
-    pushToServer(cleanEmail, { ...data, updatedAt: merged.updatedAt }),
-    new Promise<boolean>((resolve) => setTimeout(() => resolve(false), 8000)),
-  ]);
-  if (ok) clearPendingSync(cleanEmail);
-  else console.warn("Could not sync user data with the server; will retry automatically.");
+  // 2. Al servidor (D1). Si falla, queda pendiente y se reintenta. No se espera más de 8 s.
+  await Promise.race([flushPendingSync(cleanEmail), new Promise<void>((resolve) => setTimeout(resolve, 8000))]);
 }
 
-/** Reenvía al servidor los cambios que quedaron pendientes (estado completo guardado en local). */
-function flushAllPendingSyncs() {
-  pendingEmails().forEach(async (cleanEmail) => {
-    const cached = getStoredLocalData(cleanEmail);
-    if (!cached) {
-      clearPendingSync(cleanEmail);
-      return;
-    }
-    const { email: _email, ...rest } = cached;
-    if (await pushToServer(cleanEmail, rest)) clearPendingSync(cleanEmail);
-  });
+/** Olvida los datos en memoria (al cerrar sesión). */
+export function forgetCloudData() {
+  memoryCache.clear();
+  versions.clear();
 }
 
 if (typeof window !== "undefined") {
-  setTimeout(flushAllPendingSyncs, 3000);
-  setInterval(flushAllPendingSyncs, RETRY_MS);
+  setInterval(() => currentEmail && void flushPendingSync(currentEmail), RETRY_MS);
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState !== "visible") return;
-    flushAllPendingSyncs();
+    if (document.visibilityState !== "visible" || !currentEmail) return;
+    void flushPendingSync(currentEmail);
     activeSubscriptions.forEach((_sub, cleanEmail) => refreshFromServer(cleanEmail));
   });
 }
