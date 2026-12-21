@@ -43,3 +43,19 @@ export function getMarketStatus(): { isOpen: boolean; currentNYTime: string } {
 
   return { isOpen, currentNYTime: nyTimeStr };
 }
+
+/**
+ * Franja en la que los precios de EE. UU. cambian: días laborables de 4:00 a 20:00 (hora de Nueva York),
+ * preapertura y tras el cierre incluidos. Fuera de ella no hace falta refrescar cotizaciones.
+ */
+export function isUsQuoteWindow(now: Date = new Date()): boolean {
+  const parts = new Intl.DateTimeFormat("en-US", { timeZone: "America/New_York", weekday: "short", hour: "numeric", minute: "numeric", hour12: false }).formatToParts(now);
+  const get = (t: string) => parts.find((x) => x.type === t)?.value || "";
+  const h = parseInt(get("hour"), 10) % 24;
+  return ["Mon", "Tue", "Wed", "Thu", "Fri"].includes(get("weekday")) && h >= 4 && h < 20;
+}
+
+/** Clave estable con los valores de una lista de posiciones: cambia al añadir o quitar valores, no con los precios. */
+export function tickersKey(list: { ticker?: string; isCash?: boolean }[] | null | undefined): string {
+  return Array.from(new Set((list || []).filter((p) => p && p.ticker && !p.isCash).map((p) => String(p.ticker).toUpperCase()))).sort().join(",");
+}

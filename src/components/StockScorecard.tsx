@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { tickersKey } from "../utils/market";
 import { Position } from "../types";
 import { 
   buildScores, 
@@ -97,7 +98,7 @@ export default function StockScorecard({ positions }: StockScorecardProps) {
     if (stockPositions.length > 0) {
       fetchAllFinancials();
     }
-  }, [stockPositions]);
+  }, [tickersKey(stockPositions)]);
 
   // Generate a map of raw features for accurate UI rendering (aligned with the scoredRows)
   const scoreV = useScoreBenchmarks();

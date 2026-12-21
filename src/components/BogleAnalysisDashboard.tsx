@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { tickersKey } from "../utils/market";
 import { buildBogleInputs, computeBogle, defaultHurdle, BogleInputs, EXIT_PE_CAP_BASE, growthNoteEN } from "../utils/bogleEngine";
 import { PortfolioData, Position } from "../types";
 import {
@@ -195,7 +196,7 @@ export default function BogleAnalysisDashboard({
     if (viewMode === "portfolio") {
       loadPortfolioData();
     }
-  }, [portfolio, viewMode]);
+  }, [tickersKey(portfolio.positions.filter(p => p.shares > 0)), viewMode]); // no con cada refresco de precios
 
   // Cálculo individual con el motor compartido
   const calc = useMemo(() => {

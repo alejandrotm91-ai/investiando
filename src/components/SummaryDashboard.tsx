@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { tickersKey } from "../utils/market";
 import { PortfolioData, ChartDataPoint, Position } from "../types";
 import {
   ComposedChart,
@@ -73,6 +74,8 @@ export default function SummaryDashboard({
     return portfolio?.positions ? portfolio.positions.filter(p => p.ticker !== "MARGIN_PAID") : [];
   }, [portfolio?.positions]);
   // Acciones de la cartera para la Stock Matrix (sin efectivo ni fondos, que no tienen BPA)
+  // El gráfico de Benchmark depende de qué valores hay y cuántas acciones, no del precio de cada refresco.
+  const positionsWeightKey = validPositions.map((p) => `${p.ticker}:${p.shares}:${p.isMargin ? 1 : 0}:${p.isCash ? p.mktValue : ""}`).join("|");
   const matrixTickers = React.useMemo(
     () => validPositions.filter((p) => !p.isCash && !/ETF|MUTUALFUND/i.test((p as any).quoteType || "") && !["CASH", "USD"].includes(p.ticker.toUpperCase())).map((p) => p.ticker),
     [validPositions],
@@ -145,7 +148,7 @@ export default function SummaryDashboard({
       setLocalFinancialsMap(getAllCachedFinancials());
     };
     fetchAllFinancials();
-  }, [portfolio]);
+  }, [tickersKey(validPositions)]); // solo al cambiar los valores, no con cada refresco de precios
 
   const scoreV = useScoreBenchmarks();
   const portfolioWeightedHealth = React.useMemo(() => {
@@ -527,7 +530,7 @@ export default function SummaryDashboard({
     return () => {
       active = false;
     };
-  }, [chartSymbol, timeframe, validPositions]);
+  }, [chartSymbol, timeframe, positionsWeightKey]);
 
   // Identify top gainer and top loser in portfolio (excluding Cash)
   const stockPositions = validPositions.filter((p) => !p.isCash);

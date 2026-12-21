@@ -1,4 +1,5 @@
 import { typeLabel, typeTitle, recommendationLabel, countryLabel } from "../utils/i18nLabels";
+import { tickersKey } from "../utils/market";
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { getAnalystData } from "../utils/analystData";
 import { Position, PortfolioData, SearchResult } from "../types";
@@ -179,7 +180,7 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
     if (simPositions.length > 0 || marginPositions.length > 0) {
       fetchAllFinancials();
     }
-  }, [simPositions, marginPositions]);
+  }, [tickersKey([...simPositions, ...marginPositions])]); // no con cada refresco de precios
 
   // Datos para la rentabilidad esperada: /api/stock de cada valor y, para fondos/ETF (sin estados
   // financieros), la serie de precio de /api/valuation. Cada cosa se pide una vez.

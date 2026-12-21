@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { Holding, Position, PortfolioData, TabType, SidebarTabType, UserPortfolio } from "./types";
-import { getMarketStatus } from "./utils/market";
+import { getMarketStatus, isUsQuoteWindow } from "./utils/market";
 import SummaryDashboard from "./components/SummaryDashboard";
 import HoldingsTable, { registerTickerProfiles, activityKey } from "./components/HoldingsTable";
 import SuperinvestorSoldPanel from "./components/SuperinvestorSoldPanel";
@@ -524,13 +524,16 @@ export default function App() {
   // Reintentos silenciosos cuando algún precio no llega en vivo (ver fetchQuotesAndCalculations)
   const quoteRetryRef = useRef(0);
   const quoteRetryTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const fetchQuotesAndCalculationsRef = useRef<((h: Holding[], isRefresh?: boolean) => Promise<void>) | null>(null);
+  const fetchQuotesAndCalculationsRef = useRef<((h: Holding[], isRefresh?: boolean, silent?: boolean) => Promise<void>) | null>(null);
+  // Hora de la última respuesta de cotizaciones (para el refresco automático)
+  const lastQuotesAtRef = useRef(0);
   // Número de la última petición de cotizaciones: una respuesta que llega tarde (p. ej. la de la cartera
   // por defecto antes de cargar la del usuario) no debe pisar la de una petición más reciente.
   const quotesSeqRef = useRef(0);
 
   // Fetch portfolio quotes & calculations with retry & fallback
-  const fetchQuotesAndCalculations = useCallback(async (currentHoldings: Holding[], isRefresh = false) => {
+  // silent: refresco automático (sin icono girando y, si falla, se conservan los últimos precios).
+  const fetchQuotesAndCalculations = useCallback(async (currentHoldings: Holding[], isRefresh = false, silent = false) => {
     // Una petición nueva cancela el reintento pendiente (p. ej. al cambiar de cartera).
     if (quoteRetryTimer.current) { clearTimeout(quoteRetryTimer.current); quoteRetryTimer.current = null; }
     if (!isRefresh) quoteRetryRef.current = 0;
@@ -542,7 +545,7 @@ export default function App() {
       return;
     }
     
-    if (isRefresh) setRefreshing(true);
+    if (isRefresh) { if (!silent) setRefreshing(true); }
     else {
       setLoading(true);
       setPortfolioData(null);
@@ -576,6 +579,7 @@ export default function App() {
       const data = await executeFetch();
       if (stale()) return;
       if (data && Array.isArray(data.positions)) {
+        lastQuotesAtRef.current = Date.now();
         registerTickerProfiles(data.positions);
         loadFundScores(data.positions); // ETF: score de salud mirando a través
         setPortfolioData(data);
@@ -598,6 +602,7 @@ export default function App() {
       }
     } catch (err) {
       if (stale()) return;
+      if (silent) return; // refresco automático: se quedan los últimos precios buenos
       console.warn("Portfolio quotes API unavailable, calculating offline fallback:", err);
       // Construct fallback portfolio data so the UI remains interactive
       const fallbackPositions: Position[] = currentHoldings.map(h => {
@@ -717,6 +722,27 @@ export default function App() {
       setLoading(false);
     }
   }, [selectedPortfolioId, userPortfolios, activeUserPortfolioId, fetchQuotesAndCalculations, getActiveHoldings]);
+
+  // Refresco automático de las cotizaciones de la cartera: cada 60 s con la pestaña visible y en la franja
+  // en que cotiza EE. UU. (4:00-20:00 de Nueva York, días laborables), y al volver a la pestaña.
+  const getActiveHoldingsRef = useRef(getActiveHoldings);
+  getActiveHoldingsRef.current = getActiveHoldings;
+  useEffect(() => {
+    if (!user) return;
+    const tick = () => {
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      if (!isUsQuoteWindow()) return;
+      if (Date.now() - lastQuotesAtRef.current < 55_000) return;
+      const h = getActiveHoldingsRef.current();
+      if (h.length > 0) fetchQuotesAndCalculationsRef.current?.(h, true, true);
+    };
+    const id = setInterval(tick, 15_000);
+    document.addEventListener("visibilitychange", tick);
+    return () => {
+      clearInterval(id);
+      document.removeEventListener("visibilitychange", tick);
+    };
+  }, [user]);
 
   const handleSelectUserPortfolio = (portfolioId: string) => {
     setActiveUserPortfolioId(portfolioId);

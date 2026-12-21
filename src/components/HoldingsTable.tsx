@@ -1,4 +1,5 @@
 import { typeLabel, typeTitle, recommendationLabel, countryLabel } from "../utils/i18nLabels";
+import { tickersKey } from "../utils/market";
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { getAnalystData } from "../utils/analystData";
 import { motion } from "motion/react";
@@ -1266,7 +1267,7 @@ export default function HoldingsTable({
       setLocalFinancialsMap(getAllCachedFinancials());
     };
     fetchAllFinancials();
-  }, [positions]);
+  }, [tickersKey(positions)]); // solo al cambiar los valores, no con cada refresco de precios
 
   const [years, setYears] = useState<5 | 10>(5);
   const [monthlyAddition, setMonthlyAddition] = useState<number>(0);
@@ -1354,7 +1355,7 @@ export default function HoldingsTable({
     return () => {
       active = false;
     };
-  }, [positions, performanceTimeframe]);
+  }, [tickersKey(positions), performanceTimeframe]);
 
   const performanceData = useMemo(() => {
     const list = positions || [];

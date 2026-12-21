@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { isUsQuoteWindow } from "../utils/market";
 import { Plus, Trash2, Search, TrendingUp, TrendingDown, Eye, AlertCircle, RefreshCw, DollarSign, Scale, BarChart3, HeartPulse, FileText } from "lucide-react";
 import { buildScores, getRawFeatures, overrideFeaturesWithFinancials } from "../utils/engine";
 import { getStockScore } from "../utils/stockScoresMatrix";
@@ -180,8 +181,8 @@ export default function WatchlistDashboard({
     }
 
     let isMounted = true;
-    const fetchWatchlistQuotes = async () => {
-      setLoading(true);
+    const fetchWatchlistQuotes = async (silent = false) => {
+      if (!silent) setLoading(true);
       try {
         const response = await fetch("/api/portfolio/quotes", {
           method: "POST",
@@ -221,14 +222,19 @@ export default function WatchlistDashboard({
         console.error("Error fetching watchlist quotes:", err);
         // Sin conexión con la API: se conservan los últimos precios mostrados; nunca se inventan.
       } finally {
-        if (isMounted) setLoading(false);
+        if (isMounted && !silent) setLoading(false);
       }
     };
 
     fetchWatchlistQuotes();
+    // Refresco cada 60 s con la pestaña visible mientras cotiza EE. UU. (sin indicador de carga).
+    const id = setInterval(() => {
+      if (document.visibilityState === "visible" && isUsQuoteWindow()) fetchWatchlistQuotes(true);
+    }, 60_000);
 
     return () => {
       isMounted = false;
+      clearInterval(id);
     };
   }, [watchlist]);
 
@@ -329,7 +335,7 @@ export default function WatchlistDashboard({
     return () => {
       active = false;
     };
-  }, [items, performanceTimeframe]);
+  }, [items.map((i) => i.symbol).join(","), performanceTimeframe]); // no con cada refresco de precios
 
   const performanceData = useMemo(() => {
     const data = items.map((item) => {
