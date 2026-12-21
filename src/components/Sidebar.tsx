@@ -6,6 +6,7 @@ import {
   Briefcase, 
   BarChart3, 
   Search,
+  TrendingDown,
   Eye, 
   Calendar, 
   HelpCircle, 
@@ -86,6 +87,7 @@ export default function Sidebar({
     EN: {
       market: "Market",
       stocks: "Stock Explorer",
+      dipfinder: "Dip Finder",
       watchlist: "Watchlist",
       earnings: "Earnings",
       support: "Help and Support",
@@ -98,6 +100,7 @@ export default function Sidebar({
     ES: {
       market: "Mercado",
       stocks: "Buscador de Acciones",
+      dipfinder: "Dip Finder",
       watchlist: "Lista de Seguimiento",
       earnings: "Resultados",
       support: "Ayuda y Soporte",
@@ -140,6 +143,13 @@ export default function Sidebar({
       icon: Search,
       isActive: activeTab === "stocks",
       onClick: () => handleItemClick("stocks")
+    },
+    {
+      id: "dipfinder",
+      label: t.dipfinder,
+      icon: TrendingDown,
+      isActive: activeTab === "dipfinder",
+      onClick: () => handleItemClick("dipfinder")
     },
     {
       id: "superinvestors",

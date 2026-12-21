@@ -58,7 +58,6 @@ import ThreeStatementModel from "./ThreeStatementModel";
 import SegmentBreakdown from "./SegmentBreakdown";
 import ValuationMultiples from "./ValuationMultiples";
 import EarningsPreviewCard from "./EarningsPreviewCard";
-import DipFinder from "./DipFinder";
 import KpiPanel from "./KpiPanel";
 import EtfInside from "./EtfInside";
 import { CandleShape, toCandleRows, useChartMode } from "./Candles";
@@ -174,6 +173,8 @@ interface StockSearchExplorerProps {
   theme: "dark" | "light";
   userEmail?: string;
   initialTicker?: string;
+  /** Pestaña con la que se abre (el Dip Finder abre Valuation → Multiples del valor). */
+  initialSubTab?: "overview" | "financials" | "kpis" | "valuation";
 }
 
 // Benchmark indices
@@ -259,7 +260,8 @@ export default function StockSearchExplorer({
   language,
   theme,
   userEmail,
-  initialTicker = "NVDA"
+  initialTicker = "NVDA",
+  initialSubTab = "overview"
 }: StockSearchExplorerProps) {
   const [selectedTicker, setSelectedTicker] = useState<string>(initialTicker.toUpperCase());
   const [searchInput, setSearchInput] = useState<string>("");
@@ -294,7 +296,7 @@ export default function StockSearchExplorer({
   const [loadingBenchmarkChart, setLoadingBenchmarkChart] = useState<boolean>(false);
 
   // Active sub-tab in Stock View
-  const [activeSubTab, setActiveSubTab] = useState<"overview" | "financials" | "kpis" | "valuation" | "dipfinder">("overview");
+  const [activeSubTab, setActiveSubTab] = useState<"overview" | "financials" | "kpis" | "valuation">(initialSubTab);
   // Dentro de Valuation: múltiplos (y valor razonable), modelo de 3 estados y DCF, o motores de retorno
   const [valuationView, setValuationView] = useState<"multiples" | "threestatements" | "bogle">("multiples");
   // Dentro de Financials: estados financieros o segmentos (con los KPIs)
@@ -1294,7 +1296,6 @@ export default function StockSearchExplorer({
                 { id: "financials", label: language === "EN" ? "Financials" : "Finanzas", icon: FileText },
                 { id: "kpis", label: "KPIs", icon: PieChartIcon },
                 { id: "valuation", label: language === "EN" ? "Valuation" : "Valoración", icon: Gauge },
-                { id: "dipfinder", label: "Dip Finder", icon: TrendingDown },
               ] as const).map((tab) => {
                 const IconComponent = tab.icon;
                 const isActive = activeSubTab === tab.id;
@@ -1314,16 +1315,15 @@ export default function StockSearchExplorer({
                   >
                     <IconComponent size={14} className={`shrink-0 transition-colors ${isActive ? (theme === "light" ? "text-emerald-600" : "text-emerald-400") : "opacity-80"}`} />
                     <span>{tab.label}</span>
-                    {(tab.id === "kpis" || tab.id === "valuation" || tab.id === "dipfinder") && <ProBadge theme={theme} />}
+                    {(tab.id === "kpis" || tab.id === "valuation") && <ProBadge theme={theme} />}
                   </button>
                 );
               })}
             </div>
           </div>
 
-          {/* 3. STOCK HEADER BANNER (Price, Info & Watchlist Action). En Dip Finder (cribado de muchas acciones)
-              se oculta con hidden y no se desmonta, para no mover las reglas posicionales del modo claro */}
-          <div className={`bg-theme-card border border-theme-border p-6 rounded-2xl shadow-md ${activeSubTab === "dipfinder" ? "hidden" : ""}`}>
+          {/* 3. STOCK HEADER BANNER (Price, Info & Watchlist Action) */}
+          <div className="bg-theme-card border border-theme-border p-6 rounded-2xl shadow-md">
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
               
               {/* Left Column: Logo, Name, Sector Badges */}
@@ -1497,7 +1497,7 @@ export default function StockSearchExplorer({
           </div>
 
           {/* Avance de resultados del 8-K (capa 3 de la SEC): solo si hay uno pendiente del 10-Q */}
-          {stockData && activeSubTab !== "dipfinder" && <EarningsPreviewCard ticker={stockData.symbol} language={language} theme={theme} />}
+          {stockData && <EarningsPreviewCard ticker={stockData.symbol} language={language} theme={theme} />}
 
           {/* 6. TAB CONTENT: OVERVIEW */}
           {activeSubTab === "overview" && (
@@ -2635,21 +2635,6 @@ export default function StockSearchExplorer({
             </ProGate>
           )}
 
-          {/* 9. DIP FINDER: acciones por debajo de su valoración habitual (cribado del S&P 500) */}
-          {activeSubTab === "dipfinder" && (
-            <ProGate language={language} theme={theme} feature="dipfinder" title={language === "EN" ? "Dip Finder: S&P 500 stocks below their usual valuation" : "Dip Finder: acciones del S&P 500 por debajo de su valoración habitual"}>
-              <DipFinder
-                language={language}
-                theme={theme}
-                onOpenTicker={(t) => {
-                  handleSelectTicker(t);
-                  setValuationView("multiples");
-                  setActiveSubTab("valuation");
-                  window.scrollTo({ top: 0, behavior: "smooth" });
-                }}
-              />
-            </ProGate>
-          )}
 
         </>
       ) : null}

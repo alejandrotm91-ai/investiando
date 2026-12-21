@@ -21,6 +21,7 @@ import AccountSettings from "./components/AccountSettings";
 import LandingPage from "./components/LandingPage";
 import SuperinvestorsCardsPage from "./components/SuperinvestorsCardsPage";
 import StockSearchExplorer from "./components/StockSearchExplorer";
+import DipFinder from "./components/DipFinder";
 import BogleAnalysisDashboard from "./components/BogleAnalysisDashboard";
 import { TopTickersMarquee } from "./components/TopTickersMarquee";
 import EducationalDisclaimerModal from "./components/EducationalDisclaimerModal";
@@ -126,6 +127,11 @@ function getUnusedPortfolioId(existingPorts: UserPortfolio[]): string {
 
 export default function App() {
   const [sidebarTab, setSidebarTab] = useState<SidebarTabType>("market");
+  // Pestaña con la que se abre Stock Explorer (Valuation al venir del Dip Finder); vuelve a Fundamental al salir
+  const [explorerSubTab, setExplorerSubTab] = useState<"overview" | "valuation">("overview");
+  useEffect(() => {
+    if (sidebarTab !== "stocks") setExplorerSubTab("overview");
+  }, [sidebarTab]);
   const [selectedPortfolioId, setSelectedPortfolioId] = useState<string>("user");
   const [language, setLanguage] = useState<"EN" | "ES">("EN");
   // Modo claro por defecto; la elección del usuario se recuerda en este navegador
@@ -1763,7 +1769,28 @@ export default function App() {
                   theme={theme} 
                   userEmail={user?.email}
                   initialTicker={selectedStockTicker}
+                  initialSubTab={explorerSubTab}
                 />
+              )}
+
+              {/* 3b. DIP FINDER: acciones del S&P 500 por debajo de su valoración habitual. En un section para
+                  no entrar en las reglas posicionales (div:nth-of-type) del modo claro */}
+              {sidebarTab === "dipfinder" && (
+                <section aria-label="Dip Finder">
+                  <ProGate language={language} theme={theme} feature="dipfinder" title={language === "EN" ? "Dip Finder: S&P 500 stocks below their usual valuation" : "Dip Finder: acciones del S&P 500 por debajo de su valoración habitual"}>
+                    <DipFinder
+                      language={language}
+                      theme={theme}
+                      onOpenTicker={(t) => {
+                        // La flecha de cada fila abre Stock Explorer → Valuation → Multiples del valor
+                        setSelectedStockTicker(t);
+                        setExplorerSubTab("valuation");
+                        setSidebarTab("stocks");
+                        window.scrollTo({ top: 0, behavior: "smooth" });
+                      }}
+                    />
+                  </ProGate>
+                </section>
               )}
 
               {/* 4. VIEW WATCHLIST */}
