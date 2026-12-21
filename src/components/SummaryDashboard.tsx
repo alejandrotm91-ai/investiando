@@ -864,9 +864,10 @@ export default function SummaryDashboard({
 
   return (
     <div className="space-y-6" id="summary-section">
-      <div className="flex flex-col lg:flex-row gap-4 items-stretch">
+      {/* 2 × 2 hasta 1720 px: en una sola fila, las tarjetas de ancho fijo dejaban sin sitio al gráfico circular */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 min-[1720px]:flex gap-4 items-stretch">
         {/* Card 1: Combined Portfolio Value & Daily Dynamics (Stacked Vertically) */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-4 hover:border-slate-700 transition-all shadow-xl flex flex-col justify-between w-full lg:w-[320px] xl:w-[340px] 2xl:w-[360px] shrink-0">
+        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-4 hover:border-slate-700 transition-all shadow-xl flex flex-col justify-between w-full min-[1720px]:w-[360px] shrink-0">
           <div>
             {/* Top Part: Portfolio Valuation */}
             <div>
@@ -1128,7 +1129,7 @@ export default function SummaryDashboard({
         />
 
         {/* Card 2.5: Portfolio Future Value & Targets */}
-        <div id="portfolio-projections-card" className="metrics-container-card bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-4 hover:border-slate-700 transition-all shadow-xl flex flex-col justify-between w-full lg:w-[260px] xl:w-[280px] 2xl:w-[300px] shrink-0">
+        <div id="portfolio-projections-card" className="metrics-container-card bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-4 hover:border-slate-700 transition-all shadow-xl flex flex-col justify-between w-full min-[1720px]:w-[300px] shrink-0">
           <div>
             {/* Header */}
             <div className="flex items-center justify-between h-7 text-slate-400 mb-2">
@@ -1249,7 +1250,7 @@ export default function SummaryDashboard({
         </div>
 
         {/* Card 3: Portfolio Metrics */}
-        <div id="summary-metrics-card" className="metrics-container-card bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-4 hover:border-slate-700 transition-all shadow-xl flex flex-col justify-between w-full lg:w-[260px] xl:w-[280px] 2xl:w-[300px] shrink-0">
+        <div id="summary-metrics-card" className="metrics-container-card bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-4 hover:border-slate-700 transition-all shadow-xl flex flex-col justify-between w-full min-[1720px]:w-[300px] shrink-0">
           <div>
             <div className="flex items-center justify-between h-7 text-slate-400 mb-2">
               <div className="flex items-center gap-1.5 min-w-0">
@@ -1303,7 +1304,7 @@ export default function SummaryDashboard({
                   <span className="text-[9.5px] text-slate-400 font-bold uppercase tracking-wider">
                     {selectedPosition
                       ? `P/E (${selectedPosition.ticker})`
-                      : (language === "ES" ? "P/E Ponderado" : "Weighted P/E")}
+                      : (language === "ES" ? "PER ponderado" : "Weighted P/E")}
                   </span>
                   <div className="flex items-center justify-between text-xs font-mono">
                     <div className="flex items-baseline gap-1">
@@ -1332,7 +1333,7 @@ export default function SummaryDashboard({
                   <span className="text-[9.5px] text-slate-400 font-bold uppercase tracking-wider">
                     {selectedPosition
                       ? `FWD P/E (${selectedPosition.ticker})`
-                      : (language === "ES" ? "FWD P/E Ponderado" : "Weighted FWD P/E")}
+                      : (language === "ES" ? "PER previsto ponderado" : "Weighted FWD P/E")}
                   </span>
                   <div className="flex items-center justify-between text-xs font-mono">
                     <div className="flex items-baseline gap-1">

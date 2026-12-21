@@ -372,7 +372,7 @@ export const PortfolioDistributionDonut: React.FC<PortfolioDistributionDonutProp
   }, [activeSlice, centerMode, portfolio.totals, totalValue, filteredPositions.length, showPortfolioTotal, language]);
 
   return (
-    <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-4 hover:border-slate-700 transition-all shadow-xl flex flex-col justify-between w-full lg:flex-1 min-w-0 relative">
+    <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-4 hover:border-slate-700 transition-all shadow-xl flex flex-col justify-between w-full min-[1720px]:flex-1 min-w-0 relative">
       {/* Card Header */}
       <div>
         <div className="flex items-center justify-between gap-2 text-slate-400 mb-2 h-7">

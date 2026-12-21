@@ -305,8 +305,8 @@ export default function EarningsCalendar({ language, positions = [], onSelectTic
                     {th("name", isES ? "Empresa" : "Company", "hidden sm:table-cell")}
                     <th className="py-3 px-3 font-bold whitespace-nowrap hidden lg:table-cell">{isES ? "Nombre del evento" : "Event name"}</th>
                     {th("sector", "Sector", "hidden md:table-cell")}
-                    {th("epsEst", <><span className="sm:hidden">{isES ? "Est." : "Est."}</span><span className="hidden sm:inline">{isES ? "EPS estimado" : "EPS estimate"}</span></>, "text-right")}
-                    {th("epsAct", <><span className="sm:hidden">{isES ? "Real" : "Act."}</span><span className="hidden sm:inline">{isES ? "EPS reportado" : "Reported EPS"}</span></>, "text-right")}
+                    {th("epsEst", <><span className="sm:hidden">{isES ? "Est." : "Est."}</span><span className="hidden sm:inline">{isES ? "BPA estimado" : "EPS estimate"}</span></>, "text-right")}
+                    {th("epsAct", <><span className="sm:hidden">{isES ? "Real" : "Act."}</span><span className="hidden sm:inline">{isES ? "BPA publicado" : "Reported EPS"}</span></>, "text-right")}
                     {th("surprisePct", <><span className="sm:hidden">%</span><span className="hidden sm:inline">{isES ? "Sorpresa (%)" : "Surprise (%)"}</span></>, "text-right")}
                     {th("marketCap", isES ? "Cap. de mercado" : "Market cap", "text-right pr-4 hidden sm:table-cell")}
                   </tr>

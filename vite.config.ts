@@ -5,6 +5,8 @@ import {defineConfig} from 'vite';
 export default defineConfig({
   plugins: [react(), tailwindcss()],
   build: {
+    // No volver a "assets": hubo respuestas HTML con caché de un año en esa carpeta
+    assetsDir: 'static',
     rollupOptions: {
       output: {
         // Librerías grandes aparte: cambian poco y el navegador las conserva entre versiones

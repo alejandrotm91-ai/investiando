@@ -1,6 +1,6 @@
 # Cabeceras de la app (dist/). Las de la API van en src/worker/security/http.ts
 /*
-  Content-Security-Policy: default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://cdn.paddle.com; style-src 'self' 'unsafe-inline' https://cdn.paddle.com https://sandbox-cdn.paddle.com; font-src 'self' data:; img-src 'self' data: blob: https://assets.parqet.com https://financialmodelingprep.com https://*.paddle.com; connect-src 'self' https://*.paddle.com; frame-src https://challenges.cloudflare.com https://*.paddle.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
+  Content-Security-Policy: default-src 'self'; script-src 'self' https://challenges.cloudflare.com https://cdn.paddle.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://cdn.paddle.com https://sandbox-cdn.paddle.com; font-src 'self' data:; img-src 'self' data: blob: https://assets.parqet.com https://financialmodelingprep.com https://*.paddle.com; connect-src 'self' https://cloudflareinsights.com https://*.paddle.com; frame-src https://challenges.cloudflare.com https://*.paddle.com; worker-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'none'
   Strict-Transport-Security: max-age=31536000; includeSubDomains
   X-Content-Type-Options: nosniff
   X-Frame-Options: DENY
@@ -8,5 +8,5 @@
   Permissions-Policy: camera=(), microphone=(), geolocation=(), usb=(), browsing-topics=(), payment=(self "https://buy.paddle.com" "https://sandbox-buy.paddle.com")
   Cross-Origin-Opener-Policy: same-origin-allow-popups
 
-/assets/*
+/static/*
   Cache-Control: public, max-age=31536000, immutable

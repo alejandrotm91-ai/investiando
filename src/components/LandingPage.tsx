@@ -524,7 +524,7 @@ export default function LandingPage({ onAuthSuccess, notice, language, theme = "
                     type="text"
                     value={name}
                     onChange={(e) => setName(e.target.value)}
-                    placeholder="e.g. John Doe"
+                    placeholder={language === "ES" ? "p. ej. Ana García" : "e.g. John Doe"}
                     className="w-full bg-[#05070e] border border-slate-900 rounded-xl pl-9 pr-4 py-2 text-xs text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-emerald-500 transition-colors"
                     required
                   />
@@ -542,7 +542,7 @@ export default function LandingPage({ onAuthSuccess, notice, language, theme = "
                     type="email"
                     value={email}
                     onChange={(e) => setEmail(e.target.value)}
-                    placeholder="e.g. john@example.com"
+                    placeholder={language === "ES" ? "p. ej. ana@example.com" : "e.g. john@example.com"}
                     className="w-full bg-[#05070e] border border-slate-900 rounded-xl pl-9 pr-4 py-2 text-xs text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-emerald-500 transition-colors"
                     required
                   />
@@ -671,7 +671,7 @@ export default function LandingPage({ onAuthSuccess, notice, language, theme = "
                 maxLength={6}
                 value={verificationCode}
                 onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, ""))}
-                placeholder="e.g. 123456"
+                placeholder={language === "ES" ? "p. ej. 123456" : "e.g. 123456"}
                 className="w-full text-center bg-[#05070e] border border-slate-900 rounded-xl py-3 text-lg font-mono font-bold text-emerald-400 tracking-[0.4em] placeholder:tracking-normal placeholder:text-xs placeholder:text-slate-700 focus:outline-none focus:border-emerald-500"
                 required
               />
@@ -756,7 +756,7 @@ export default function LandingPage({ onAuthSuccess, notice, language, theme = "
                   type="email"
                   value={resetEmail}
                   onChange={(e) => setResetEmail(e.target.value)}
-                  placeholder="e.g. john@example.com"
+                  placeholder={language === "ES" ? "p. ej. ana@example.com" : "e.g. john@example.com"}
                   className="w-full bg-[#05070e] border border-slate-900 rounded-xl pl-9 pr-4 py-2.5 text-xs text-slate-200 placeholder:text-slate-600 focus:outline-none focus:border-emerald-500 transition-colors"
                   required
                 />
@@ -821,7 +821,7 @@ export default function LandingPage({ onAuthSuccess, notice, language, theme = "
                   maxLength={6}
                   value={resetCode}
                   onChange={(e) => setResetCode(e.target.value.replace(/\D/g, ""))}
-                  placeholder="e.g. 123456"
+                  placeholder={language === "ES" ? "p. ej. 123456" : "e.g. 123456"}
                   className="w-full text-center bg-[#05070e] border border-slate-900 rounded-xl py-2.5 text-md font-mono font-bold text-emerald-400 tracking-[0.3em] placeholder:tracking-normal placeholder:text-xs placeholder:text-slate-700 focus:outline-none focus:border-emerald-500"
                   required
                 />

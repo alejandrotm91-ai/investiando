@@ -133,17 +133,20 @@ const next = `Prueba-${Math.random().toString(36).slice(2)}-${Date.now()}`;
 const oldCookie = a.cookie;
 r = await a.call("POST", "/api/user/change-password", { currentPassword: password, newPassword: next });
 check("cambio de contraseña", r.status === 200, r.text);
-check("esta sesión sigue", (await a.call("POST", "/api/auth/me")).status === 200);
+const still = await Promise.all(Array.from({ length: 12 }, () => a.call("POST", "/api/auth/me")));
+check("esta sesión sigue en todos los servidores", still.every((x) => x.status === 200), still.map((x) => x.status).join(" "));
 // El estado de la cuenta se guarda en memoria hasta 30 s en cada servidor de Cloudflare
-let closedOthers = false;
-for (let i = 0; i < 17 && !closedOthers; i++) {
-  if (i) await new Promise((x) => setTimeout(x, 2000));
-  closedOthers = (await b.call("GET", "/api/user/get-cloud-data")).status === 401;
-}
-check("la otra sesión se cierra (≤ 30 s)", closedOthers);
+const until401 = async (who) => {
+  for (let i = 0; i < 17; i++) {
+    if (i) await new Promise((x) => setTimeout(x, 2000));
+    if ((await who.call("GET", "/api/user/get-cloud-data")).status === 401) return true;
+  }
+  return false;
+};
+check("la otra sesión se cierra (≤ 30 s)", await until401(b));
 const stolen = client();
 stolen.cookie = oldCookie;
-check("la cookie anterior ya no vale", (await stolen.call("GET", "/api/user/get-cloud-data")).status === 401);
+check("la cookie anterior ya no vale (≤ 30 s)", await until401(stolen));
 r = await anon.call("POST", "/api/auth/signin", { email, password });
 check("la contraseña antigua ya no vale", r.status === 401 || r.status === 403 || r.status === 429, r.status);
 
@@ -153,9 +156,7 @@ if (flag === "--delete") {
   check("borrar cuenta con contraseña mala → 403", r.status === 403, r.status);
   r = await a.call("POST", "/api/user/delete-account", { password: next });
   check("borrar cuenta", r.status === 200, r.text);
-  const ghost = client();
-  ghost.cookie = oldCookie;
-  check("la cuenta borrada no tiene sesión", (await a.call("POST", "/api/auth/me")).status === 401);
+  check("la cuenta borrada no tiene sesión (≤ 30 s)", await until401(a));
 } else {
   r = await a.call("POST", "/api/user/change-password", { currentPassword: next, newPassword: password });
   check("contraseña de prueba restaurada", r.status === 200, r.text);

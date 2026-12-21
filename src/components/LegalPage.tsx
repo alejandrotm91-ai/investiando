@@ -47,7 +47,7 @@ const DOCS: Record<Kind, Record<Lang, { title: string; sections: [string, string
         ["3. Para qué los usamos", ["Para darte el servicio, mantener tu cuenta, enviarte correos de verificación y recuperación de contraseña y avisos importantes sobre el servicio. No vendemos tus datos."]],
         ["4. Proveedores", ["Cloudflare (alojamiento y base de datos), Paddle (pagos), el proveedor de correo con el que enviamos los avisos y Anthropic (funciones con IA, que reciben solo los datos necesarios para cada consulta). Los logotipos de las empresas se cargan desde Parqet y Financial Modeling Prep, que reciben la dirección IP de tu navegador."]],
         ["5. Tus derechos", ["En Mi Cuenta puedes descargar tus datos y eliminar tu cuenta en cualquier momento. También puedes pedir acceso, corrección o eliminación escribiendo a hola@investiando.app. Conservamos los datos mientras tengas cuenta y los borramos cuando la eliminas, salvo los que la ley obligue a conservar."]],
-        ["6. Cookies", ["Usamos una cookie de sesión necesaria para mantenerte conectado y el almacenamiento local del navegador para tus preferencias. No usamos cookies publicitarias."]],
+        ["6. Cookies", ["Usamos una cookie de sesión necesaria para mantenerte conectado y el almacenamiento local del navegador para tus preferencias. No usamos cookies publicitarias. Medimos visitas con Cloudflare Web Analytics, que no usa cookies ni identifica a las personas."]],
       ],
     },
     EN: {
@@ -58,7 +58,7 @@ const DOCS: Record<Kind, Record<Lang, { title: string; sections: [string, string
         ["3. How we use it", ["To provide the service, keep your account, send verification and password-reset emails and important service notices. We do not sell your data."]],
         ["4. Providers", ["Cloudflare (hosting and database), Paddle (payments), our email provider and Anthropic (AI features, which receive only the data needed for each request). Company logos load from Parqet and Financial Modeling Prep, which receive your browser's IP address."]],
         ["5. Your rights", ["In My Account you can download your data and delete your account at any time. You can also ask us to access, correct or delete your data by writing to hola@investiando.app. We keep data while you have an account and delete it when you close it, except where the law requires otherwise."]],
-        ["6. Cookies", ["We use one session cookie needed to keep you signed in and the browser's local storage for your preferences. We do not use advertising cookies."]],
+        ["6. Cookies", ["We use one session cookie needed to keep you signed in and the browser's local storage for your preferences. We do not use advertising cookies. We measure visits with Cloudflare Web Analytics, which uses no cookies and does not identify people."]],
       ],
     },
   },

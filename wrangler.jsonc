@@ -13,7 +13,8 @@
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "not_found_handling": "single-page-application",
+    // Lo que no es un archivo de dist/ va al Worker: 404 si parece un archivo y la app en el resto (index.ts)
+    "not_found_handling": "none",
     "run_worker_first": ["/api/*"]
   },
   "observability": { "enabled": true },

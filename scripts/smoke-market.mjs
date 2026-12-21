@@ -13,6 +13,7 @@ if (!login.ok || !cookie) {
   process.exit(1);
 }
 const holdings = [{ ticker: "AAPL", shares: 10, avgCost: 150 }, { ticker: "MSFT", shares: 5, avgCost: 300 }];
+const positions = [{ ticker: "AAPL", weight: 60 }, { ticker: "MSFT", weight: 40 }];
 const today = new Date().toISOString().slice(0, 10);
 const tests = [
   ["/api/health"], ["/api/market/indices"], ["/api/market/sectors"], ["/api/market/top50"], ["/api/market/sector-top10"],
@@ -22,7 +23,7 @@ const tests = [
   ["/api/superinvestors/stats"], ["/api/superinvestors/holdings"], ["/api/dipfinder"], ["/api/dipfinder?only=AAPL,MSFT"], ["/api/scores/benchmarks"],
   [`/api/earnings/week?start=${today}&days=7`], ["/api/billing/status"],
   ["/api/portfolio/quotes", { holdings }], ["/api/portfolio/financials", { ticker: "NVDA" }], ["/api/portfolio/financials", { tickers: ["AAPL", "MSFT"] }],
-  ["/api/portfolio/chart", { holdings, timeframe: "1Y" }], ["/api/portfolio/chart", { holdings, timeframe: "1D" }],
+  ["/api/portfolio/chart", { positions, timeframe: "1Y" }], ["/api/portfolio/chart", { positions, timeframe: "1D" }],
 ];
 let failed = 0;
 const run = async ([path, body]) => {

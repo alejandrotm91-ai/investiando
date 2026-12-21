@@ -148,8 +148,17 @@ registerLegacyRoutes(legacyApp(app));
 
 app.all("/api/*", (c) => c.json({ error: `API route ${c.req.method} ${c.req.path} not found` }, 404));
 
-// Todo lo demás: la app React compilada en dist/ (la sirve Cloudflare).
-app.all("*", (c) => c.env.ASSETS.fetch(c.req.raw));
+// Aquí solo llega lo que no es un archivo de dist/ (esos los sirve Cloudflare sin pasar por el Worker).
+// Un archivo que no existe es un 404 sin caché: si se respondiera con la página, un navegador que entrara
+// mientras se publica una versión guardaría HTML en lugar del código. El resto de direcciones son de la app.
+app.all("*", (c) => {
+  const { pathname } = new URL(c.req.url);
+  if (pathname.startsWith("/static/") || pathname.startsWith("/.") || /\.[a-z0-9]{1,8}$/i.test(pathname)) {
+    return c.text("Not found", 404, { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
+  }
+  if (c.req.method !== "GET" && c.req.method !== "HEAD") return c.text("Method not allowed", 405, { Allow: "GET, HEAD" });
+  return c.env.ASSETS.fetch(new Request(new URL("/", c.req.url), { method: c.req.method, headers: c.req.raw.headers }));
+});
 
 export default {
   fetch: app.fetch,

@@ -3036,23 +3036,17 @@ Devuelve SOLO un array JSON válido con la estructura solicitada.`;
         return res.json({ rate: 1 });
       }
 
-      const quote = await yahooFinance.quote(symbol);
-      const rate = quote?.regularMarketPrice || null;
-      
-      if (!rate) {
-        // Fallback or inverse if direct pair fails
-        const inverseSymbol = `${to}${from}=X`;
-        const inverseQuote = await yahooFinance.quote(inverseSymbol);
-        if (inverseQuote?.regularMarketPrice) {
-          return res.json({ rate: 1 / inverseQuote.regularMarketPrice });
-        }
-        return res.status(404).json({ error: "Rate not found" });
-      }
-      
+      // spark responde desde Cloudflare aunque quote() falle; se piden el par y su inverso a la vez
+      const inverse = `${to}${from}=X`;
+      const spark = await sparkQuotes([symbol, inverse], "5d");
+      let rate: number | null = spark[symbol]?.regularMarketPrice ?? null;
+      if (!rate && spark[inverse]) rate = 1 / spark[inverse].regularMarketPrice;
+      if (!rate) rate = (await yahooFinance.quote(symbol))?.regularMarketPrice || null;
+      if (!rate) return res.status(404).json({ error: "Rate not found" });
       res.json({ rate });
     } catch (err: any) {
       console.error("FX Error:", err.message);
-      res.status(500).json({ error: "Failed to fetch FX rate" });
+      res.status(503).json({ error: "Failed to fetch FX rate", code: "NO_DATA" });
     }
   });
 

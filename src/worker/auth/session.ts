@@ -76,7 +76,13 @@ export async function readSession(c: Context<AppEnv>): Promise<SessionUser | nul
   const claims =
     (await verifyToken(c.env, getCookie(c, COOKIE))) ?? (auth?.startsWith("Bearer ") ? await verifyToken(c.env, auth.slice(7)) : null);
   if (!claims) return null;
-  const row = await accountState(c.env.DB, claims.email);
+  let row = await accountState(c.env.DB, claims.email);
+  // La sesión es más nueva que lo guardado en memoria: la contraseña se acaba de cambiar (o la cuenta de
+  // crear) en otro servidor de Cloudflare. Se vuelve a leer; una sesión antigua se rechaza sin leer.
+  if (!row || row.id !== claims.id || claims.epoch > row.session_epoch) {
+    forgetAccountState(claims.email);
+    row = await accountState(c.env.DB, claims.email);
+  }
   if (!row || row.id !== claims.id || row.status === "suspended" || !row.email_verified || row.session_epoch !== claims.epoch) return null;
   return { email: claims.email, id: claims.id, role: row.role };
 }
