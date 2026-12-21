@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
-import { buildBogleInputs, computeBogle, defaultHurdle, BogleInputs, EXIT_PE_CAP_BASE } from "../utils/bogleEngine";
+import { buildBogleInputs, computeBogle, defaultHurdle, BogleInputs, EXIT_PE_CAP_BASE, growthNoteEN } from "../utils/bogleEngine";
 import { PortfolioData, Position } from "../types";
 import {
   Compass,
@@ -228,7 +228,7 @@ export default function BogleAnalysisDashboard({
         condition: normalized,
         type: "warning",
         label: language === "EN" ? "EPS growth normalized" : "Crecimiento del BPA normalizado",
-        desc: m.growthNotes.join(" · ")
+        desc: (language === "EN" ? m.growthNotes.map(growthNoteEN) : m.growthNotes).join(" · ")
       },
       {
         id: "payout_ratio",
@@ -807,7 +807,7 @@ No constituye asesoría de inversión.`;
                       className="w-full bg-slate-900 border border-slate-800 rounded-lg px-2.5 py-1 text-xs font-mono text-white focus:outline-none focus:border-emerald-500"
                     />
                     <div className="text-[10px] font-mono text-slate-500 truncate">
-                      <span title={calc.growthNotes.join("\n")} className="cursor-help">
+                      <span title={(language === "EN" ? calc.growthNotes.map(growthNoteEN) : calc.growthNotes).join("\n")} className="cursor-help">
                         {`Hist: ${calc.EPS_CAGR_hist !== null ? `${calc.EPS_CAGR_hist.toFixed(1)}%` : "—"} | ${language === "EN" ? "Cons. 1Y" : "Cons. 1A"}: ${calc.EPS_CAGR_fwd_1Y !== null ? `${calc.EPS_CAGR_fwd_1Y.toFixed(1)}%` : "—"} ⓘ`}
                       </span>
                     </div>
@@ -865,7 +865,7 @@ No constituye asesoría de inversión.`;
                           calc.peHistory && calc.peHistory.length > 0
                             ? `${language === "EN" ? "Median historical P/E" : "PER mediano histórico"}: ${calc.avgPe.toFixed(1)}×${stockMetrics?.peMedianSource === "monthly10y" ? (language === "EN" ? " (10 years of monthly P/E: price / 12-month EPS)" : " (10 años de PER mensual: precio / BPA de 12 meses)") : stockMetrics?.peMedianSource === "normalized10y" ? (language === "EN" ? " (10 years of monthly price / average EPS of the last 5 fiscal years)" : " (10 años de precio mensual / BPA medio de los últimos 5 ejercicios)") : ""}\n` +
                               (language === "EN" ? "Fiscal year-ends, for reference:\n" : "Cierres de ejercicio, como referencia:\n") +
-                              calc.peHistory.map(h => `${h.isCurrentYear ? (language === "EN" ? "Current P/E" : "PER actual") : (language === "EN" ? `Year ${h.year}` : `Año ${h.year}`)}: ${h.pe.toFixed(1)}×${h.isCurrentYear ? "" : ` (Cierre: $${h.price} / EPS: $${h.eps})`}`).join("\n")
+                              calc.peHistory.map(h => `${h.isCurrentYear ? (language === "EN" ? "Current P/E" : "PER actual") : (language === "EN" ? `Year ${h.year}` : `Año ${h.year}`)}: ${h.pe.toFixed(1)}×${h.isCurrentYear ? "" : (language === "EN" ? ` (Close: $${h.price} / EPS: $${h.eps})` : ` (Cierre: $${h.price} / BPA: $${h.eps})`)}`).join("\n")
                             : (language === "EN" ? "No P/E history: current P/E used" : "Sin histórico de PER: se usa el actual")
                         }
                       >
@@ -892,7 +892,7 @@ No constituye asesoría de inversión.`;
                         <div
                           key={`${h.year}-${h.isCurrentYear ? "curr" : "hist"}-${idx}`}
                           className={`px-2 py-0.5 rounded text-[11px] border ${h.isCurrentYear ? "bg-purple-500/20 border-purple-400/40 text-purple-200 font-bold" : "bg-slate-900/80 border-slate-800 text-slate-300"}`}
-                          title={`${h.isCurrentYear ? (language === "EN" ? "Current P/E" : "PER actual") : `Año ${h.year}`}: ${h.isCurrentYear ? `${h.pe.toFixed(1)}×` : language === "EN" ? `Close $${h.price} ÷ EPS $${h.eps} = ${h.pe.toFixed(1)}×` : `Cierre $${h.price} ÷ BPA $${h.eps} = ${h.pe.toFixed(1)}×`}`}
+                          title={`${h.isCurrentYear ? (language === "EN" ? "Current P/E" : "PER actual") : (language === "EN" ? `Year ${h.year}` : `Año ${h.year}`)}: ${h.isCurrentYear ? `${h.pe.toFixed(1)}×` : language === "EN" ? `Close $${h.price} ÷ EPS $${h.eps} = ${h.pe.toFixed(1)}×` : `Cierre $${h.price} ÷ BPA $${h.eps} = ${h.pe.toFixed(1)}×`}`}
                         >
                           <span className="text-slate-400 mr-1">{h.isCurrentYear ? (language === "EN" ? "Current" : "Actual") : h.year}:</span>
                           <span className="font-bold text-white">{h.pe.toFixed(1)}×</span>
@@ -912,7 +912,7 @@ No constituye asesoría de inversión.`;
                       <tr>
                         <th className="py-3 px-4 font-bold">{language === "EN" ? "Metric / Component" : "Métrica / Componente"}</th>
                         <th className="py-3 px-4 text-rose-300 font-bold bg-rose-950/10 border-l border-slate-900">
-                          {language === "EN" ? "Bearish (Bajista)" : "Bajista"}
+                          {language === "EN" ? "Bearish" : "Bajista"}
                           <div className="text-[10px] font-normal text-rose-400/80 font-mono">{language === "EN" ? "−20% on lower P/E" : "−20% s/ menor PER"}</div>
                         </th>
                         <th className="py-3 px-4 text-emerald-300 font-bold bg-emerald-950/10 border-l border-slate-900">
@@ -920,7 +920,7 @@ No constituye asesoría de inversión.`;
                           <div className="text-[10px] font-normal text-emerald-400/80 font-mono">{language === "EN" ? `Midpoint current–median (≤ ${EXIT_PE_CAP_BASE}×)` : `Punto medio actual–mediana (≤ ${EXIT_PE_CAP_BASE}×)`}</div>
                         </th>
                         <th className="py-3 px-4 text-blue-300 font-bold bg-blue-950/10 border-l border-slate-900">
-                          {language === "EN" ? "Bullish (Alcista)" : "Alcista"}
+                          {language === "EN" ? "Bullish" : "Alcista"}
                           <div className="text-[10px] font-normal text-blue-400/80 font-mono">{language === "EN" ? "Higher P/E (≤ 40×)" : "Mayor PER (≤ 40×)"}</div>
                         </th>
                       </tr>
@@ -1164,7 +1164,7 @@ No constituye asesoría de inversión.`;
               </div>
               <div className="mt-2 text-[11px] text-slate-400 font-mono border-t border-slate-800/60 pt-2 flex justify-between items-center">
                 <span>{language === "EN" ? `Multiple reversion (${activeScenario})` : `Reversión múltiplo (${activeScenario})`}</span>
-                <span className="text-purple-300 font-bold" title="PER actual ponderado vs. PER mediano histórico ponderado">
+                <span className="text-purple-300 font-bold" title={language === "EN" ? "Weighted current P/E vs. weighted historical median P/E" : "PER actual ponderado vs. PER mediano histórico ponderado"}>
                   {portfolioRollup.weightedCurrentPe.toFixed(1)}× → {portfolioRollup.weightedAvgPe.toFixed(1)}×
                 </span>
               </div>
@@ -1246,7 +1246,7 @@ No constituye asesoría de inversión.`;
                       <td className="py-3 px-3 text-right font-bold text-slate-300">{row.weight.toFixed(1)}%</td>
                       <td className={`py-3 px-3 text-right font-bold ${row.isE1Capped ? "text-amber-400" : row.e1 >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
                         <span
-                          title={row.growthNotes.join("\n")}
+                          title={(language === "EN" ? row.growthNotes.map(growthNoteEN) : row.growthNotes).join("\n")}
                         >
                           {row.e1 >= 0 ? "+" : ""}{row.e1.toFixed(1)}%
                         </span>
@@ -1260,7 +1260,7 @@ No constituye asesoría de inversión.`;
                           title={
                             row.peHistory && row.peHistory.length > 0
                               ? `${language === "EN" ? "Median P/E" : "PER mediano"}: ${row.avgPe.toFixed(1)}×\n` +
-                                row.peHistory.map(h => `${h.isCurrentYear ? (language === "EN" ? "Current P/E" : "PER actual") : `Año ${h.year}`}: ${h.pe.toFixed(1)}×${h.isCurrentYear ? "" : ` (Cierre: $${h.price} / EPS: $${h.eps})`}`).join("\n")
+                                row.peHistory.map(h => `${h.isCurrentYear ? (language === "EN" ? "Current P/E" : "PER actual") : (language === "EN" ? `Year ${h.year}` : `Año ${h.year}`)}: ${h.pe.toFixed(1)}×${h.isCurrentYear ? "" : (language === "EN" ? ` (Close: $${h.price} / EPS: $${h.eps})` : ` (Cierre: $${h.price} / BPA: $${h.eps})`)}`).join("\n")
                               : `${language === "EN" ? "No P/E history; current" : "Sin histórico de PER; actual"}: ${row.peTrailing.toFixed(1)}×`
                           }
                         >

@@ -482,3 +482,23 @@ export function defaultHurdle(beta: number | null | undefined, riskFreeRate = 4.
   const b = typeof beta === "number" && Number.isFinite(beta) ? 0.67 * beta + 0.33 : 1;
   return Math.max(8, Math.round((riskFreeRate + b * erp) * 2) / 2);
 }
+
+/** Las notas del crecimiento del BPA se generan en español; esto las pasa al inglés para la vista en EN. */
+export function growthNoteEN(note: string): string {
+  return note
+    .replace(/^única lectura de /, "single reading of ")
+    .replace(/^mediana de /, "median of ")
+    .replace(/^media de /, "average of ")
+    .replace(/histórico (-?[\d.]+)%/g, "historical $1%")
+    .replace(/(\d+) años, mediana de 3 ejercicios en cada extremo/g, "$1 years, median of 3 fiscal years at each end")
+    .replace(/\((\d+) años\)/g, "($1 years)")
+    .replace(/consenso a 1 año/g, "1-year consensus")
+    .replace(/descartado: compara BPA ajustado con BPA contable/g, "discarded: compares adjusted EPS with GAAP EPS")
+    .replace(/ventas \+ recompras/g, "sales + buybacks")
+    .replace(/recorte del 30% por efecto base/g, "30% haircut for base effect")
+    .replace(/tope del 25% anual sostenido/g, "25% sustained annual cap")
+    .replace(/suelo del −10%/g, "−10% floor")
+    .replace(/^cíclica: ventas ([-\d.]+)% anual/, "cyclical: sales $1% a year")
+    .replace(/ \+ recompras /g, " + buybacks ")
+    .replace(/acotado a 0-8%/g, "bounded to 0-8%");
+}

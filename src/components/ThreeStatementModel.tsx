@@ -65,6 +65,14 @@ function formatPercent(val: number): string {
   return `${sign}${(val * 100).toFixed(1)}%`;
 }
 
+/** Etiquetas de periodo del motor (meses en español, trimestres "Q"): en ES, T1…T4; en EN, meses en inglés. */
+const EN_MONTH: Record<string, string> = { Ene: "Jan", Abr: "Apr", Ago: "Aug", Dic: "Dec" };
+function localizePeriod(label: string, language: "EN" | "ES"): string {
+  if (!label) return label;
+  if (language === "EN") return label.replace(/\b(Ene|Abr|Ago|Dic)\b/g, (m) => EN_MONTH[m] || m);
+  return label.replace(/\bQ(\d)(?=['\s])/g, "T$1").replace(/\bQ\+(\d)/g, "T+$1");
+}
+
 export default function ThreeStatementModel({
   portfolioTickers = ["NVDA", "AAPL", "MSFT"],
   initialTicker = "NVDA",
@@ -342,7 +350,7 @@ No constituye asesoría de inversión.`;
     if (!allPeriods || allPeriods.length === 0) return;
 
     const periodHeaders = allPeriods.map(p => 
-      `${p.yearLabel}${p.isTTM ? " (TTM)" : !p.isHistorical ? " (Forecast)" : " (Reported)"}`
+      `${localizePeriod(p.yearLabel, language)}${p.isTTM ? " (TTM)" : !p.isHistorical ? " (Forecast)" : " (Reported)"}`
     );
 
     const headerCols = [
@@ -620,7 +628,7 @@ No constituye asesoría de inversión.`;
                     <div className="flex items-center gap-1">
                       {currentYearStatus.quartersReportedLabels.map(ql => (
                         <span key={ql} className="text-[10px] font-mono font-bold px-2 py-0.5 rounded bg-emerald-950/60 text-emerald-300 border border-emerald-800/60">
-                          ✓ {ql}
+                          ✓ {localizePeriod(ql, language)}
                         </span>
                       ))}
                       {Array.from({ length: currentYearStatus.quartersRemainingCount }).map((_, i) => (
@@ -661,7 +669,7 @@ No constituye asesoría de inversión.`;
                   <div className="bg-slate-900/70 p-3 rounded-2xl border border-slate-800">
                     <span className="text-[10px] text-slate-400 uppercase block">{language === "EN" ? "TTM Revenue (12M)" : "Ingresos TTM (12M)"}</span>
                     <span className="text-sky-300 font-bold text-sm">{formatCurrency(currentYearStatus.ttmRevenue)}</span>
-                    <span className="text-[9px] text-emerald-400 block font-semibold">Ritmo actual</span>
+                    <span className="text-[9px] text-emerald-400 block font-semibold">{language === "EN" ? "Current pace" : "Ritmo actual"}</span>
                   </div>
                   <div className="bg-slate-900/70 p-3 rounded-2xl border border-slate-800">
                     <span className="text-[10px] text-slate-400 uppercase block">{language === "EN" ? "TTM FCF (12M)" : "FCF TTM (12M)"}</span>
@@ -818,7 +826,7 @@ No constituye asesoría de inversión.`;
                           : "border-l border-slate-800/60"
                       }`}
                     >
-                      <div>{p.yearLabel}</div>
+                      <div>{localizePeriod(p.yearLabel, language)}</div>
                       <div className="text-[9px] font-normal text-slate-400">
                         {p.isTTM ? (language === "EN" ? "Last 12 Mos" : "Últimos 12M") :
                          p.isHistorical ? (language === "EN" ? "Reported" : "Reportado") : 

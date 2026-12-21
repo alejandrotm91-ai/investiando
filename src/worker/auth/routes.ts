@@ -84,7 +84,7 @@ function withDefaults(data: Record<string, any>): { data: Record<string, any>; c
 }
 
 function publicUser(row: UserRow) {
-  return { id: row.id, name: row.name, email: row.email, emailVerified: true };
+  return { id: row.id, name: row.name, email: row.email, emailVerified: true, createdAt: row.created_at || null };
 }
 
 async function getUser(c: Context<AppEnv>, email: string): Promise<UserRow | null> {

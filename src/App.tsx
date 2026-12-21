@@ -1872,13 +1872,14 @@ export default function App() {
 
         {/* PERSISTENT FOOTER */}
         <footer className="border-t border-slate-900/60 bg-[#0f111a]/40 py-5 px-6 flex flex-col sm:flex-row items-center justify-between text-[10px] text-slate-600 font-medium tracking-wide uppercase mt-auto">
-          <div className="flex gap-4">
-            <span>investiando.app Terminal API v2.4.1</span>
-            <span>{language === "ES" ? "Latencia: 35 ms" : "Latency: 35ms"}</span>
+          <div className="flex flex-wrap justify-center gap-x-4 gap-y-1">
+            <span>© {new Date().getFullYear()} investiando.app</span>
+            <span>{language === "ES" ? "Datos: SEC EDGAR · Yahoo Finance · Nasdaq" : "Data: SEC EDGAR · Yahoo Finance · Nasdaq"}</span>
           </div>
           <div className="flex gap-4 mt-2 sm:mt-0">
-            <span>{language === "ES" ? "ID de sesión: 4920-XF-22" : "Session ID: 4920-XF-22"}</span>
-            <span className="text-emerald-500 font-bold">{language === "ES" ? "Sistema estable" : "System Stable"}</span>
+            <a href="/terms" className="hover:text-slate-400 transition-colors">{language === "ES" ? "Términos" : "Terms"}</a>
+            <a href="/privacy" className="hover:text-slate-400 transition-colors">{language === "ES" ? "Privacidad" : "Privacy"}</a>
+            <a href="/refunds" className="hover:text-slate-400 transition-colors">{language === "ES" ? "Reembolsos" : "Refunds"}</a>
           </div>
         </footer>
 

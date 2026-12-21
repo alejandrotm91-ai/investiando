@@ -1,16 +1,20 @@
 import { SubscriptionCard } from "./ProUpgrade";
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
+import { usePlan } from "../lib/billing";
 import { User, Shield, Key, Bell, Database, Check, ToggleLeft, ToggleRight, Mail, Server, Send, RefreshCw, Eye, EyeOff, CheckCircle2, AlertTriangle, Users, Megaphone, Sparkles, Trash2, UserX, UserCheck, Search, ShieldAlert, CreditCard, Lock, Unlock, Clock, Ban, UserMinus, X, Copy, CheckCheck } from "lucide-react";
 
 export default function AccountSettings({ language, user, theme = "dark" }: { language: "EN" | "ES"; user: { id: string; name: string; email: string }; theme?: "dark" | "light" }) {
   const isAdmin = user?.email?.toLowerCase().trim() === "alejandrotm91@gmail.com";
-  const [currency, setCurrency] = useState("USD");
-  const [timeframe, setTimeframe] = useState("1M");
-  const [saved, setSaved] = useState(false);
-  
-  // Toggles for mockup parameters
-  const [apiQuotes, setApiQuotes] = useState(true);
-  const [notifSound, setNotifSound] = useState(false);
+  const plan = usePlan();
+  const [createdAt, setCreatedAt] = useState<string | null>(null);
+  useEffect(() => {
+    let token: string | null = null;
+    try { token = localStorage.getItem("stock_tracker_user_token"); } catch {}
+    fetch("/api/auth/me", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "include", body: JSON.stringify({ token }) })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => { if (j?.user?.createdAt) setCreatedAt(j.user.createdAt); })
+      .catch(() => {});
+  }, [user?.email]);
 
   // SMTP Config state
   const [smtpHost, setSmtpHost] = useState("");
@@ -300,48 +304,35 @@ export default function AccountSettings({ language, user, theme = "dark" }: { la
   const t = {
     EN: {
       title: "MY ACCOUNT PROFILE",
-      desc: "Manage your trading terminal preferences, credentials and data structures",
-      subProfile: "Terminal Settings",
+      desc: "Your plan and account details",
       subPreferences: "Account Info",
-      lblCurrency: "Base Currency",
-      lblTimeframe: "Default Timeframe",
-      lblSave: "Save Preferences",
-      lblSaved: "Preferences updated!",
       pEmail: "Account Email",
       pTier: "Account Level",
-      pTierVal: "PRO Terminal User",
-      pJoined: "Member Since",
-      pJoinedVal: "January 2024",
-      lblApi: "Live Market Feed",
-      lblSound: "Interactive Audio Alerts",
-      descApi: "Fetch live ticker closing ticks directly from financial servers",
-      descSound: "Play ambient sound notes on positive/negative earnings updates"
+      pJoined: "Member Since"
     },
     ES: {
       title: "PERFIL DE MI CUENTA",
-      desc: "Administra las preferencias, credenciales y estructuras de datos de tu terminal de trading",
-      subProfile: "Ajustes de la Terminal",
+      desc: "Tu plan y los datos de tu cuenta",
       subPreferences: "Información de la Cuenta",
-      lblCurrency: "Moneda de Referencia",
-      lblTimeframe: "Temporalidad por Defecto",
-      lblSave: "Guardar Preferencias",
-      lblSaved: "¡Preferencias actualizadas!",
       pEmail: "Correo de Cuenta",
       pTier: "Nivel de Cuenta",
-      pTierVal: "Usuario Terminal PRO",
       pJoined: "Miembro Desde",
-      pJoinedVal: "Enero de 2024",
-      lblApi: "Feed de mercado en vivo",
-      lblSound: "Alertas de Sonido Interactivas",
-      descApi: "Obtener cotizaciones de cierre en tiempo real de servidores externos",
-      descSound: "Reproducir tonos ambientales ante actualizaciones de mercado"
     }
   }[language];
 
-  const handleSave = () => {
-    setSaved(true);
-    setTimeout(() => setSaved(false), 2000);
-  };
+  const isES = language === "ES";
+  const info = plan.info;
+  const tierLabel = !info
+    ? "—"
+    : info.reason === "admin"
+      ? (isES ? "Pro (administrador)" : "Pro (admin)")
+      : info.plan === "pro"
+        ? info.status === "trialing" ? (isES ? "Pro (prueba)" : "Pro (trial)") : "Pro"
+        : (isES ? "Gratis" : "Free");
+  const joinedLabel = createdAt
+    ? new Date(createdAt).toLocaleDateString(isES ? "es-ES" : "en-US", { month: "long", year: "numeric" })
+    : "—";
+
 
   return (
     <div className="space-y-6">
@@ -359,95 +350,7 @@ export default function AccountSettings({ language, user, theme = "dark" }: { la
       {/* Suscripción (plan gratuito / Pro con Paddle) */}
       <SubscriptionCard language={language} theme={theme} />
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-        {/* Terminal Preferences */}
-        <div className="bg-[#0f111a]/80 backdrop-blur-md border border-slate-900/60 p-6 rounded-2xl flex flex-col justify-between">
-          <div>
-            <h3 className="text-sm font-semibold text-white tracking-wide mb-2 flex items-center gap-2 border-b border-slate-900/60 pb-3">
-              <Database size={15} className="text-blue-400" />
-              {t.subProfile}
-            </h3>
-
-            <div className="space-y-4 mt-4">
-              <div>
-                <label className="text-[10px] font-semibold text-slate-500 uppercase block mb-1.5">{t.lblCurrency}</label>
-                <div className="flex gap-2">
-                  {["USD", "EUR", "MXN"].map((c) => (
-                    <button
-                      key={c}
-                      onClick={() => setCurrency(c)}
-                      className={`px-4 py-2 text-xs font-bold rounded-xl border transition-all cursor-pointer ${
-                        currency === c
-                          ? "bg-blue-500 text-slate-950 border-blue-400"
-                          : "bg-slate-950 border-slate-800 text-slate-400 hover:text-white"
-                      }`}
-                    >
-                      {c}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              <div>
-                <label className="text-[10px] font-semibold text-slate-500 uppercase block mb-1.5">{t.lblTimeframe}</label>
-                <div className="flex gap-2">
-                  {["1W", "1M", "3M", "1Y", "10Y"].map((tf) => (
-                    <button
-                      key={tf}
-                      onClick={() => setTimeframe(tf)}
-                      className={`px-3 py-1.5 text-xs font-bold rounded-xl border transition-all cursor-pointer ${
-                        timeframe === tf
-                          ? "bg-emerald-500 text-slate-950 border-emerald-400"
-                          : "bg-slate-950 border-slate-800 text-slate-400 hover:text-white"
-                      }`}
-                    >
-                      {tf}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Toggles */}
-              <div className="space-y-4 border-t border-slate-900/60 pt-4 mt-2">
-                <div className="flex items-center justify-between gap-4">
-                  <div>
-                    <span className="text-xs font-semibold text-slate-300 block">{t.lblApi}</span>
-                    <span className="text-[10px] text-slate-500 block leading-tight mt-0.5">{t.descApi}</span>
-                  </div>
-                  <button 
-                    onClick={() => setApiQuotes(!apiQuotes)}
-                    className="text-slate-400 hover:text-white cursor-pointer transition-all"
-                  >
-                    {apiQuotes ? <ToggleRight className="text-emerald-500" size={28} /> : <ToggleLeft className="text-slate-600" size={28} />}
-                  </button>
-                </div>
-
-                <div className="flex items-center justify-between gap-4">
-                  <div>
-                    <span className="text-xs font-semibold text-slate-300 block">{t.lblSound}</span>
-                    <span className="text-[10px] text-slate-500 block leading-tight mt-0.5">{t.descSound}</span>
-                  </div>
-                  <button 
-                    onClick={() => setNotifSound(!notifSound)}
-                    className="text-slate-400 hover:text-white cursor-pointer transition-all"
-                  >
-                    {notifSound ? <ToggleRight className="text-emerald-500" size={28} /> : <ToggleLeft className="text-slate-600" size={28} />}
-                  </button>
-                </div>
-              </div>
-            </div>
-          </div>
-
-          <button
-            onClick={handleSave}
-            disabled={saved}
-            className="w-full mt-6 py-2.5 bg-blue-500 hover:bg-blue-600 disabled:bg-emerald-500 disabled:text-slate-950 text-slate-950 font-bold rounded-xl text-xs flex items-center justify-center gap-1.5 cursor-pointer transition-all"
-          >
-            {saved ? <Check size={14} /> : null}
-            {saved ? t.lblSaved : t.lblSave}
-          </button>
-        </div>
-
+      <div className="grid grid-cols-1 gap-6">
         {/* Profile Card */}
         <div className="bg-[#0f111a]/80 backdrop-blur-md border border-slate-900/60 p-6 rounded-2xl flex flex-col justify-between">
           <div>
@@ -465,25 +368,21 @@ export default function AccountSettings({ language, user, theme = "dark" }: { la
               <div className="flex justify-between items-center bg-slate-950/40 p-3 rounded-xl border border-slate-900">
                 <span className="text-slate-500 font-semibold uppercase text-[10px]">{t.pTier}</span>
                 <span className="font-semibold text-emerald-400 tracking-wide uppercase text-[10px] bg-emerald-500/10 px-2.5 py-0.5 rounded-full border border-emerald-500/20">
-                  {t.pTierVal}
+                  {tierLabel}
                 </span>
               </div>
 
               <div className="flex justify-between items-center bg-slate-950/40 p-3 rounded-xl border border-slate-900">
                 <span className="text-slate-500 font-semibold uppercase text-[10px]">{t.pJoined}</span>
-                <span className="text-slate-300 font-medium">{t.pJoinedVal}</span>
+                <span className="text-slate-300 font-medium">{joinedLabel}</span>
               </div>
 
-              <div className="flex justify-between items-center bg-slate-950/40 p-3 rounded-xl border border-slate-900">
-                <span className="text-slate-500 font-semibold uppercase text-[10px]">{language === "ES" ? "Clave de seguridad de la API" : "API Security Key"}</span>
-                <span className="font-mono text-slate-500 tracking-wider">••••••••••••••••3E4E</span>
-              </div>
             </div>
           </div>
 
           <div className="flex items-center gap-2.5 text-[10px] font-mono text-slate-500 bg-slate-950/40 p-3 rounded-xl border border-slate-900 mt-6 justify-center">
             <Key size={12} className="text-slate-600" />
-            <span>{language === "ES" ? "Cifrado seguro TLS v1.3" : "Secure TLS Encryption v1.3 Standard"}</span>
+            <span>{language === "ES" ? "Conexión cifrada (HTTPS)" : "Encrypted connection (HTTPS)"}</span>
           </div>
         </div>
       </div>

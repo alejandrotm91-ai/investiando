@@ -2045,7 +2045,7 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
                   <div className="flex items-center gap-1">{language === "ES" ? "ACCIÓN" : "STOCK"} <ArrowUpDown size={11} /></div>
                 </th>
                 <th className="py-2.5 px-2 text-right cursor-pointer hover:text-white transition-colors" onClick={() => handleSort("price")}>
-                  <div className="flex items-center justify-end gap-1">PRECIO <ArrowUpDown size={11} /></div>
+                  <div className="flex items-center justify-end gap-1">{language === "EN" ? "PRICE" : "PRECIO"} <ArrowUpDown size={11} /></div>
                 </th>
                 <th className="py-2.5 px-2 text-center cursor-pointer hover:text-white transition-colors" onClick={() => handleSort("weight")}>
                   <div className="flex items-center justify-center gap-1">{language === "ES" ? "PESO %" : "WEIGHT %"} <ArrowUpDown size={11} /></div>
@@ -2716,7 +2716,7 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
                       <div className="flex items-center gap-1">{language === "ES" ? "ACCIÓN" : "STOCK"} <ArrowUpDown size={11} /></div>
                     </th>
                     <th className="py-2.5 px-2 text-right cursor-pointer hover:text-white transition-colors" onClick={() => handleSort("price")}>
-                      <div className="flex items-center justify-end gap-1">PRECIO <ArrowUpDown size={11} /></div>
+                      <div className="flex items-center justify-end gap-1">{language === "EN" ? "PRICE" : "PRECIO"} <ArrowUpDown size={11} /></div>
                     </th>
                     <th className="py-2.5 px-2 text-center cursor-pointer hover:text-white transition-colors" onClick={() => handleSort("weight")}>
                       <div className="flex items-center justify-center gap-1">{language === "ES" ? "PESO %" : "WEIGHT %"} <ArrowUpDown size={11} /></div>

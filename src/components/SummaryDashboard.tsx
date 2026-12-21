@@ -266,11 +266,11 @@ export default function SummaryDashboard({
         return date.getFullYear().toString();
       } else if (timeframe === "1Y" || timeframe === "YTD" || timeframe === "6M" || timeframe === "3M") {
         // Adjust by months
-        const months = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+        const months = language === "EN" ? ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] : ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
         return months[date.getMonth()];
       } else {
         // 1M and below: adjust by days
-        const months = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+        const months = language === "EN" ? ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] : ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
         return `${date.getDate()} ${months[date.getMonth()]}`;
       }
     } catch {
@@ -410,7 +410,7 @@ export default function SummaryDashboard({
       } else try {
         const date = new Date(label + "T00:00:00");
         if (!isNaN(date.getTime())) {
-          const months = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+          const months = language === "EN" ? ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"] : ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
           formattedDate = `${date.getDate()} ${months[date.getMonth()]}, ${date.getFullYear()}`;
         }
       } catch (e) {
