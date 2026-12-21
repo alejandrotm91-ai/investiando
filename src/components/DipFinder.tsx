@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Loader2, Search, Info, ChevronDown, ChevronUp, X, Plus, ArrowUpRight, TrendingDown, ShieldAlert, Sparkles, Users, Cpu, Radio, ShoppingBag, ShoppingCart, HeartPulse, Landmark, Factory, Flame, Pickaxe, Zap, Building2, type LucideIcon } from "lucide-react";
+import { Loader2, Search, Info, ChevronDown, ChevronUp, X, Plus, ArrowUpRight, TrendingDown, ShieldAlert, Sparkles, Users, Cpu, Radio, ShoppingBag, ShoppingCart, HeartPulse, Landmark, Factory, Flame, Pickaxe, Zap, Building2, Code2, HandCoins, LineChart, Rocket, Castle, type LucideIcon } from "lucide-react";
+import { fetchEtf } from "../utils/etf";
 import EarningsPriceScatter, { type ScatterPoint } from "./EarningsPriceScatter";
 import { CompanyLogo } from "./HoldingsTable";
 
@@ -88,6 +89,22 @@ const SECTORS: { key: string; es: string; en: string; icon: LucideIcon; dark: st
 ];
 const SECTOR_BY_KEY = new Map(SECTORS.map((s) => [s.key, s]));
 const MAG7 = ["AAPL", "MSFT", "GOOGL", "AMZN", "NVDA", "META", "TSLA"];
+// ETF temáticos: sus 15 mayores posiciones por peso que estén en el Dip Finder, de la cartera real del
+// fondo (último N-PORT de la SEC vía /api/etf; si no, las 10 mayores de Yahoo). Las que no son del
+// universo (TSMC, ASML, Datadog…) no entran.
+const ETF_GROUPS: { id: string; icon: LucideIcon; es: string; en: string; shortEs: string; shortEn: string }[] = [
+  { id: "SMH", icon: Cpu, es: "Semiconductores", en: "Semiconductors", shortEs: "Semis", shortEn: "Semis" },
+  { id: "IGV", icon: Code2, es: "Software", en: "Software", shortEs: "Software", shortEn: "Software" },
+  { id: "SCHD", icon: HandCoins, es: "Dividendos", en: "Dividends", shortEs: "Dividendos", shortEn: "Dividends" },
+  { id: "QQQ", icon: LineChart, es: "Nasdaq-100", en: "Nasdaq-100", shortEs: "Nasdaq-100", shortEn: "Nasdaq-100" },
+  { id: "ITA", icon: Rocket, es: "Aeroespacial y defensa", en: "Aerospace & defense", shortEs: "Defensa", shortEn: "Defense" },
+  { id: "MOAT", icon: Castle, es: "Ventaja competitiva (Morningstar)", en: "Wide moat (Morningstar)", shortEs: "Moat", shortEn: "Wide moat" },
+];
+/** Ticker de una posición del ETF como lo usa el Dip Finder (BRK.B → BRK-B, GOOG → GOOGL). */
+const etfKey = (t: string) => {
+  const k = t.toUpperCase().trim().replace(/[./]/g, "-");
+  return k === "GOOG" ? "GOOGL" : k;
+};
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((t) => b.includes(t));
 
 type YWin = "m1" | "m3" | "m6" | "y1";
@@ -244,6 +261,23 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
   const [howOpen, setHowOpen] = useState(false);
   const [addInput, setAddInput] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
+  // Posiciones de cada ETF temático por peso (null mientras carga, [] si no hay datos)
+  const [etfLists, setEtfLists] = useState<Record<string, string[] | null>>({});
+
+  useEffect(() => {
+    let alive = true;
+    for (const g of ETF_GROUPS)
+      fetchEtf(g.id)
+        .then((d) => {
+          const nport = (d?.nport?.holdings ?? []).filter((h) => h.ticker && (h.pct ?? 0) > 0).sort((a, b) => (b.pct ?? 0) - (a.pct ?? 0));
+          const list = nport.length ? nport.map((h) => etfKey(h.ticker!)) : (d?.yahoo?.top ?? []).map((h: any) => etfKey(String(h.symbol || ""))).filter(Boolean);
+          if (alive) setEtfLists((m) => ({ ...m, [g.id]: list }));
+        })
+        .catch(() => alive && setEtfLists((m) => ({ ...m, [g.id]: [] })));
+    return () => {
+      alive = false;
+    };
+  }, []);
 
   useEffect(() => {
     let alive = true;
@@ -288,8 +322,17 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
       return { ...s, tickers: top.map((r) => r.t), dips: top.filter((r) => r.isDip).length };
     }).filter((g) => g.tickers.length > 0);
     const mag7 = MAG7.filter((t) => byT.has(t));
-    return { sectorGroups, mag7, mag7Dips: mag7.filter((t) => byT.get(t)?.isDip).length };
-  }, [universeRows, byT]);
+    const etfGroups = ETF_GROUPS.map((g) => {
+      const list = etfLists[g.id];
+      const tickers: string[] = [];
+      for (const t of list ?? []) {
+        if (byT.has(t) && !tickers.includes(t)) tickers.push(t);
+        if (tickers.length === 15) break;
+      }
+      return { ...g, loading: list === undefined, tickers, dips: tickers.filter((t) => byT.get(t)?.isDip).length };
+    });
+    return { sectorGroups, mag7, mag7Dips: mag7.filter((t) => byT.get(t)?.isDip).length, etfGroups };
+  }, [universeRows, byT, etfLists]);
 
   const filtered = useMemo(() => {
     const qq = q.trim().toLowerCase();
@@ -551,6 +594,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
               top8={defaultSel}
               mag7={groups.mag7}
               mag7Dips={groups.mag7Dips}
+              etfs={groups.etfGroups}
               sectors={groups.sectorGroups}
               onPick={setSelection}
             />
@@ -795,7 +839,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
   );
 }
 
-// Selector de grupos del mapa. Dos accesos destacados (Top 8 en dip y MAG 7) y, separados, los 11
+// Selector de grupos del mapa. Una fila de destacados (Top 8 en dip, MAG 7 y ETF temáticos) y, debajo, los 11
 // sectores como chips con icono de su color; cada chip lleva cuántas de sus 15 mayores están en dip.
 // El grupo activo es el que coincide exactamente con la selección actual (aria-pressed).
 function GroupPicker({
@@ -805,6 +849,7 @@ function GroupPicker({
   top8,
   mag7,
   mag7Dips,
+  etfs,
   sectors,
   onPick,
 }: {
@@ -814,6 +859,7 @@ function GroupPicker({
   top8: string[];
   mag7: string[];
   mag7Dips: number;
+  etfs: { id: string; icon: LucideIcon; es: string; en: string; shortEs: string; shortEn: string; loading: boolean; tickers: string[]; dips: number }[];
   sectors: { key: string; es: string; en: string; icon: LucideIcon; dark: string; light: string; tickers: string[]; dips: number }[];
   onPick: (t: string[]) => void;
 }) {
@@ -824,17 +870,27 @@ function GroupPicker({
   const chipBorder = light ? "#e2ddd0" : "rgba(148,163,184,0.18)";
   const press = "transition-[background-color,border-color,color,transform] duration-150 ease-out active:scale-[0.97] cursor-pointer";
 
-  const featured = [
-    { id: "top8", icon: TrendingDown, title: es ? "Top 8 en dip" : "Top 8 dips", sub: es ? "Mayor Dip Score" : "Highest Dip Score", tickers: top8, dips: top8.length },
-    { id: "mag7", icon: Sparkles, title: "MAG 7", sub: es ? "7 magníficas" : "Magnificent 7", tickers: mag7, dips: mag7Dips },
+  const inDip = es ? "en dip" : "in dip";
+  const featured: { id: string; icon: LucideIcon; title: string; sub: string; tickers: string[]; tip: string; dips: number | null }[] = [
+    { id: "top8", icon: TrendingDown, title: es ? "Top 8 en dip" : "Top 8 dips", sub: es ? "Mayor score" : "Top score", tickers: top8, tip: es ? "Las 8 con mayor Dip Score" : "The 8 with the highest Dip Score", dips: null },
+    { id: "mag7", icon: Sparkles, title: "MAG 7", sub: es ? "7 magníficas" : "Magnificent 7", tickers: mag7, tip: `${es ? "7 magníficas" : "Magnificent 7"} · ${mag7Dips} ${inDip}`, dips: mag7Dips },
+    ...etfs.map((g) => ({
+      id: g.id,
+      icon: g.icon,
+      title: g.id,
+      sub: g.loading ? (es ? "Cargando…" : "Loading…") : g.tickers.length ? (es ? g.shortEs : g.shortEn) : (es ? "Sin datos" : "No data"),
+      tickers: g.tickers,
+      tip: `${g.id} · ${es ? g.es : g.en}: ${es ? "sus" : "its"} ${g.tickers.length} ${es ? "mayores posiciones en el Dip Finder" : "largest holdings in the Dip Finder"} · ${g.dips} ${inDip}`,
+      dips: g.loading || !g.tickers.length ? null : g.dips,
+    })),
   ];
 
   return (
     <section className="mb-4 rounded-2xl p-2.5 sm:p-3" style={{ background: panelBg, border: `1px solid ${panelBorder}` }} aria-label={es ? "Grupos" : "Groups"}>
-      <div className="flex flex-col lg:flex-row gap-2.5 lg:gap-3">
-        <div className="shrink-0 lg:w-[212px]">
-          <div className="mb-1.5 px-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-theme-text-muted">{es ? "Destacados" : "Featured"}</div>
-          <div className="grid grid-cols-2 lg:grid-cols-1 gap-1.5">
+      <div className="flex flex-col gap-2.5">
+        <div>
+          <div className="mb-1.5 px-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-theme-text-muted">{es ? "Destacados y ETF temáticos" : "Featured & thematic ETFs"}</div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
           {featured.map((g) => {
             const on = g.tickers.length > 0 && sameSet(selection, g.tickers);
             const Icon = g.icon;
@@ -845,7 +901,8 @@ function GroupPicker({
                 aria-pressed={on}
                 disabled={!g.tickers.length}
                 onClick={() => onPick(g.tickers)}
-                className={`${press} flex items-center gap-2.5 text-left rounded-xl pl-2 pr-3 py-1.5 min-w-0 disabled:opacity-40 disabled:cursor-default`}
+                title={g.tip}
+                className={`${press} flex items-center gap-2 text-left rounded-xl pl-2 pr-2 py-1.5 min-w-0 disabled:opacity-40 disabled:cursor-default`}
                 style={{
                   background: on ? (light ? "#ecfdf5" : "rgba(52,211,153,0.12)") : chipBg,
                   border: `1px solid ${on ? (light ? "#6ee7b7" : "rgba(52,211,153,0.45)") : chipBorder}`,
@@ -857,19 +914,29 @@ function GroupPicker({
                 >
                   <Icon size={14} strokeWidth={2.4} />
                 </span>
-                <span className="flex flex-col leading-tight min-w-0">
-                  <span className="text-[12px] font-bold text-theme-text-bright whitespace-nowrap">{g.title}</span>
-                  <span className="text-[10px] text-theme-text-muted truncate">
-                    {g.id === "mag7" ? `${g.sub} · ${g.dips} ${es ? "en dip" : "in dip"}` : g.sub}
-                  </span>
+                <span className="flex flex-col leading-tight min-w-0 flex-1">
+                  <span className="text-[12px] font-bold text-theme-text-bright whitespace-nowrap truncate">{g.title}</span>
+                  <span className="text-[10px] text-theme-text-muted truncate">{g.sub}</span>
                 </span>
+                {g.dips !== null && (
+                  <span
+                    className="shrink-0 min-w-[18px] h-[18px] px-1 rounded-md text-[10px] font-bold tabular-nums flex items-center justify-center self-start mt-0.5"
+                    style={
+                      g.dips > 0
+                        ? { background: light ? "#d1fae5" : "rgba(52,211,153,0.16)", color: emerald }
+                        : { background: light ? "#f1efe8" : "rgba(148,163,184,0.12)", color: light ? "#a8a29e" : "#64748b" }
+                    }
+                  >
+                    {g.dips}
+                  </span>
+                )}
               </button>
             );
           })}
           </div>
         </div>
 
-        <div className="hidden lg:block w-px self-stretch" style={{ background: panelBorder }} />
+        <div className="h-px" style={{ background: panelBorder }} />
 
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline justify-between gap-2 mb-1.5 px-0.5">
