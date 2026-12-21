@@ -241,9 +241,13 @@ export async function runForeignCron(db: D1Database, env: ClaudeEnv & { SEC_USER
   const queue = (
     await db
       .prepare(
-        `SELECT f.accn, f.ticker, f.cik, f.filed, f.doc, f.quarter_end FROM sec_foreign f
-         WHERE f.status = 'pending' AND NOT EXISTS (SELECT 1 FROM sec_foreign d WHERE d.ticker = f.ticker AND d.quarter_end = f.quarter_end AND d.status = 'done')
-         ORDER BY f.quarter_end DESC, f.priority DESC, f.filed ASC LIMIT 12`
+        // Por turnos entre empresas (el trimestre más reciente que le falta a cada una): ordenando solo por
+        // trimestre, cada extranjera nueva con 6-K recientes pasaba siempre por delante de los antiguos de NU
+        `SELECT accn, ticker, cik, filed, doc, quarter_end FROM (
+           SELECT f.*, ROW_NUMBER() OVER (PARTITION BY f.ticker ORDER BY f.quarter_end DESC, f.priority DESC, f.filed ASC) AS rn
+           FROM sec_foreign f
+           WHERE f.status = 'pending' AND NOT EXISTS (SELECT 1 FROM sec_foreign d WHERE d.ticker = f.ticker AND d.quarter_end = f.quarter_end AND d.status = 'done')
+         ) ORDER BY rn, quarter_end DESC LIMIT 12`
       )
       .all<ForeignRow>()
   ).results;
