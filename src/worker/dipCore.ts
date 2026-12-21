@@ -16,7 +16,7 @@ const num = (v: any): number | undefined => (typeof v === "number" && Number.isF
 const r2 = (v: number | undefined | null, k = 2): number | null => (v === undefined || v === null || !Number.isFinite(v) ? null : Number(v.toFixed(k)));
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-export const DIP_BASE_VERSION = 2;
+export const DIP_BASE_VERSION = 3;
 export const HISTORY_MONTHS = 120;
 
 export type Series = (number | null)[];
@@ -28,6 +28,8 @@ export interface DipFundamentals {
   revQYoY?: number;
   niQYoY?: number;
   epsTtmYoY?: number;
+  revTtmYoY?: number; // ingresos de 12 meses frente a los de un año antes
+  fcfpsTtmYoY?: number; // flujo libre por acción de 12 meses frente al de un año antes
   epsCagr3?: number;
   epsCagr5?: number;
   revCagr3?: number;
@@ -235,6 +237,8 @@ export function computeDipBase(input: {
   };
   const t1 = ttmAt(1), t3 = ttmAt(3), t5 = ttmAt(5);
   f.epsTtmYoY = grow(L.eps, t1?.eps);
+  f.revTtmYoY = grow(L.rev, t1?.rev);
+  f.fcfpsTtmYoY = grow(per(L.fcf), t1?.fcf !== undefined && t1?.shares ? t1.fcf / t1.shares : undefined);
   f.epsCagr3 = cagr(L.eps, t3?.eps, 3);
   f.epsCagr5 = cagr(L.eps, t5?.eps, 5);
   f.revCagr3 = cagr(L.rev, t3?.rev, 3);

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Loader2, Search, Info, ChevronDown, ChevronUp, X, Plus, ArrowUpRight, TrendingDown, ShieldAlert, Sparkles, Users, Cpu, Radio, ShoppingBag, ShoppingCart, HeartPulse, Landmark, Factory, Flame, Pickaxe, Zap, Building2, Code2, HandCoins, LineChart, Rocket, Castle, type LucideIcon } from "lucide-react";
+import { Loader2, Search, Info, ChevronDown, ChevronUp, X, Plus, ArrowUpRight, TrendingDown, ShieldAlert, Sparkles, Users, Cpu, Radio, ShoppingBag, ShoppingCart, HeartPulse, Landmark, Factory, Flame, Pickaxe, Zap, Building2, Code2, HandCoins, LineChart, Rocket, Castle, Sprout, type LucideIcon } from "lucide-react";
 import { fetchEtf } from "../utils/etf";
 import EarningsPriceScatter, { type ScatterPoint } from "./EarningsPriceScatter";
 import { CompanyLogo } from "./HoldingsTable";
@@ -98,6 +98,8 @@ const ETF_GROUPS: { id: string; icon: LucideIcon; es: string; en: string; shortE
   { id: "SCHD", icon: HandCoins, es: "Dividendos", en: "Dividends", shortEs: "Dividendos", shortEn: "Dividends" },
   { id: "QQQ", icon: LineChart, es: "Nasdaq-100", en: "Nasdaq-100", shortEs: "Nasdaq-100", shortEn: "Nasdaq-100" },
   { id: "ITA", icon: Rocket, es: "Aeroespacial y defensa", en: "Aerospace & defense", shortEs: "Defensa", shortEn: "Defense" },
+  { id: "XLE", icon: Flame, es: "Energía", en: "Energy", shortEs: "Energía", shortEn: "Energy" },
+  { id: "VIG", icon: Sprout, es: "Crecimiento del dividendo", en: "Dividend growth", shortEs: "Div. creciente", shortEn: "Div. growth" },
   { id: "MOAT", icon: Castle, es: "Ventaja competitiva (Morningstar)", en: "Wide moat (Morningstar)", shortEs: "Moat", shortEn: "Wide moat" },
 ];
 /** Ticker de una posición del ETF como lo usa el Dip Finder (BRK.B → BRK-B, GOOG → GOOGL). */
@@ -108,7 +110,48 @@ const etfKey = (t: string) => {
 const sameSet = (a: string[], b: string[]) => a.length === b.length && a.every((t) => b.includes(t));
 
 type YWin = "m1" | "m3" | "m6" | "y1";
-type XBasis = "q" | "ttm";
+// Métrica del eje X del mapa: todas "mejor cuanto más alta", así la zona dip sigue abajo a la derecha
+type XMetric =
+  | "epsQ" | "revQ" | "niQ" | "epsTtm" | "revTtm" | "fcfTtm"
+  | "epsCagr3" | "epsCagr5" | "revCagr3" | "revCagr5" | "fcfCagr5"
+  | "opMarginChg" | "grossMarginChg" | "peDiscount" | "expGap";
+interface XMetricDef {
+  id: XMetric;
+  group: "q" | "ttm" | "multi" | "margin" | "value";
+  es: string; en: string; // etiqueta del eje
+  menuEs: string; menuEn: string; // opción del desplegable
+  wordEs: string; wordEn: string; // palabra de los cuadrantes
+  titleEs: string; titleEn: string;
+  unit?: "pp";
+  get: (r: Row) => number | null | undefined;
+}
+const diff = (a?: number, b?: number) => (a !== undefined && b !== undefined ? a - b : undefined);
+const num = (v: unknown): number | undefined => (typeof v === "number" && isFinite(v) ? v : undefined);
+const X_METRICS: XMetricDef[] = [
+  { id: "epsQ", group: "q", es: "Crecimiento del BPA, último trimestre", en: "Earnings Growth, Latest Quarter", menuEs: "BPA", menuEn: "EPS", wordEs: "Beneficio", wordEn: "Earnings", titleEs: "¿Siguen los precios a los beneficios?", titleEn: "Are Stock Prices Following Earnings?", get: (r) => num(r.f.epsQYoY) ?? num(r.f.niQYoY) },
+  { id: "revQ", group: "q", es: "Crecimiento de las ventas, último trimestre", en: "Revenue Growth, Latest Quarter", menuEs: "Ventas", menuEn: "Revenue", wordEs: "Ventas", wordEn: "Sales", titleEs: "¿Siguen los precios a las ventas?", titleEn: "Are Stock Prices Following Revenue?", get: (r) => num(r.f.revQYoY) },
+  { id: "niQ", group: "q", es: "Crecimiento del beneficio neto, último trimestre", en: "Net Income Growth, Latest Quarter", menuEs: "Beneficio neto", menuEn: "Net income", wordEs: "Beneficio", wordEn: "Earnings", titleEs: "¿Siguen los precios a los beneficios?", titleEn: "Are Stock Prices Following Earnings?", get: (r) => num(r.f.niQYoY) },
+  { id: "epsTtm", group: "ttm", es: "Crecimiento del BPA, 12 meses", en: "Earnings Growth, Last 12 Months", menuEs: "BPA", menuEn: "EPS", wordEs: "Beneficio", wordEn: "Earnings", titleEs: "¿Siguen los precios a los beneficios?", titleEn: "Are Stock Prices Following Earnings?", get: (r) => num(r.f.epsTtmYoY) },
+  { id: "revTtm", group: "ttm", es: "Crecimiento de las ventas, 12 meses", en: "Revenue Growth, Last 12 Months", menuEs: "Ventas", menuEn: "Revenue", wordEs: "Ventas", wordEn: "Sales", titleEs: "¿Siguen los precios a las ventas?", titleEn: "Are Stock Prices Following Revenue?", get: (r) => num(r.f.revTtmYoY) },
+  { id: "fcfTtm", group: "ttm", es: "Crecimiento del flujo libre por acción, 12 meses", en: "FCF per Share Growth, Last 12 Months", menuEs: "Flujo libre por acción", menuEn: "FCF per share", wordEs: "Flujo libre", wordEn: "FCF", titleEs: "¿Siguen los precios al flujo de caja?", titleEn: "Are Stock Prices Following Cash Flow?", get: (r) => (r.fin ? undefined : num(r.f.fcfpsTtmYoY)) },
+  { id: "epsCagr3", group: "multi", es: "Crecimiento anual del BPA, 3 años", en: "EPS CAGR, 3 Years", menuEs: "BPA, 3 años", menuEn: "EPS, 3 years", wordEs: "Beneficio", wordEn: "Earnings", titleEs: "¿Siguen los precios a los beneficios?", titleEn: "Are Stock Prices Following Earnings?", get: (r) => num(r.f.epsCagr3) },
+  { id: "epsCagr5", group: "multi", es: "Crecimiento anual del BPA, 5 años", en: "EPS CAGR, 5 Years", menuEs: "BPA, 5 años", menuEn: "EPS, 5 years", wordEs: "Beneficio", wordEn: "Earnings", titleEs: "¿Siguen los precios a los beneficios?", titleEn: "Are Stock Prices Following Earnings?", get: (r) => num(r.f.epsCagr5) },
+  { id: "revCagr3", group: "multi", es: "Crecimiento anual de las ventas, 3 años", en: "Revenue CAGR, 3 Years", menuEs: "Ventas, 3 años", menuEn: "Revenue, 3 years", wordEs: "Ventas", wordEn: "Sales", titleEs: "¿Siguen los precios a las ventas?", titleEn: "Are Stock Prices Following Revenue?", get: (r) => num(r.f.revCagr3) },
+  { id: "revCagr5", group: "multi", es: "Crecimiento anual de las ventas, 5 años", en: "Revenue CAGR, 5 Years", menuEs: "Ventas, 5 años", menuEn: "Revenue, 5 years", wordEs: "Ventas", wordEn: "Sales", titleEs: "¿Siguen los precios a las ventas?", titleEn: "Are Stock Prices Following Revenue?", get: (r) => num(r.f.revCagr5) },
+  { id: "fcfCagr5", group: "multi", es: "Crecimiento anual del flujo libre por acción, 5 años", en: "FCF per Share CAGR, 5 Years", menuEs: "Flujo libre por acción, 5 años", menuEn: "FCF per share, 5 years", wordEs: "Flujo libre", wordEn: "FCF", titleEs: "¿Siguen los precios al flujo de caja?", titleEn: "Are Stock Prices Following Cash Flow?", get: (r) => (r.fin ? undefined : num(r.f.fcfpsCagr5)) },
+  { id: "opMarginChg", group: "margin", es: "Margen operativo frente a hace 3 años (puntos)", en: "Operating Margin vs. 3 Years Ago (pts)", menuEs: "Margen operativo vs. hace 3 años", menuEn: "Operating margin vs. 3 yrs ago", wordEs: "Margen", wordEn: "Margin", titleEs: "¿Siguen los precios a los márgenes?", titleEn: "Are Stock Prices Following Margins?", unit: "pp", get: (r) => diff(num(r.f.opMargin), num(r.f.opMargin3y)) },
+  { id: "grossMarginChg", group: "margin", es: "Margen bruto frente a hace 3 años (puntos)", en: "Gross Margin vs. 3 Years Ago (pts)", menuEs: "Margen bruto vs. hace 3 años", menuEn: "Gross margin vs. 3 yrs ago", wordEs: "Margen", wordEn: "Margin", titleEs: "¿Siguen los precios a los márgenes?", titleEn: "Are Stock Prices Following Margins?", unit: "pp", get: (r) => diff(num(r.f.grossMargin), num(r.f.grossMargin3y)) },
+  { id: "peDiscount", group: "value", es: "Descuento del PER frente a su mediana de 5 años", en: "P/E Discount to Its 5-Year Median", menuEs: "Descuento del PER vs. 5 años", menuEn: "P/E discount vs. 5-yr median", wordEs: "Descuento", wordEn: "Discount", titleEs: "¿Más barata y aun así a la baja?", titleEn: "Cheaper and Still Falling?", get: (r) => (r.peDisc !== null && r.peDisc !== undefined ? -r.peDisc : undefined) },
+  { id: "expGap", group: "value", es: "Crecimiento histórico − crecimiento que descuenta el precio (puntos)", en: "Historical − Priced-in Growth (pts)", menuEs: "Brecha de expectativas (DCF inverso)", menuEn: "Expectations gap (reverse DCF)", wordEs: "Brecha", wordEn: "Gap", titleEs: "¿Descuenta el precio menos de lo que ha crecido?", titleEn: "Is the Price Discounting Less Than Past Growth?", unit: "pp", get: (r) => (r.histG !== null && r.impliedG !== null ? r.histG - r.impliedG : undefined) },
+];
+const X_GROUPS: { id: XMetricDef["group"]; es: string; en: string }[] = [
+  { id: "q", es: "Último trimestre (interanual)", en: "Latest quarter (YoY)" },
+  { id: "ttm", es: "12 meses (interanual)", en: "Last 12 months (YoY)" },
+  { id: "multi", es: "Crecimiento anual compuesto", en: "Compound annual growth" },
+  { id: "margin", es: "Márgenes", en: "Margins" },
+  { id: "value", es: "Valoración", en: "Valuation" },
+];
+const XMETRIC_KEY = "investiando_dip_xmetric";
 type SortKey = "score" | "disc" | "gap" | "dd";
 
 const TEXT = {
@@ -126,15 +169,13 @@ const TEXT = {
     sorts: { score: "Dip Score", disc: "Descuento PER", gap: "Brecha de expectativas", dd: "Caída desde máximo" } as Record<SortKey, string>,
     search: "Filtrar…",
     chartTitle: "Tu selección en el mapa",
-    xq: "Crecimiento del BPA, último trimestre",
-    xttm: "Crecimiento del BPA, 12 meses",
     y: { m1: "Variación del precio, 1 mes", m3: "Variación del precio, 3 meses", m6: "Variación del precio, 6 meses", y1: "Variación del precio, 1 año" } as Record<YWin, string>,
     add: "Añadir valor",
     addPh: "Ticker (p. ej. ABNB)",
     top: "Top 8",
     clear: "Limpiar",
     empty: "Elige acciones en la tabla (casilla de la izquierda) para verlas en el mapa.",
-    noX: "sin dato de BPA",
+    noX: "sin dato",
     cols: { co: "Empresa", score: "Dip Score", pe: "PER vs. su mediana 5 años", hist: "PER 5 años", eps: "BPA trim. / ventas", px: "Precio 3M / desde máx.", exp: "Descuenta / histórico", sig: "Señales" },
     fair: "a PER medio",
     more: "Mostrar más",
@@ -161,15 +202,13 @@ const TEXT = {
     sorts: { score: "Dip Score", disc: "P/E discount", gap: "Expectations gap", dd: "Drawdown" } as Record<SortKey, string>,
     search: "Filter…",
     chartTitle: "Your selection on the map",
-    xq: "Earnings Growth, Latest Quarter",
-    xttm: "Earnings Growth, Last 12 Months",
     y: { m1: "Stock Price Change, Past Month", m3: "Stock Price Change, Past 3 Months", m6: "Stock Price Change, Past 6 Months", y1: "Stock Price Change, Past Year" } as Record<YWin, string>,
     add: "Add stock",
     addPh: "Ticker (e.g. ABNB)",
     top: "Top 8",
     clear: "Clear",
     empty: "Pick stocks in the table (left checkbox) to see them on the map.",
-    noX: "no EPS data",
+    noX: "no data",
     cols: { co: "Company", score: "Dip Score", pe: "P/E vs. its 5-yr median", hist: "P/E, 5 years", eps: "Qtr EPS / sales", px: "Price 3M / from high", exp: "Priced-in / historical", sig: "Signals" },
     fair: "at median P/E",
     more: "Show more",
@@ -257,7 +296,23 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
   const [q, setQ] = useState("");
   const [limit, setLimit] = useState(30);
   const [yWin, setYWin] = useState<YWin>("m3");
-  const [xBasis, setXBasis] = useState<XBasis>("q");
+  const [xMetric, setXMetricState] = useState<XMetric>(() => {
+    try {
+      const v = localStorage.getItem(XMETRIC_KEY);
+      return X_METRICS.some((m) => m.id === v) ? (v as XMetric) : "epsQ";
+    } catch {
+      return "epsQ";
+    }
+  });
+  const setXMetric = (m: XMetric) => {
+    setXMetricState(m);
+    try {
+      localStorage.setItem(XMETRIC_KEY, m);
+    } catch {
+      // sin almacenamiento: no se recuerda
+    }
+  };
+  const xDef = X_METRICS.find((m) => m.id === xMetric) || X_METRICS[0];
   const [howOpen, setHowOpen] = useState(false);
   const [addInput, setAddInput] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
@@ -359,9 +414,9 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
         .map((t) => byT.get(t))
         .filter((r): r is Row => !!r)
         .map((r) => {
-          const xv = xBasis === "q" ? ((r.f.epsQYoY as number | undefined) ?? (r.f.niQYoY as number | undefined)) : (r.f.epsTtmYoY as number | undefined);
+          const xv = xDef.get(r);
           const yv = r.live[yWin];
-          if (xv === undefined || yv === undefined) return null;
+          if (xv === undefined || xv === null || !isFinite(xv) || yv === undefined) return null;
           return {
             t: r.t,
             name: r.name,
@@ -371,7 +426,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
           } as ScatterPoint;
         })
         .filter((p): p is ScatterPoint => !!p),
-    [selection, byT, xBasis, yWin, language],
+    [selection, byT, xDef, yWin, language],
   );
   const noXData = selection.filter((t) => !points.some((p) => p.t === t));
 
@@ -554,13 +609,27 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
           <section className={card}>
             <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 mb-4">
               <div className="flex flex-wrap items-center gap-2">
-                <div data-toggle className="flex bg-theme-input border border-theme-border rounded-xl p-0.5">
-                  {(["q", "ttm"] as XBasis[]).map((b) => (
-                    <button key={b} type="button" aria-pressed={xBasis === b} onClick={() => setXBasis(b)} className={toggleBtn(xBasis === b)}>
-                      {b === "q" ? (es ? "BPA trimestre" : "Qtr EPS") : es ? "BPA 12 meses" : "TTM EPS"}
-                    </button>
-                  ))}
-                </div>
+                <label className="relative flex items-center bg-theme-input border border-theme-border rounded-xl pl-3 pr-8 py-1.5 cursor-pointer">
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-theme-text-muted mr-2 whitespace-nowrap">{es ? "Eje X" : "X axis"}</span>
+                  <select
+                    id="dip-x-metric"
+                    value={xMetric}
+                    onChange={(e) => setXMetric(e.target.value as XMetric)}
+                    className="appearance-none bg-transparent text-xs font-bold text-theme-text-bright outline-none cursor-pointer max-w-[230px] truncate"
+                    aria-label={es ? "Métrica del eje horizontal" : "Horizontal axis metric"}
+                  >
+                    {X_GROUPS.map((g) => (
+                      <optgroup key={g.id} label={es ? g.es : g.en}>
+                        {X_METRICS.filter((m) => m.group === g.id).map((m) => (
+                          <option key={m.id} value={m.id}>
+                            {es ? m.menuEs : m.menuEn}
+                          </option>
+                        ))}
+                      </optgroup>
+                    ))}
+                  </select>
+                  <ChevronDown size={14} className="absolute right-2.5 pointer-events-none text-theme-text-muted" />
+                </label>
                 <div data-toggle className="flex bg-theme-input border border-theme-border rounded-xl p-0.5">
                   {(["m1", "m3", "m6", "y1"] as YWin[]).map((k) => (
                     <button key={k} type="button" aria-pressed={yWin === k} onClick={() => setYWin(k)} className={toggleBtn(yWin === k)}>
@@ -621,13 +690,18 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
                 points={points}
                 language={language}
                 theme={theme}
-                xLabel={xBasis === "q" ? T.xq : T.xttm}
+                xLabel={es ? xDef.es : xDef.en}
+                xWord={es ? xDef.wordEs : xDef.wordEn}
+                xUnit={xDef.unit === "pp" ? "pp" : "%"}
+                title={es ? xDef.titleEs : xDef.titleEn}
                 yLabel={T.y[yWin]}
                 subtitle={`${points.length} ${es ? "empresas" : "companies"} · ${new Date(data!.asOf).toLocaleDateString(es ? "es-ES" : "en-US", { day: "numeric", month: "short", year: "numeric" })}`}
                 onPick={onOpenTicker}
               />
             ) : (
-              <p className="text-center text-sm text-theme-text-muted py-16">{T.empty}</p>
+              <p className="text-center text-sm text-theme-text-muted py-16">
+                {selection.length ? (es ? "Ninguna de las elegidas tiene todavía este dato. Prueba otra métrica." : "None of the selected stocks has this metric yet. Try another one.") : T.empty}
+              </p>
             )}
             {extraRows.length > 0 && (
               <p className="text-[11px] text-theme-text-muted mt-2">
@@ -890,7 +964,7 @@ function GroupPicker({
       <div className="flex flex-col gap-2.5">
         <div>
           <div className="mb-1.5 px-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-theme-text-muted">{es ? "Destacados y ETF temáticos" : "Featured & thematic ETFs"}</div>
-          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
+          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-1.5">
           {featured.map((g) => {
             const on = g.tickers.length > 0 && sameSet(selection, g.tickers);
             const Icon = g.icon;

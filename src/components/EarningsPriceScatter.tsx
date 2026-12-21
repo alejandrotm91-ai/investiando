@@ -21,6 +21,11 @@ interface Props {
   yLabel: string;
   subtitle?: string;
   onPick?: (t: string) => void;
+  title?: string;
+  /** Palabra del eje X para los cuadrantes ("Ventas" → "Ventas ↑, acción ↓") */
+  xWord?: string;
+  /** "pp": el eje X va en puntos (cambio de margen, brecha de crecimiento) */
+  xUnit?: "%" | "pp";
 }
 
 const CX = 5; // % donde la escala X pasa de lineal a logarítmica
@@ -57,7 +62,7 @@ function Logo({ t, size, light }: { t: string; size: number; light: boolean }) {
   );
 }
 
-export default function EarningsPriceScatter({ points, language, theme, xLabel, yLabel, subtitle, onPick }: Props) {
+export default function EarningsPriceScatter({ points, language, theme, xLabel, yLabel, subtitle, onPick, title, xWord, xUnit = "%" }: Props) {
   const es = language === "ES";
   const light = theme === "light";
   const wrap = useRef<HTMLDivElement>(null);
@@ -155,14 +160,17 @@ export default function EarningsPriceScatter({ points, language, theme, xLabel, 
     );
   };
 
+  const xw = xWord || (es ? "Beneficio" : "Earnings");
   const L = es
-    ? { tl: "Beneficio ↓, acción ↑", tr: "Beneficio ↑, acción ↑", bl: "Beneficio ↓, acción ↓", br: narrow ? "Beneficio ↑, acción ↓" : "Beneficio ↑, acción ↓ · zona dip" }
-    : { tl: "Earnings Down, Stock Up", tr: "Earnings Up, Stock Up", bl: "Earnings Down, Stock Down", br: narrow ? "Earnings Up, Stock Down" : "Earnings Up, Stock Down · dip zone" };
+    ? { tl: `${xw} ↓, acción ↑`, tr: `${xw} ↑, acción ↑`, bl: `${xw} ↓, acción ↓`, br: narrow ? `${xw} ↑, acción ↓` : `${xw} ↑, acción ↓ · zona dip` }
+    : { tl: `${xw} Down, Stock Up`, tr: `${xw} Up, Stock Up`, bl: `${xw} Down, Stock Down`, br: narrow ? `${xw} Up, Stock Down` : `${xw} Up, Stock Down · dip zone` };
+  const xu = xUnit === "pp" ? "pp" : "%";
+  const fmtX = (v: number) => (xUnit === "pp" ? `${v > 0 ? "+" : ""}${Math.abs(v) >= 10 ? v.toFixed(0) : v.toFixed(1)} pp` : fmtPct(v));
 
   return (
     <div ref={wrap} className="w-full select-none">
       <div className="text-center mb-2">
-        <h3 className="text-base sm:text-lg font-black text-theme-text-bright">{es ? "¿Siguen los precios a los beneficios?" : "Are Stock Prices Following Earnings?"}</h3>
+        <h3 className="text-base sm:text-lg font-black text-theme-text-bright">{title || (es ? "¿Siguen los precios a los beneficios?" : "Are Stock Prices Following Earnings?")}</h3>
         {subtitle && <p className="text-xs text-theme-text-muted mt-0.5">{subtitle}</p>}
       </div>
       <div className="flex justify-between gap-2 px-1" style={{ paddingLeft: M.l, paddingRight: M.r }}>
@@ -170,14 +178,14 @@ export default function EarningsPriceScatter({ points, language, theme, xLabel, 
         {pill(L.tr, "good")}
       </div>
       <div className="relative" style={{ height: H }}>
-        <svg width={w} height={H} className="absolute inset-0" role="img" aria-label={es ? "Crecimiento del beneficio frente a la variación del precio" : "Earnings growth versus price change"}>
+        <svg width={w} height={H} className="absolute inset-0" role="img" aria-label={`${xLabel} / ${yLabel}`}>
           {/* zona dip: beneficio al alza, acción a la baja */}
           <rect x={geo.zx} y={geo.zy} width={Math.max(0, M.l + PW - geo.zx)} height={Math.max(0, M.t + PH - geo.zy)} fill={C.zone} />
           {geo.xt.map((v) => (
             <g key={`x${v}`}>
               <line x1={geo.px(sl(v, CX))} x2={geo.px(sl(v, CX))} y1={M.t} y2={M.t + PH} stroke={v === 0 ? C.zero : C.grid} strokeDasharray={v === 0 ? "5 4" : undefined} strokeWidth={v === 0 ? 1.4 : 1} />
               <text x={geo.px(sl(v, CX))} y={M.t + PH + 18} textAnchor="middle" fontSize={narrow ? 10 : 11} fill={C.text}>
-                {v === 0 ? "0%" : `${v}%`}
+                {v === 0 ? (xUnit === "pp" ? "0" : "0%") : `${v}${xu}`}
               </text>
             </g>
           ))}
@@ -250,7 +258,7 @@ export default function EarningsPriceScatter({ points, language, theme, xLabel, 
           >
             <div className="flex justify-between gap-3" style={{ color: C.text }}>
               <span>{xLabel}</span>
-              <b className="font-mono" style={{ color: hovered.x >= 0 ? "#10b981" : "#f43f5e" }}>{fmtPct(hovered.x * 100)}</b>
+              <b className="font-mono" style={{ color: hovered.x >= 0 ? "#10b981" : "#f43f5e" }}>{fmtX(hovered.x * 100)}</b>
             </div>
             <div className="flex justify-between gap-3 mt-0.5" style={{ color: C.text }}>
               <span>{yLabel}</span>
