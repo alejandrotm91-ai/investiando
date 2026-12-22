@@ -1547,7 +1547,7 @@ export default function SummaryDashboard({
                   {language === "EN" ? "No data available for this timeframe." : "No hay datos disponibles para este periodo."}
                 </div>
               ) : (
-                <div className="h-[280px] w-full flex flex-col justify-between">
+                <div id="benchmark-plot" className="h-[280px] w-full flex flex-col justify-between">
                   <div className="h-[240px] w-full">
                     <ResponsiveContainer width="100%" height="100%">
                       <ComposedChart data={plotData} margin={{ top: 10, right: 10, left: -15, bottom: 0 }} barCategoryGap="22%">
@@ -1615,7 +1615,7 @@ export default function SummaryDashboard({
                   </div>
 
                   {/* Custom Legend */}
-                  <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-6 pt-3 sm:pt-4 border-t border-slate-800/40">
+                  <div id="benchmark-legend" className="flex flex-wrap items-center justify-center gap-3 sm:gap-6 pt-3 sm:pt-4 border-t border-slate-800/40">
                     {sortedLegendItems.map((item) => (
                       <div key={item.id} className="flex items-center gap-1.5 sm:gap-2">
                         <span className={`w-2 h-2 rounded-full shrink-0 ${item.dotClass}`} />
