@@ -12,11 +12,13 @@ import { dcfPerShare, epsFairValue, FV_RANGES, type DcfScenario, type FvRange } 
 import { expectedAnnualReturn, type ExpectedReturn } from "../utils/expectedReturn";
 import { fetchFinancialsForTickers, getAllCachedFinancials, getFinancials, getStock, getValuation } from "../utils/financialsCache";
 import { CompanyFinancials } from "./CompanyFinancials";
-import { Table, LayoutGrid, Edit, Plus, Trash2, Search, Loader2, Briefcase, PieChart, PieChart as PieChartIcon, TrendingUp, TrendingDown, Sparkles, Activity, Rocket, Target, ChevronDown, ChevronRight, Info, Award, BarChart3, FileText, Percent, Layers, BrainCircuit } from "lucide-react";
+import { Table, LayoutGrid, Edit, Plus, Trash2, Search, Loader2, Briefcase, PieChart, PieChart as PieChartIcon, TrendingUp, TrendingDown, Sparkles, Activity, Rocket, Target, ChevronDown, ChevronRight, Info, Award, BarChart3, FileText, Percent, Layers, BrainCircuit, X } from "lucide-react";
 import { ProBadge } from "./ProUpgrade";
 import { usePhone } from "../lib/useMediaQuery";
 import MobilePositions, { PositionSheet } from "./mobile/MobilePositions";
-import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, LineChart, Line, ReferenceLine, ComposedChart, BarChart, Bar, Cell } from "recharts";
+import { ScoreRing, pct, toneOf } from "./mobile/Lists";
+import PositionDetail from "./PositionDetail";
+import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, LineChart, Line, ReferenceLine, BarChart, Bar, Cell } from "recharts";
 
 import { TICKER_CLASSIFICATION, SECTOR_SUBSECTORS } from "../data/tickerClassification";
 export { TICKER_CLASSIFICATION, SECTOR_SUBSECTORS };
@@ -219,36 +221,6 @@ export const getTypeBadgeConfig = (type: string | undefined | null) => {
   }
 };
 
-const getSectorTextClass = (sector: string): string => {
-  switch (sector) {
-    case "Technology":
-      return "text-emerald-400";
-    case "Communication Services":
-      return "text-blue-400";
-    case "Consumer Discretionary":
-      return "text-amber-400";
-    case "Healthcare":
-      return "text-rose-400";
-    case "Financials":
-      return "text-indigo-400";
-    case "Industrials":
-      return "text-cyan-400";
-    case "Consumer Staples":
-      return "text-pink-400";
-    case "Energy":
-      return "text-orange-400";
-    case "Utilities":
-      return "text-purple-400";
-    case "Materials":
-      return "text-teal-400";
-    case "Cash / USD":
-      return "text-slate-400";
-    default:
-      return "text-emerald-400";
-  }
-};
-
-
 /** Beta de Yahoo de la posición (efectivo = 0); null si no hay dato. Antes, tabla fija o un hash. */
 export const getTickerBeta = (pos: Pick<Position, "isCash"> & { beta?: number | null }): number | null => {
   if (pos.isCash) return 0;
@@ -339,153 +311,6 @@ const formatTotalDividend = (pos: Position, isReadOnly?: boolean): string => {
   return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(total);
 };
 
-// ---------------------------------------------------------------- ficha de la posición (datos reales)
-// Resumen de /api/stock (Yahoo), BPA anual de la SEC (/api/portfolio/financials) con el precio real al
-// cierre de cada ejercicio (/api/chart 10Y mensual) y BPA trimestral ajustado frente al consenso (Yahoo).
-// Sin dato → "—". Antes casi todo salía de un hash del ticker (apertura, 52 semanas, volumen, cap.,
-// dividendo, fecha de resultados, precios por año) o de tablas fijas (MSFT, NVDA).
-
-type StockInfo = {
-  previousClose?: number | null; open?: number | null; fiftyTwoWeekLow?: number | null; fiftyTwoWeekHigh?: number | null;
-  volume?: number | null; avgVolume?: number | null; marketCap?: number | null; beta?: number | null;
-  trailingPE?: number | null; forwardPE?: number | null; pegRatio?: number | null; trailingEps?: number | null; forwardEps?: number | null;
-  targetMeanPrice?: number | null; dividendRate?: number | null; dividendYield?: number | null; nextEarningsDate?: string | null;
-  earningsQuarterly?: { quarter: string; actual: number | null; estimate: number | null }[];
-  earningsNext?: { quarter: string; estimate: number } | null;
-};
-
-const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
-
-const getStockDetails = (
-  position: Position,
-  stock: StockInfo | null,
-  financialsData: { annual: any[]; quarterly: any[] } | null | undefined,
-  priceHistory: { date: string; close: number }[],
-  language: "EN" | "ES" = "ES"
-) => {
-  const upper = position.ticker.toUpperCase();
-  const fmtC = (v: number | null | undefined) =>
-    isNum(v) ? new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", maximumFractionDigits: 2 }).format(v) : "—";
-  const fmtX = (v: number | null | undefined, d = 2) => (isNum(v) ? v.toFixed(d) : "—");
-  const fmtBig = (v: number | null | undefined) =>
-    !isNum(v) || v <= 0 ? "—" : v >= 1e12 ? `${(v / 1e12).toFixed(2)}T` : v >= 1e9 ? `${(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v.toLocaleString("en-US");
-  const getYoY = (curr: number | null, prev: number | null) => {
-    if (!isNum(curr) || !isNum(prev) || prev <= 0) return "—";
-    const diff = ((curr - prev) / prev) * 100;
-    return `${diff >= 0 ? "▲" : "▼"}${Math.abs(diff).toFixed(0)}%`;
-  };
-
-  // Precio real al cierre del ejercicio: último cierre mensual en o antes de la fecha (máx. 45 días antes)
-  const priceAt = (date: string): number | null => {
-    const t = new Date(date).getTime();
-    let best: { t: number; close: number } | null = null;
-    for (const p of priceHistory) {
-      const pt = new Date(p.date).getTime();
-      if (pt <= t + 5 * 86400000 && (!best || pt > best.t)) best = { t: pt, close: p.close };
-    }
-    return best && t - best.t <= 45 * 86400000 ? best.close : null;
-  };
-
-  // Ejercicios con BPA de la SEC (diluido; si no, básico), los 5 más recientes
-  const annuals = [...(financialsData?.annual || [])]
-    .filter((a) => isNum(a?.dilutedEPS ?? a?.basicEPS) && (a.date || a.fiscalDateEnding))
-    .sort((a, b) => String(a.date || a.fiscalDateEnding).localeCompare(String(b.date || b.fiscalDateEnding)))
-    .slice(-5);
-
-  const fundamentals: { year: string; price: string; priceYoY: string; eps: string; epsYoY: string; pe: string; rawPrice: number | null; rawEps: number; isEstimate?: boolean; date?: string }[] = [];
-  annuals.forEach((a, idx) => {
-    const date = String(a.date || a.fiscalDateEnding);
-    const eps = (a.dilutedEPS ?? a.basicEPS) as number;
-    const price = priceAt(date);
-    const prev = idx > 0 ? fundamentals[idx - 1] : null;
-    fundamentals.push({
-      year: date.slice(0, 4),
-      date,
-      price: fmtC(price),
-      priceYoY: prev ? getYoY(price, prev.rawPrice) : "—",
-      eps: fmtC(eps),
-      epsYoY: prev ? getYoY(eps, prev.rawEps) : "—",
-      pe: isNum(price) && eps > 0 ? `${(price / eps).toFixed(1)}x` : "—",
-      rawPrice: price,
-      rawEps: eps,
-    });
-  });
-  // Estimación de analistas para el próximo ejercicio (BPA "forward" de Yahoo)
-  if (fundamentals.length > 0 && isNum(stock?.forwardEps)) {
-    const last = fundamentals[fundamentals.length - 1];
-    fundamentals.push({
-      year: language === "ES" ? "Próx. (E)" : "Next (E)",
-      price: "—",
-      priceYoY: "—",
-      eps: fmtC(stock!.forwardEps),
-      epsYoY: getYoY(stock!.forwardEps as number, last.rawEps),
-      pe: "—",
-      rawPrice: null,
-      rawEps: stock!.forwardEps as number,
-      isEstimate: true,
-    });
-  }
-
-  // CAGR del BPA de la SEC entre el primer y el último ejercicio con BPA positivo
-  const actual = fundamentals.filter((f) => !f.isEstimate);
-  const first = actual.find((f) => f.rawEps > 0);
-  const lastA = actual[actual.length - 1];
-  const years = first && lastA ? Number(lastA.year) - Number(first.year) : 0;
-  const epsCagr = first && lastA && lastA.rawEps > 0 && years > 0 ? (Math.pow(lastA.rawEps / first.rawEps, 1 / years) - 1) * 100 : null;
-
-  const lo = stock?.fiftyTwoWeekLow, hi = stock?.fiftyTwoWeekHigh;
-  const divRate = stock?.dividendRate ?? position.dividendRate ?? null;
-  const divYield = stock?.dividendYield;
-  // Solo si es futura: Yahoo tarda en actualizar la fecha tras publicar resultados
-  const upcomingDate = stock?.nextEarningsDate && new Date(stock.nextEarningsDate).getTime() >= Date.now() - 86400000 ? stock.nextEarningsDate : null;
-  const earningsDate = upcomingDate
-    ? new Date(upcomingDate).toLocaleDateString(language === "EN" ? "en-US" : "es-ES", { day: "numeric", month: "short", year: "numeric" })
-    : "—";
-
-  return {
-    ticker: upper,
-    summary: {
-      prevClose: fmtC(stock?.previousClose),
-      open: fmtC(stock?.open),
-      fiftyTwoWeekRange: isNum(lo) && isNum(hi) ? `${fmtC(lo)} - ${fmtC(hi)}` : "—",
-      volume: fmtBig(stock?.volume),
-      avgVolume: fmtBig(stock?.avgVolume),
-      mktCap: fmtBig(stock?.marketCap),
-      beta: fmtX(stock?.beta ?? position.beta),
-      peRatio: fmtX(stock?.trailingPE ?? position.pe),
-      eps: fmtC(stock?.trailingEps),
-      fwdPe: fmtX(stock?.forwardPE ?? position.fwdPe),
-      pegRatio: fmtX(stock?.pegRatio ?? position.peg),
-      oneYearTarget: fmtC(stock?.targetMeanPrice ?? position.targetMeanPrice),
-      dividendYield: !isNum(divRate) ? "—" : divRate === 0 ? "0.00%" : `${isNum(divYield) ? (divYield * 100).toFixed(2) + "% " : ""}(${fmtC(divRate)})`,
-      earningsDate,
-    },
-    epsCagr: isNum(epsCagr) ? `${epsCagr >= 0 ? "+" : ""}${epsCagr.toFixed(1)}%` : "—",
-    fundamentals,
-  };
-};
-
-/** BPA ajustado por trimestre frente al consenso (Yahoo) y estimación del siguiente. */
-const getEPSData = (stock: StockInfo | null, language: "EN" | "ES") => {
-  const label = (q: string) => {
-    const m = /^(\d)Q(\d{4})$/.exec(q);
-    return m ? `Q${m[1]} '${m[2].slice(-2)}` : q;
-  };
-  const rows: { quarter: string; estimate: number; actual: number | null; beat: boolean | null; diff: number | null; date: string; status: "Beat" | "Miss" | "Upcoming" }[] = [];
-  for (const e of stock?.earningsQuarterly || []) {
-    if (!isNum(e.estimate)) continue;
-    const has = isNum(e.actual);
-    const diff = has ? (e.actual as number) - e.estimate : null;
-    rows.push({ quarter: label(e.quarter), estimate: e.estimate, actual: has ? (e.actual as number) : null, beat: diff === null ? null : diff >= 0, diff: diff === null ? null : Math.abs(diff), date: "", status: diff === null ? "Upcoming" : diff >= 0 ? "Beat" : "Miss" });
-  }
-  if (stock?.earningsNext && isNum(stock.earningsNext.estimate)) {
-    const future = stock.nextEarningsDate && new Date(stock.nextEarningsDate).getTime() >= Date.now() - 86400000;
-    const d = future ? new Date(stock.nextEarningsDate as string).toLocaleDateString(language === "EN" ? "en-US" : "es-ES", { day: "numeric", month: "short" }) : "—";
-    rows.push({ quarter: label(stock.earningsNext.quarter), estimate: stock.earningsNext.estimate, actual: null, beat: null, diff: null, date: d, status: "Upcoming" });
-  }
-  return rows;
-};
-
   const DistancePill = ({ current, target }: { current: number; target: number | null | undefined }) => {
     if (!target) return <span className="text-slate-500">—</span>;
     const distance = ((current - target) / target) * 100;
@@ -501,519 +326,44 @@ const getEPSData = (stock: StockInfo | null, language: "EN" | "ES") => {
     );
   };
 
-function StockDetailPanel({ position, language, onClose, financialsData, embedded }: { position: Position; language: "EN" | "ES"; onClose: () => void; /** Solo el contenido, para la hoja del teléfono */ embedded?: boolean; financialsData?: { annual: any[]; quarterly: any[] } | null }) {
-  const [activeQuarterIndex, setActiveQuarterIndex] = useState<number | null>(null);
-  // Datos reales: cotización y resumen (/api/stock) y cierres mensuales de 10 años (/api/chart)
-  const [stockInfo, setStockInfo] = useState<StockInfo | null>(null);
-  const [priceHistory, setPriceHistory] = useState<{ date: string; close: number }[]>([]);
-  const [finLocal, setFinLocal] = useState<{ annual: any[]; quarterly: any[] } | null>(null);
-  const hasFin = !!financialsData?.annual?.length;
-
+/** Ficha de una posición en ventana (tableta y ordenador). En el teléfono es una hoja: PositionSheet. */
+function PositionModal({ pos, language, score, onClose, onOpenTicker, children }: { pos: Position; language: "EN" | "ES"; score: number | null; onClose: () => void; onOpenTicker?: (t: string) => void; children: React.ReactNode }) {
+  const es = language === "ES";
+  const panel = useRef<HTMLDivElement>(null);
+  const close = useRef(onClose);
+  close.current = onClose;
   useEffect(() => {
-    if (position.isCash) return;
-    let active = true;
-    const t = encodeURIComponent(position.ticker);
-    getStock(position.ticker).then((d) => { if (active && d && !d.isFallback) setStockInfo(d); });
-    // Estados de la SEC si la tabla no los ha pasado (no siempre están cargados para todas las posiciones)
-    if (!hasFin)
-      getFinancials(position.ticker).then((d) => { if (active && d) setFinLocal({ annual: d.annual, quarterly: d.quarterly }); });
-    fetch(`/api/chart/${t}?range=10Y`)
-      .then((r) => (r.ok ? r.json() : []))
-      .then((d) => { if (active && Array.isArray(d)) setPriceHistory(d.filter((x: any) => x?.date && typeof x.close === "number")); })
-      .catch(() => {});
-    return () => {
-      active = false;
-    };
-  }, [position.ticker, position.isCash, hasFin]);
-
-  const dt = getStockDetails(position, stockInfo, hasFin ? financialsData : finLocal, priceHistory, language);
-
-  const epsData = getEPSData(stockInfo, language);
-  // Por defecto, el último trimestre ya publicado
-  const lastReported = epsData.reduce((acc, e, i) => (e.actual !== null ? i : acc), epsData.length - 1);
-  const qIndex = activeQuarterIndex !== null && activeQuarterIndex < epsData.length ? activeQuarterIndex : lastReported;
-  const selectedQ = epsData[qIndex];
-  const showActual = !!selectedQ && selectedQ.actual !== null;
-  const isSelectedQPositive = selectedQ && selectedQ.actual !== null ? selectedQ.actual >= selectedQ.estimate : null;
-
-  const RenderEstimateDot = (props: any) => {
-    const { cx, cy, index } = props;
-    if (cx === undefined || cy === undefined) return null;
-    const isActive = index === qIndex;
-    return (
-      <circle
-        cx={cx}
-        cy={cy}
-        r={6}
-        stroke={isActive ? "#e2e8f0" : "#64748b"}
-        strokeWidth={2}
-        fill="#0b0c16"
-        className="cursor-pointer transition-all"
-        onClick={() => setActiveQuarterIndex(index)}
-      />
-    );
-  };
-
-  const RenderActualDot = (props: any) => {
-    const { cx, cy, payload, index } = props;
-    if (cx === undefined || cy === undefined || payload.actual === null) return null;
-    const isBeat = payload.actual >= payload.estimate;
-    const isActive = index === qIndex;
-    return (
-      <circle
-        cx={cx}
-        cy={cy}
-        r={isActive ? 8 : 7}
-        fill={isBeat ? "#10b981" : "#f43f5e"}
-        stroke={isActive ? "#ffffff" : "none"}
-        strokeWidth={isActive ? 2 : 0}
-        className="cursor-pointer transition-all"
-        onClick={() => setActiveQuarterIndex(index)}
-      />
-    );
-  };
-
-  const CustomXAxisTick = (props: any) => {
-    const { x, y, index } = props;
-    const data = epsData[index];
-    if (!data) return null;
-
-    const isActive = index === qIndex;
-    const isBeat = data.status === "Beat";
-    const isUpcoming = data.status === "Upcoming";
-
-    return (
-      <g transform={`translate(${x},${y})`} className="cursor-pointer" onClick={() => setActiveQuarterIndex(index)}>
-        {/* Quarter Label */}
-        <text
-          x={0}
-          y={15}
-          textAnchor="middle"
-          fill={isActive ? "#ffffff" : "#94a3b8"}
-          className={`text-[11px] transition-all ${isActive ? "font-bold" : "font-semibold"}`}
-        >
-          {data.quarter}
-        </text>
-
-        {/* Beat / Miss Status */}
-        <text
-          x={0}
-          y={30}
-          textAnchor="middle"
-          className="text-[10px] font-bold"
-          fill={isUpcoming ? "#64748b" : isBeat ? "#10b981" : "#f43f5e"}
-        >
-          {isUpcoming ? "—" : language === "ES" ? (isBeat ? "Superó" : "Incumplió") : data.status}
-        </text>
-
-        {/* Diff / Date */}
-        <text
-          x={0}
-          y={43}
-          textAnchor="middle"
-          className="text-[10px] font-mono font-medium"
-          fill={isUpcoming ? "#94a3b8" : isBeat ? "#10b981" : "#f43f5e"}
-        >
-          {isUpcoming ? data.date : `${isBeat ? "+" : "−"}$${data.diff?.toFixed(2)}`}
-        </text>
-      </g>
-    );
-  };
-
-  const tDetails = {
-    EN: {
-      prevClose: "Previous Close",
-      open: "Open",
-      range52: "52wk range",
-      volume: "Volume",
-      avgVolume: "Avg. Volume",
-      mktCap: "Market Cap",
-      beta: "Beta (5Y Monthly)",
-      peTTM: "PE Ratio (TTM)",
-      epsTTM: "EPS (TTM)",
-      fwdPe: "Forward P/E",
-      peg: "PEG Ratio",
-      targetEst: "1y Target Est.",
-      divYield: "Dividend(yield)",
-      earningsDate: "Earnings Date",
-      summary: "SUMMARY",
-      priceChart: "Price chart",
-      fundamentalsByYear: "Fundamentals by year",
-      price: "Price",
-      yoy: "YoY",
-      eps: "EPS",
-      epsCagrLegend: "EPS: diluted, from SEC filings · Price: close at fiscal year-end · E = analyst estimate (Yahoo) · P/E = Price ÷ EPS · EPS vs. consensus: adjusted EPS (Yahoo)"
-    },
-    ES: {
-      prevClose: "Cierre Anterior",
-      open: "Apertura",
-      range52: "Rango 52 semanas",
-      volume: "Volumen",
-      avgVolume: "Volumen Prom.",
-      mktCap: "Cap. de Mercado",
-      beta: "Beta (5Y Mensual)",
-      peTTM: "PER (12 meses)",
-      epsTTM: "BPA (12 meses)",
-      fwdPe: "PER previsto",
-      peg: "Ratio PEG",
-      targetEst: "Obj. 1 Año Est.",
-      divYield: "Rent. dividendo",
-      earningsDate: "Fecha de Reporte",
-      summary: "Resumen",
-      priceChart: "Gráfico de precio",
-      fundamentalsByYear: "Fundamentales por año",
-      price: "Precio",
-      yoy: "YoY",
-      eps: "BPA",
-      epsCagrLegend: "BPA: diluido, de los informes a la SEC · Precio: cierre del ejercicio · E = estimación de analistas (Yahoo) · P/E = Precio ÷ BPA · BPA vs. consenso: BPA ajustado (Yahoo)"
-    }
-  }[language];
-
-  const formatC = (v: number) => {
-    return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(v);
-  };
-
-  const isDailyPositive = position.chgPct >= 0;
-
-  const body = (
-    <>
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        <div className="lg:col-span-5 space-y-4">
-          <div className="flex items-center justify-between border-b border-slate-900/60 pb-1.5">
-            <span className="text-xs font-bold text-slate-500 tracking-wider uppercase font-mono">
-              {tDetails.summary}
-            </span>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-6 gap-y-2 text-xs">
-            <div className="space-y-2">
-              <div className="flex justify-between border-b border-slate-900/30 py-1">
-                <span className="text-slate-400">{tDetails.prevClose}</span>
-                <span className="font-mono text-white font-semibold">{dt.summary.prevClose}</span>
-              </div>
-              <div className="flex justify-between border-b border-slate-900/30 py-1">
-                <span className="text-slate-400">{tDetails.open}</span>
-                <span className="font-mono text-white font-semibold">{dt.summary.open}</span>
-              </div>
-              <div className="flex justify-between border-b border-slate-900/30 py-1 gap-2">
-                <span className="text-slate-400 whitespace-nowrap">{tDetails.range52}</span>
-                <span className="font-mono text-white font-semibold text-[10px] text-right">{dt.summary.fiftyTwoWeekRange}</span>
-              </div>
-              <div className="flex justify-between border-b border-slate-900/30 py-1">
-                <span className="text-slate-400">{tDetails.volume}</span>
-                <span className="font-mono text-white font-semibold">{dt.summary.volume}</span>
-              </div>
-              <div className="flex justify-between border-b border-slate-900/30 py-1">
-                <span className="text-slate-400">{tDetails.avgVolume}</span>
-                <span className="font-mono text-white font-semibold">{dt.summary.avgVolume}</span>
-              </div>
-              <div className="flex justify-between border-b border-slate-900/30 py-1">
-                <span className="text-slate-400">{tDetails.mktCap}</span>
-                <span className="font-mono text-white font-semibold">{dt.summary.mktCap}</span>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <div className="flex justify-between border-b border-slate-900/30 py-1">
-                <span className="text-slate-400">{tDetails.peTTM}</span>
-                <span className="font-mono text-white font-semibold">{dt.summary.peRatio}</span>
-              </div>
-              <div className="flex justify-between border-b border-slate-900/30 py-1">
-                <span className="text-slate-400">{tDetails.epsTTM}</span>
-                <span className="font-mono text-white font-semibold">{dt.summary.eps}</span>
-              </div>
-              <div className="flex justify-between border-b border-slate-900/30 py-1">
-                <span className="text-slate-400">{tDetails.fwdPe}</span>
-                <span className="font-mono text-white font-semibold">{dt.summary.fwdPe}</span>
-              </div>
-              <div className="flex justify-between border-b border-slate-900/30 py-1">
-                <span className="text-slate-400">{tDetails.peg}</span>
-                <span className="font-mono text-white font-semibold">{dt.summary.pegRatio}</span>
-              </div>
-              <div className="flex justify-between border-b border-slate-900/30 py-1">
-                <span className="text-slate-400">{tDetails.targetEst}</span>
-                <span className="font-mono text-white font-semibold">{dt.summary.oneYearTarget}</span>
-              </div>
-              <div className="flex justify-between border-b border-slate-900/30 py-1 whitespace-nowrap gap-4">
-                <span className="text-slate-400 shrink-0">{tDetails.divYield}</span>
-                <span className="font-mono text-white font-semibold text-[10px] sm:text-xs">{dt.summary.dividendYield}</span>
-              </div>
-              <div className="flex justify-between items-center border-b border-slate-900/30 py-1 whitespace-nowrap gap-4">
-                <span className="text-slate-400 shrink-0">{language === "ES" ? "Media 50 d" : "50-day MA"}</span>
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-white font-semibold text-[10px] sm:text-xs">{position.fiftyDayAverage ? formatC(position.fiftyDayAverage) : "—"}</span>
-                  <DistancePill current={position.price} target={position.fiftyDayAverage} />
-                </div>
-              </div>
-              <div className="flex justify-between items-center border-b border-slate-900/30 py-1 whitespace-nowrap gap-4">
-                <span className="text-slate-400 shrink-0">{language === "ES" ? "Media 200 d" : "200-day MA"}</span>
-                <div className="flex items-center gap-2">
-                  <span className="font-mono text-white font-semibold text-[10px] sm:text-xs">{position.twoHundredDayAverage ? formatC(position.twoHundredDayAverage) : "—"}</span>
-                  <DistancePill current={position.price} target={position.twoHundredDayAverage} />
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* EPS Beat/Miss Section */}
-        <div className="lg:col-span-7 space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 border-b border-slate-900/60 pb-1.5">
-            <span className="text-xs font-bold text-slate-500 tracking-wider uppercase font-mono">
-              {language === "ES" ? "BPA vs. consenso" : "EPS vs. consensus"}
-            </span>
-          </div>
-
-          {/* Subheader detail row */}
-          {!selectedQ ? (
-            <div className="text-xs text-slate-500">
-              {stockInfo
-                ? (language === "ES" ? "Yahoo no tiene estimaciones de BPA para esta empresa." : "Yahoo has no EPS estimates for this company.")
-                : (language === "ES" ? "Cargando…" : "Loading…")}
-            </div>
-          ) : (
-            <div className="flex flex-wrap items-center gap-4 text-xs font-semibold text-slate-300 font-mono">
-              <span className="text-sm font-bold text-white uppercase tracking-wider">{selectedQ.quarter}</span>
-              <span className="flex items-center gap-1.5 text-slate-400">
-                <span className="inline-block w-3 h-3 rounded-full border border-slate-500 bg-transparent"></span>
-                {language === "ES" ? "Estimación" : "Estimate"}{" "}
-                <span className="font-mono text-white font-bold">
-                  {selectedQ.estimate >= 0 ? "+" : ""}{selectedQ.estimate.toFixed(2)}
-                </span>
-              </span>
-              {showActual ? (
-                <span className="flex items-center gap-1.5">
-                  <span className={`inline-block w-2.5 h-2.5 rounded-full ${isSelectedQPositive ? "bg-emerald-500" : "bg-rose-500"}`}></span>
-                  {language === "ES" ? "Real" : "Actual"}{" "}
-                  <span className={`font-mono font-bold ${isSelectedQPositive ? "text-emerald-400" : "text-rose-400"}`}>
-                    {selectedQ.actual! >= 0 ? "+" : ""}{selectedQ.actual!.toFixed(2)}
-                  </span>
-                  {selectedQ.estimate !== undefined && (
-                    <span className={`text-[9px] font-black px-1.5 py-0.5 rounded border uppercase ${
-                      selectedQ.actual! >= selectedQ.estimate
-                        ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30"
-                        : "bg-rose-500/20 text-rose-400 border-rose-500/30"
-                    }`}>
-                      {selectedQ.actual! >= selectedQ.estimate ? (language === "ES" ? "Supera" : "Beat") : (language === "ES" ? "No llega" : "Miss")}
-                    </span>
-                  )}
-                </span>
-              ) : (
-                <span className="flex items-center gap-1.5 text-slate-500">
-                  <span className="inline-block w-2.5 h-2.5 rounded-full border border-dashed border-slate-600 bg-transparent"></span>
-                  {language === "ES" ? "Real" : "Actual"} <span className="font-mono font-bold">—</span>
-                </span>
-              )}
-            </div>
-          )}
-
-          <div className="h-60 w-full mt-2" onClick={(e) => e.stopPropagation()}>
-            {!selectedQ ? null : (
-              <ResponsiveContainer width="100%" height="100%">
-                <ComposedChart data={epsData} margin={{ top: 20, right: 35, left: -20, bottom: 45 }}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" opacity={0.3} vertical={false} />
-                  <XAxis
-                    dataKey="quarter"
-                    stroke="#475569"
-                    fontSize={10}
-                    tickLine={false}
-                    tick={<CustomXAxisTick />}
-                    interval={0}
-                    padding={{ left: 45, right: 45 }}
-                  />
-                  <YAxis
-                    stroke="#475569"
-                    fontSize={9}
-                    domain={["auto", "auto"]}
-                    tickLine={false}
-                    tickFormatter={(v) => v.toFixed(2)}
-                  />
-                  <Tooltip
-                    content={({ active, payload }) => {
-                      if (active && payload && payload.length) {
-                        const data = payload[0].payload;
-                        const isUpcoming = data.status === "Upcoming";
-                        const isBeat = data.actual >= data.estimate;
-                        return (
-                          <div className="bg-[#0f111a] border border-slate-800 p-3 rounded-xl text-xs space-y-1 shadow-2xl font-mono text-left">
-                            <p className="font-bold text-white mb-1 uppercase text-[11px] tracking-wide">{data.quarter}</p>
-                            <p className="flex justify-between gap-4 text-slate-400">
-                              <span>{language === "ES" ? "Estimación:" : "Estimate:"}</span>
-                              <span className="text-white font-bold">{data.estimate.toFixed(2)}</span>
-                            </p>
-                            {!isUpcoming ? (
-                              <>
-                                <p className="flex justify-between gap-4 text-slate-400">
-                                  <span>{language === "ES" ? "Real:" : "Actual:"}</span>
-                                  <span className={`font-bold ${isBeat ? "text-emerald-400" : "text-rose-400"}`}>{data.actual.toFixed(2)}</span>
-                                </p>
-                                <p className="flex justify-between gap-4 pt-1 border-t border-slate-900 text-slate-400">
-                                  <span>{language === "ES" ? "Resultado:" : "Result:"}</span>
-                                  <span className={`font-extrabold ${isBeat ? "text-emerald-400" : "text-rose-400"}`}>
-                                    {language === "ES" ? (isBeat ? `Superó (+${data.diff.toFixed(2)})` : `Incumplió (−${data.diff.toFixed(2)})`) : `${data.status} (${isBeat ? "+" : "−"}${data.diff.toFixed(2)})`}
-                                  </span>
-                                </p>
-                              </>
-                            ) : (
-                              <p className="text-slate-500 italic pt-1 border-t border-slate-900">
-                                {language === "ES" ? `Reporte el ${data.date}` : `Reporting on ${data.date}`}
-                              </p>
-                            )}
-                          </div>
-                        );
-                      }
-                      return null;
-                    }}
-                  />
-
-                  {/* Vertical Guideline at active quarter */}
-                  <ReferenceLine x={selectedQ.quarter} stroke="#475569" strokeDasharray="3 3" strokeOpacity={0.8} />
-
-                  {/* Horizontal Guideline at selected quarter's actual/estimate level */}
-                  <ReferenceLine
-                    y={selectedQ.actual !== null ? selectedQ.actual : selectedQ.estimate}
-                    stroke="#475569"
-                    strokeDasharray="3 3"
-                    strokeOpacity={0.6}
-                  />
-
-                  {/* Estimate points line */}
-                  <Line
-                    type="monotone"
-                    dataKey="estimate"
-                    stroke="none"
-                    dot={<RenderEstimateDot />}
-                    activeDot={false}
-                  />
-
-                  {/* Actual points line */}
-                  <Line
-                    type="monotone"
-                    dataKey="actual"
-                    stroke="none"
-                    dot={<RenderActualDot />}
-                    activeDot={false}
-                  />
-                </ComposedChart>
-              </ResponsiveContainer>
-            )}
-          </div>
-        </div>
-      </div>
-
-      <div className="mt-4 space-y-3">
-        <div className="flex items-center justify-between border-b border-slate-900/60 pb-2">
-          <div className="flex items-center gap-2">
-            <Activity className="text-emerald-400" size={14} />
-            <span className="text-xs font-bold text-slate-500 tracking-wider uppercase font-mono">
-              {tDetails.fundamentalsByYear}
-            </span>
-          </div>
-
-          <div className="px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[10px] md:text-xs font-extrabold">
-            {dt.epsCagr} {language === "ES" ? "BPA anual" : "EPS CAGR"}
-          </div>
-        </div>
-
-        {dt.fundamentals.length === 0 && (
-          <p className="text-xs text-slate-500 py-2">
-            {language === "ES" ? "Sin estados financieros de la SEC para esta empresa (o aún cargando)." : "No SEC financial statements for this company (or still loading)."}
-          </p>
-        )}
-        <div className={`overflow-x-auto ${dt.fundamentals.length === 0 ? "hidden" : ""}`}>
-          <table className="w-full text-left text-xs border-collapse min-w-[500px]">
-            <thead>
-              <tr className="border-b border-slate-900/60 text-slate-500 font-bold font-mono uppercase tracking-wider text-[10px]">
-                <th className="py-2 pr-4"></th>
-                {dt.fundamentals.map((f) => (
-                  <th key={f.year} className="py-2 px-3 text-center">{f.year}</th>
-                ))}
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-slate-900/40 font-mono">
-              <tr className="hover:bg-slate-900/20">
-                <td className="py-2.5 pr-4 text-slate-400 font-sans font-medium">{tDetails.price}</td>
-                {dt.fundamentals.map((f, idx) => (
-                  <td key={idx} className="py-2.5 px-3 text-center text-white font-bold">{f.price}</td>
-                ))}
-              </tr>
-              <tr className="hover:bg-slate-900/20 text-[10px] sm:text-xs">
-                <td className="py-2 pr-4 text-slate-500 font-sans">{tDetails.yoy} ({tDetails.price})</td>
-                {dt.fundamentals.map((f, idx) => (
-                  <td key={idx} className={`py-2 px-3 text-center font-bold ${f.priceYoY.startsWith("▲") ? "text-emerald-400" : f.priceYoY.startsWith("▼") ? "text-rose-400" : "text-slate-500"}`}>
-                    {f.priceYoY}
-                  </td>
-                ))}
-              </tr>
-              <tr className="hover:bg-slate-900/20">
-                <td className="py-2.5 pr-4 text-slate-400 font-sans font-medium">{tDetails.eps}</td>
-                {dt.fundamentals.map((f, idx) => (
-                  <td key={idx} className="py-2.5 px-3 text-center text-slate-300">{f.eps}</td>
-                ))}
-              </tr>
-              <tr className="hover:bg-slate-900/20 text-[10px] sm:text-xs">
-                <td className="py-2 pr-4 text-slate-500 font-sans">{tDetails.yoy} ({tDetails.eps})</td>
-                {dt.fundamentals.map((f, idx) => (
-                  <td key={idx} className={`py-2 px-3 text-center font-bold ${f.epsYoY.startsWith("▲") ? "text-emerald-400" : f.epsYoY.startsWith("▼") ? "text-rose-400" : "text-slate-500"}`}>
-                    {f.epsYoY}
-                  </td>
-                ))}
-              </tr>
-              <tr className="hover:bg-slate-900/20">
-                <td className="py-2.5 pr-4 text-slate-400 font-sans font-medium">P/E</td>
-                {dt.fundamentals.map((f, idx) => (
-                  <td key={idx} className="py-2.5 px-3 text-center text-slate-300">{f.pe}</td>
-                ))}
-              </tr>
-            </tbody>
-          </table>
-        </div>
-
-      </div>
-    </>
-  );
-  if (embedded) return <div className="ps-more">{body}</div>;
-
+    const back = document.activeElement as HTMLElement | null;
+    const key = (e: KeyboardEvent) => e.key === "Escape" && close.current();
+    window.addEventListener("keydown", key);
+    panel.current?.focus({ preventScroll: true });
+    return () => { window.removeEventListener("keydown", key); back?.focus?.({ preventScroll: true }); };
+  }, []);
+  const sector = getTickerSector(pos.ticker, pos.isCash);
   return (
-    <div
-      className="dk-sheet fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 md:p-6 overflow-y-auto"
-      onClick={onClose}
-    >
-      <div
-        className="bg-[#0b0c16] border border-slate-800 rounded-2xl p-4 md:p-5 shadow-2xl relative text-left w-full max-w-4xl my-auto max-h-[92vh] overflow-y-auto select-text scrollbar-thin scrollbar-thumb-slate-800 scrollbar-track-transparent"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <button
-          onClick={onClose}
-          className="absolute top-4 right-4 text-slate-500 hover:text-slate-300 text-sm w-7 h-7 flex items-center justify-center rounded-full border border-slate-800 hover:border-slate-700 bg-slate-900/60 transition-all cursor-pointer z-10"
-        >
-          ✕
-        </button>
-
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-900 pb-2 mb-3">
-        <div className="flex items-center gap-3">
-          <CompanyLogo ticker={position.ticker} name={position.name} isCash={position.isCash} size="lg" />
-          <span className="text-lg md:text-xl font-display font-bold text-white tracking-wide">
-            {position.ticker}
-          </span>
-          <span className={`px-2 py-0.5 rounded-full text-[9px] md:text-[10px] font-bold bg-slate-900 border border-slate-800 ${getSectorTextClass(getTickerSector(position.ticker, position.isCash))}`}>
-            {language === "EN" ? getTickerSector(position.ticker, position.isCash) : getSectorSpanish(getTickerSector(position.ticker, position.isCash))}
-          </span>
-          <span className="text-xs md:text-sm text-slate-400 font-medium">
-            {position.name}
-          </span>
-        </div>
-
-        <div className="text-right sm:pr-12">
-          <div className="text-base md:text-lg font-display font-bold text-white">
-            {formatC(position.price)}
+    <div className="dk-sheet ps-back" onClick={onClose}>
+      <div className="ps-modal" ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label={pos.ticker} onClick={(e) => e.stopPropagation()}>
+        <header className="ps-head">
+          <CompanyLogo ticker={pos.ticker} name={pos.name} size="lg" />
+          <div>
+            <h2>{pos.ticker}</h2>
+            <p>{pos.name}{sector !== "Other" ? ` · ${es ? getSectorSpanish(sector) : sector}` : ""}</p>
           </div>
-        </div>
+          <div className="ps-head-price">
+            <b>{new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(pos.price)}</b>
+            <span className="mr-pill" data-tone={toneOf(pos.chgPct)}>{pct(pos.chgPct)}</span>
+          </div>
+          {score !== null && <ScoreRing score={score} size={44} />}
+          {onOpenTicker && (
+            <button type="button" className="ps-open" onClick={() => { onClose(); onOpenTicker(pos.ticker); }}>
+              {es ? "Análisis completo" : "Full analysis"}
+            </button>
+          )}
+          <button type="button" className="dk-icon" onClick={onClose} aria-label={es ? "Cerrar" : "Close"}><X size={18} /></button>
+        </header>
+        {children}
       </div>
-
-      {body}
     </div>
-  </div>
   );
 }
 
@@ -4360,28 +3710,15 @@ export default function HoldingsTable({
         (() => {
           const pos = sortedPositions.find(p => p.ticker === selectedTicker);
           if (!pos || pos.isCash) return null;
-          if (phone)
-            return (
-              <PositionSheet
-                pos={pos}
-                language={language}
-                onClose={() => setSelectedTicker(null)}
-                onOpenTicker={onOpenTicker}
-                scored={scoredRowsMap.get(pos.ticker.toUpperCase())}
-                valuation={valuationByTicker[pos.ticker.toUpperCase()]}
-                activity={showActivity ? activityOfPos(pos.ticker) : undefined}
-              >
-                <StockDetailPanel embedded position={pos} language={language} onClose={() => setSelectedTicker(null)} financialsData={effectiveFinancialsMap[pos.ticker.toUpperCase()]} />
-              </PositionSheet>
-            );
-          return (
-            <StockDetailPanel
-              position={pos}
-              language={language}
-              onClose={() => setSelectedTicker(null)}
-              financialsData={effectiveFinancialsMap[pos.ticker.toUpperCase()]}
-            />
+          const score = scoredRowsMap.get(pos.ticker.toUpperCase())?.scores?.balanced ?? null;
+          const activity = showActivity ? activityBadge(activityOfPos(pos.ticker), language)?.title : null;
+          const close = () => setSelectedTicker(null);
+          const detail = (
+            <PositionDetail position={pos} language={language} financialsData={finOf(pos.ticker.toUpperCase())} dividend={getDividendPerShare(pos)} activity={activity} dcfScenario={dcfScenario} fvRange={fvRange} />
           );
+          return phone
+            ? <PositionSheet pos={pos} language={language} score={score} onClose={close} onOpenTicker={onOpenTicker}>{detail}</PositionSheet>
+            : <PositionModal pos={pos} language={language} score={score} onClose={close} onOpenTicker={onOpenTicker}>{detail}</PositionModal>;
         })()
       )}
 

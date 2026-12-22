@@ -259,39 +259,16 @@ export default function MobilePositions(p: Props) {
   );
 }
 
-/** Detalle de una posición en una hoja: tus cifras, la valoración y, debajo, la ficha del valor. */
-export function PositionSheet({
-  pos, language, onClose, onOpenTicker, scored, valuation, activity, children,
-}: {
+/** Detalle de una posición en una hoja: cuánto vale, la ficha (PositionDetail) y el acceso a Stock Explorer. */
+export function PositionSheet({ pos, language, score, onClose, onOpenTicker, children }: {
   pos: Position;
   language: Lang;
+  score: number | null;
   onClose: () => void;
   onOpenTicker?: (t: string) => void;
-  scored?: any;
-  valuation?: { dcf: number | null; fv: number | null } | null;
-  activity?: string;
   children?: React.ReactNode;
 }) {
   const es = language === "ES";
-  const d = getAnalystData(pos);
-  const div = getDividendPerShare(pos);
-  const score = scored?.scores?.balanced ?? null;
-  const act = activityBadge(activity, language);
-  const facts: [string, React.ReactNode, (number | null)?][] = [
-    [es ? "Acciones" : "Shares", pos.shares.toLocaleString("en-US", { maximumFractionDigits: 4 })],
-    [es ? "Costo medio" : "Average cost", money(pos.avgCost, { cents: true })],
-    [es ? "Hoy" : "Today", `${money(pos.dailyPnL, { sign: true })} (${pct(pos.chgPct)})`, pos.dailyPnL],
-    [es ? "Ganancia total" : "Total return", `${money(pos.returnAmt, { sign: true })} (${pct(pos.returnPct, 1)})`, pos.returnAmt],
-    [es ? "Peso en la cartera" : "Portfolio weight", `${pos.weight.toFixed(1)}%`],
-    [es ? "Dividendo al año" : "Yearly dividend", div === null ? "—" : `${money(div * pos.shares, { cents: true })} (${((div / (pos.price || 1)) * 100).toFixed(2)}%)`],
-    ...(act ? [[es ? "Último 13F" : "Latest 13F", act.title] as [string, React.ReactNode]] : []),
-  ];
-  const targets: [string, number | null | undefined][] = [
-    [es ? "Objetivo medio" : "Average target", d.avgTarget],
-    [es ? "Objetivo alto" : "High target", d.highTarget],
-    ...(valuation?.dcf ? [["DCF", valuation.dcf] as [string, number]] : []),
-    ...(valuation?.fv ? [[es ? "Valor razonable" : "Fair value", valuation.fv] as [string, number]] : []),
-  ];
   return (
     <Sheet onClose={onClose} label={pos.ticker}>
       <header className="ps-head">
@@ -304,31 +281,17 @@ export function PositionSheet({
       </header>
       <div className="ps-big">
         <b>{money(pos.mktValue, { cents: pos.mktValue < 1e6 })}</b>
-        <span className="mr-pill" data-tone={toneOf(pos.chgPct)}>{pct(pos.chgPct)}</span>
+        <span>{es ? "a" : "at"} {money(pos.price, { cents: true })}</span>
       </div>
-      <dl className="ps-facts">
-        {facts.map(([l, v, t]) => (
-          <div key={l}><dt>{l}</dt><dd data-tone={t === undefined ? undefined : toneOf(t)}>{v}</dd></div>
-        ))}
-      </dl>
-      {targets.some(([, v]) => v) && (
-        <dl className="ps-targets">
-          {targets.filter(([, v]) => v).map(([l, v]) => (
-            <div key={l}>
-              <dt>{l}</dt>
-              <dd>{money(v as number, { cents: (v as number) < 1000 })}</dd>
-              <span data-tone={toneOf(upside(v, pos.price))}>{pct(upside(v, pos.price), 1)}</span>
-            </div>
-          ))}
-        </dl>
-      )}
-      {onOpenTicker && (
-        <button type="button" className="ms-cta" onClick={() => { onOpenTicker(pos.ticker); onClose(); }}>
-          {es ? "Ver análisis completo" : "Open full analysis"}
-          <ArrowUpRight size={18} />
-        </button>
-      )}
       {children}
+      {onOpenTicker && (
+        <div className="ps-cta">
+          <button type="button" className="ms-cta" onClick={() => { onOpenTicker(pos.ticker); onClose(); }}>
+            {es ? "Ver análisis completo" : "Open full analysis"}
+            <ArrowUpRight size={18} />
+          </button>
+        </div>
+      )}
     </Sheet>
   );
 }

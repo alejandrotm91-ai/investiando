@@ -339,6 +339,12 @@ async function getHistoricalData(
 const MAX_HOLDINGS = 250;
 const MAX_FIN_TICKERS = 10;
 const MAX_CHART_TICKERS = 40;
+/** Reparto anual por participación de un fondo o ETF: rentabilidad × precio (null si Yahoo no la da). */
+const fundDividendRate = (sd: any, price: number | null | undefined): number | null => {
+  const y = typeof sd?.yield === "number" ? sd.yield : sd?.yield?.raw;
+  return typeof y === "number" && y > 0 && typeof price === "number" && price > 0 ? Math.round(y * price * 1e4) / 1e4 : null;
+};
+
 const RANGES = new Set(["1D", "1W", "1M", "3M", "6M", "YTD", "1Y", "5Y", "10Y", "ALL"]);
 const numOr = (v: any, d = 0) => { const n = Number(v); return Number.isFinite(n) ? n : d; };
 
@@ -1467,8 +1473,11 @@ export function registerLegacyRoutes(app: LegacyApp) {
                 var hasSummary = !!summary;
                 // Piotroski es una prueba de empresa: en un fondo o ETF no tiene sentido (sale una cifra sin base).
                 var pScore: number | null = q.quoteType === "ETF" || q.quoteType === "MUTUALFUND" ? null : calculatePiotroskiScoreFromSummary(summary, q);
+                // Fondos: Yahoo da el reparto como rentabilidad (yield) y deja el importe por acción en 0 o vacío
+                if ((q.quoteType === "ETF" || q.quoteType === "MUTUALFUND") && !dividendRate)
+                  dividendRate = fundDividendRate(summary?.summaryDetail, priceInfo.regularMarketPrice || priceInfo.price);
                 // Con resumen de Yahoo y sin dividendo en él, la empresa no reparte: 0 (no "sin dato")
-                if (dividendRate === null && summary?.summaryDetail && !q.dividendRate && !q.trailingAnnualDividendRate) dividendRate = 0;
+                else if (dividendRate === null && summary?.summaryDetail && !q.dividendRate && !q.trailingAnnualDividendRate) dividendRate = 0;
               } catch (summaryErr: any) {
                 console.log(`[Summary Detail] Sin resumen de Yahoo para ${yahooTicker}: ${summaryErr?.message || summaryErr}`);
                 var priceInfo = extractPriceAndQuoteData(q);
@@ -2394,7 +2403,9 @@ export function registerLegacyRoutes(app: LegacyApp) {
       };
 
       // Dividends & Earnings
-      const dividendRate = getVal(sd.dividendRate) ?? getVal(sd.trailingAnnualDividendRate) ?? getVal(q?.dividendRate) ?? null;
+      const isFundQuote = q?.quoteType === "ETF" || q?.quoteType === "MUTUALFUND";
+      const paidRate = getVal(sd.dividendRate) ?? getVal(sd.trailingAnnualDividendRate) ?? getVal(q?.dividendRate) ?? null;
+      const dividendRate = isFundQuote && !paidRate ? fundDividendRate(sd, price) : paidRate;
       const dividendYield = getVal(sd.dividendYield) ?? getVal(sd.trailingAnnualDividendYield) ?? (dividendRate && price > 0 ? (dividendRate / price) : null);
       const payoutRatio = getVal(sd.payoutRatio) ?? null;
       const rawExDate = getVal(sd.exDividendDate) ?? getVal(ce.exDividendDate);

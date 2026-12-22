@@ -367,6 +367,8 @@ button[aria-selected="true"] > .dk-cmd-go { opacity: 1; }
 }
 @media (min-width: 1024px) {
   /* ventanas: papel, línea fina y una sombra suave */
+  /* la ficha de una posición lleva tarjetas dentro: su fondo es el papel */
+  .dk-sheet > .ps-modal { background: var(--m-ground) !important; }
   .dk-sheet > div, .m-sheet > :last-child:is([class*="max-w"]) { border: 1px solid var(--m-line) !important; border-radius: 20px !important; background: var(--m-surface) !important; box-shadow: var(--dk-shadow) !important; color: var(--m-ink) !important; }
   .m-sheet, .dk-sheet { background-color: rgba(20, 17, 10, 0.42) !important; backdrop-filter: none !important; }
   html.dark :is(.m-sheet, .dk-sheet) { background-color: rgba(0, 0, 0, 0.62) !important; }
@@ -382,12 +384,6 @@ button[aria-selected="true"] > .dk-cmd-go { opacity: 1; }
   #superinvestors-table :is(th, td):is(:nth-child(3), :nth-child(8)) { display: none !important; }
   #superinvestors-table td:nth-child(7) > div { flex-wrap: nowrap !important; max-width: none !important; }
   #superinvestors-table td:nth-child(7) > div > span:nth-child(n + 4):not(:last-child) { display: none !important; }
-  /* ficha de una posición: el resumen con sitio para sus dos columnas */
-  .dk-sheet .lg\:col-span-5 { grid-column: span 6 / span 6 !important; }
-  .dk-sheet .lg\:col-span-7 { grid-column: span 6 / span 6 !important; }
-  .dk-sheet .lg\:col-span-5 .grid { column-gap: 20px !important; }
-  .dk-sheet .lg\:col-span-5 span:is([class*="bg-emerald-500/1"], [class*="bg-rose-500/1"]) { padding: 0 !important; border: 0 !important; background: none !important; }
-  .dk-sheet .lg\:col-span-5 .whitespace-nowrap { gap: 8px !important; }
 }
 
 @media (min-width: 768px) {
