@@ -518,14 +518,8 @@ export function scoreDip(
   const E = impliedG !== null && histG !== null ? clamp(50 + (histG - impliedG) * 300, 0, 100) : null;
 
   const comps = { P: Pr, H: h?.score ?? null, E };
-  let wsum = 0, ssum = 0;
-  for (const k of Object.keys(DIP_WEIGHTS) as (keyof typeof DIP_WEIGHTS)[]) {
-    const v = comps[k];
-    if (v === null) continue;
-    wsum += DIP_WEIGHTS[k];
-    ssum += v * DIP_WEIGHTS[k];
-  }
-  const raw = wsum ? ssum / wsum : 0;
+  // Un pilar sin dato cuenta como neutral: repartir su peso inflaría la nota de una empresa barata sin salud conocida
+  const raw = (Object.keys(DIP_WEIGHTS) as (keyof typeof DIP_WEIGHTS)[]).reduce((a, k) => a + DIP_WEIGHTS[k] * (comps[k] ?? 50), 0);
 
   // --- Riesgo de trampa de valor
   const gq = f.epsQYoY ?? f.niQYoY;

@@ -170,17 +170,17 @@ async function smartMoney(db: D1Database): Promise<Map<string, { name: string; a
 
 /** Salud y valoración frente al sector de cada empresa (la misma nota que en el resto de la app). */
 type Health = { score: number | null; valuation: number | null; debtBrake: boolean };
+const SAME_COMPANY: Record<string, string> = { GOOG: "GOOGL", "BRK-A": "BRK-B" }; // la referencia solo tiene una clase
 let healthMemo: { version: number; map: Map<string, Health> } | null = null;
 async function healthScores(tickers: string[], waitUntil: (p: Promise<unknown>) => void): Promise<Map<string, Health>> {
   await ensureServerScoreBenchmarks(waitUntil).catch(() => null);
   const version = getScoreBenchmarkVersion();
   if (healthMemo?.version !== version) healthMemo = { version, map: new Map() };
   const { map } = healthMemo;
-  // Solo las que faltan: puntuar las ~420 empresas de la referencia cuesta unos 50 ms de CPU
-  const todo = tickers.filter((t) => !map.has(t) && getBenchmark(t));
-  for (const r of buildScores(todo.map((t) => getRawFeatures(t, t, getBenchmark(t)!.sector || "")))) {
-    map.set(normTicker(r.symbol), { score: r.scores.balanced, valuation: r.factors.valuation, debtBrake: !!r.debtBrake });
-  }
+  const todo = tickers.filter((t) => !map.has(t) && getBenchmark(SAME_COMPANY[t] ?? t));
+  buildScores(todo.map((t) => getRawFeatures(SAME_COMPANY[t] ?? t, t, ""))).forEach((r, i) => {
+    map.set(todo[i], { score: r.scores.balanced, valuation: r.factors.valuation, debtBrake: !!r.debtBrake });
+  });
   return map;
 }
 

@@ -610,7 +610,7 @@ Mide si el negocio es bueno, estable y crece, comparado con las empresas de su s
 
 Ordena las empresas que han caído y cotizan por debajo de lo habitual en ellas, separando los dips sanos de las posibles trampas de valor. Cálculo en `scoreDip` (`src/worker/dipCore.ts`); la explicación que ve el usuario, en `src/components/DipScoreWhy.tsx`.
 
-**Dip Score = Precio 45 % + Salud del negocio 35 % + Expectativas 20 % − riesgo de trampa (0-45)**, entre 0 y 100 (`DIP_WEIGHTS`, `RISK_POINTS`). Un pilar sin dato no cuenta y su peso se reparte. Colores: la escala de §13 (65 / 50 / 35).
+**Dip Score = Precio 45 % + Salud del negocio 35 % + Expectativas 20 % − riesgo de trampa (0-45)**, entre 0 y 100 (`DIP_WEIGHTS`, `RISK_POINTS`). Un pilar sin dato cuenta como neutral (50). Colores: la escala de §13 (65 / 50 / 35).
 
 **En dip** (`isDip`): ≥ 10 % bajo su máximo de 52 semanas y ≥ 10 % de recorrido hasta su valoración habitual, con dos múltiplos o más que la den.
 
@@ -643,9 +643,9 @@ Ordena las empresas que han caído y cotizan por debajo de lo habitual en ellas,
 | | Peor quintil → mejor | 8 mejores de cada fecha |
 |---|---|---|
 | Fórmula anterior | 26 / 23 / 18 / 19 / 25 % | 29 % |
-| Fórmula actual | 40 / 34 / 25 / 21 / 19 % | 23 % |
+| Fórmula actual | 41 / 34 / 25 / 22 / 18 % | 23 % |
 
-- Por nº de señales (0, 1, 2, 3, 4+): 13 / 19 / 27 / 39 / 59 %, con el mismo orden en 2019-2022 y 2022-2025. Por nota (< 35, 35-50, 50-65, ≥ 65): 40 / 29 / 20 / 20 %.
+- Por nº de señales (0, 1, 2, 3, 4+): 13 / 19 / 27 / 39 / 59 %, con el mismo orden en 2019-2022 y 2022-2025. Por nota (< 35, 35-50, 50-65, ≥ 65): 41 / 29 / 20 / 19 %.
 - La fórmula anterior (valoración 35, impulso 20, calidad 15, expectativas 15, caída 15) premiaba la caída: a más caída, más desplomes del EBIT (42 % con −40 % o más, 6 % con menos del 5 %) y más caídas posteriores. Tampoco funcionaba el descuento del PER solo: con más de un 35 % bajo su mediana, el BPA cayó un 26 % (mediana) al año siguiente y solo el 4 % de las acciones llegó al precio "a PER medio".
 - **Límites**: los pesos y umbrales se eligieron mirando estos mismos datos, así que fuera de ellos el resultado será algo peor. No predice rentabilidad: en todas las bandas la mitad de los dips, más o menos, bate a su sector a 12 meses. `fairPrice` no es un objetivo: con más de un 33 % de descuento, el 9 % estaba en ese precio un año después (37 % con un descuento del 10-20 %).
 

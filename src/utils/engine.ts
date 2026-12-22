@@ -80,13 +80,12 @@ const rankValue = (r: RawFeatures, m: Metric): number | null =>
  * de la métrica. Percentil y no z-score: varias métricas son muy asimétricas (PER, cobertura) y con la
  * media la empresa del medio no salía en 50.
  */
-function percentile(r: RawFeatures, peers: RawFeatures[], m: Metric): number | null {
-  const v = rankValue(r, m);
+function percentile(v: number | null, peers: (number | null)[], self: number | undefined, m: Metric): number | null {
   if (v === null) return null;
   let n = 1, below = 0, equal = 1;
-  for (const p of peers) {
-    const x = rankValue(p, m);
-    if (x === null) continue;
+  for (let i = 0; i < peers.length; i++) {
+    const x = peers[i];
+    if (x === null || i === self) continue;
     n++;
     if (x < v) below++;
     else if (x === v) equal++;
@@ -142,11 +141,11 @@ export function buildScores(rows: RawFeatures[]): ScoredRow[] {
     const same = benchGroups.get(g) ?? [];
     const peers = same.length >= MIN_SECTOR_N ? same : bench;
     const universe: RawFeatures[] = peers.map((b) => ({ symbol: b.symbol.toUpperCase(), name: b.symbol, sector: b.sector || g, ...b.metrics, ...(b.flags || {}) }));
-    // Cada empresa se mide frente a los comparables, no frente a las demás de la lista
-    for (const r of group) {
-      const sym = r.symbol.toUpperCase();
-      const others = universe.filter((u) => u.symbol !== sym);
-      for (const [m, acc] of subs) acc.set(r.symbol, percentile(r, others, m));
+    // Cada empresa se mide frente a los comparables (sin ella misma), no frente a las demás de la lista
+    const index = new Map(universe.map((u, i) => [u.symbol, i]));
+    for (const [m, acc] of subs) {
+      const values = universe.map((u) => rankValue(u, m));
+      for (const r of group) acc.set(r.symbol, percentile(rankValue(r, m), values, index.get(r.symbol.toUpperCase()), m));
     }
   }
 

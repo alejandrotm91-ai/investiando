@@ -481,7 +481,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
           const v = r.comps[k];
           return (
             <span key={k} className="h-1.5 w-[18px] rounded-full overflow-hidden" style={{ background: light ? "#ebe7dd" : "rgba(148,163,184,0.18)" }}>
-              <span className="block h-full rounded-full" style={{ width: `${v ?? 0}%`, background: scoreColor(v ?? 0) }} />
+              <span className="block h-full rounded-full" style={{ width: `${v ?? 50}%`, background: typeof v === "number" ? scoreColor(v) : light ? "#cfc9ba" : "#475569" }} />
             </span>
           );
         })}
@@ -576,7 +576,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
                   ["Salud del negocio · 35 %", "El mismo score de salud que ves en el resto de la app: calidad, estabilidad y crecimiento comparados con las empresas de su sector, con el freno por deuda."],
                   ["Expectativas · 20 %", "DCF inverso: qué crecimiento anual descuenta el precio (10 años, descuento del 9 %, 2,5 % a perpetuidad) sobre el flujo libre menos la remuneración en acciones, frente al que ha tenido la empresa. Si el margen está muy por encima de lo normal, se parte de un beneficio rebajado."],
                   ["Riesgo de trampa · resta hasta 45", "Ocho señales: ventas cayendo, beneficio cayendo, beneficio en máximos, PER menor que 9, caída sin freno, negocio cíclico, poca caja y descuento extremo. Una resta 8 puntos; dos, 20; tres, 35; cuatro o más, 45."],
-                  ["Cómo se ha comprobado", "Con las empresas que estaban en el S&P 500 en cada trimestre de 2019 a 2025, usando solo lo que se sabía entonces. En los dips con nota menor que 35, el beneficio operativo se hundió más de un 30 % al año siguiente en 40 de cada 100; con 65 o más, en 20. La nota separa los dips sanos de los frágiles; no predice cuál subirá más."],
+                  ["Cómo se ha comprobado", "Con las empresas que estaban en el S&P 500 en cada trimestre de 2019 a 2025, usando solo lo que se sabía entonces. En los dips con nota menor que 35, el beneficio operativo se hundió más de un 30 % al año siguiente en 41 de cada 100; con 65 o más, en 19. La nota separa los dips sanos de los frágiles; no predice cuál subirá más."],
                 ]
               : [
                   ["What counts as a dip", "A stock at least 10% below its 52-week high that would need to rise 10% or more to return to the multiples it usually trades at, with two or more multiples confirming it."],
@@ -584,7 +584,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
                   ["Business health · 35%", "The same health score you see across the app: quality, stability and growth compared with companies in its sector, with the debt brake."],
                   ["Expectations · 20%", "Reverse DCF: the annual growth the price implies (10 years, 9% discount rate, 2.5% terminal) on free cash flow minus stock comp, versus the company's track record. If margins are far above normal, it starts from reduced earnings."],
                   ["Trap risk · subtracts up to 45", "Eight signals: falling sales, falling earnings, peak earnings, P/E under 9, still falling, cyclical business, low cash conversion and extreme discount. One subtracts 8 points; two, 20; three, 35; four or more, 45."],
-                  ["How it was tested", "With the companies in the S&P 500 at each quarter from 2019 to 2025, using only what was known then. In dips scoring under 35, operating income fell more than 30% the following year in 40 out of 100; at 65 or more, in 20. The score separates healthy dips from fragile ones; it doesn't predict which will rise most."],
+                  ["How it was tested", "With the companies in the S&P 500 at each quarter from 2019 to 2025, using only what was known then. In dips scoring under 35, operating income fell more than 30% the following year in 41 out of 100; at 65 or more, in 19. The score separates healthy dips from fragile ones; it doesn't predict which will rise most."],
                 ]
             ).map(([h, b]) => (
               <div key={h}>

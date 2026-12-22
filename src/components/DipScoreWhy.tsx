@@ -77,7 +77,6 @@ export default function DipScoreWhy({ r, language, light }: { r: DipScoreRow; la
   const es = language === "ES";
   if (r.comps.P === undefined) return null; // respuesta guardada de la versión anterior
   const parts = DIP_PARTS.map((p) => ({ ...p, v: r.comps[p.k] ?? null }));
-  const known = parts.filter((p) => p.v !== null).reduce((a, p) => a + p.w, 0) || 100;
   const traps = r.flags.filter((k) => SIGNALS[k]?.kind === "trap");
   const n = traps.length;
   const rate = TRAP_RATE[Math.min(n, 4)];
@@ -114,14 +113,14 @@ export default function DipScoreWhy({ r, language, light }: { r: DipScoreRow; la
             <div key={p.k}>
               <div className="flex items-baseline justify-between gap-3">
                 <span className="font-semibold text-theme-text-bright">
-                  {es ? p.es : p.en} <span className="font-normal text-theme-text-muted">{p.v === null ? "" : `× ${Math.round((p.w / known) * 100)}${es ? " %" : "%"}`}</span>
+                  {es ? p.es : p.en} <span className="font-normal text-theme-text-muted">× {p.w}{es ? " %" : "%"}</span>
                 </span>
                 <span className="font-bold tabular-nums" style={{ color: p.v === null ? undefined : dipColor(p.v, light) }}>{p.v ?? (es ? "sin dato" : "no data")}</span>
               </div>
               <span className="block h-1.5 rounded-full overflow-hidden my-1.5" style={{ background: track }}>
-                <span className="block h-full rounded-full" style={{ width: `${p.v ?? 0}%`, background: dipColor(p.v ?? 0, light) }} />
+                <span className="block h-full rounded-full" style={{ width: `${p.v ?? 50}%`, background: p.v === null ? (light ? "#cfc9ba" : "#475569") : dipColor(p.v, light) }} />
               </span>
-              {p.v !== null && <p className="text-theme-text-muted leading-snug">{text(p.k)}</p>}
+              <p className="text-theme-text-muted leading-snug">{p.v !== null ? text(p.k) : es ? "Cuenta como neutral (50)." : "Counts as neutral (50)."}</p>
             </div>
           ))}
         </div>
