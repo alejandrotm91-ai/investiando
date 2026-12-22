@@ -8,6 +8,8 @@ import { typeLabel } from "../../utils/i18nLabels";
 import { FV_RANGES, type DcfScenario, type FvRange } from "../../utils/holdingsValuation";
 import { Chips, GroupToggle, ScoreRing, SortSelect, StockRow, money, pct, toneOf, type Lang } from "./Lists";
 import Sheet from "./Sheet";
+import { ScoreWhy, tapHint } from "../HealthParts";
+import type { ScoredRow } from "../../utils/engine";
 
 // Posiciones en el teléfono: una lista con una cifra a la vez (se elige con las fichas) y el detalle en una
 // hoja al tocar la fila. Sustituye a las tarjetas y a la tabla, que siguen en tableta y ordenador.
@@ -22,7 +24,7 @@ interface Props {
   positions: Position[];
   mode: PositionsMode;
   language: Lang;
-  scored: Map<string, any>;
+  scored: Map<string, ScoredRow>;
   valuation: Valued;
   valLoading: boolean;
   multiplesOf: (p: Position) => { pe: number | null; fwdPe: number | null; peg: number | null };
@@ -32,6 +34,8 @@ interface Props {
   onFvRange: (r: FvRange) => void;
   activityOf?: (ticker: string) => string | undefined;
   onOpen: (ticker: string) => void;
+  /** Explicación del score (modo Salud) */
+  onExplain: (ticker: string) => void;
   onAIReport?: () => void;
   onEdit?: () => void;
 }
@@ -93,12 +97,12 @@ export default function MobilePositions(p: Props) {
     };
     if (p.mode === "health") {
       const r = p.scored.get(x.ticker.toUpperCase());
-      const f = r?.factors ?? {};
+      const f = r?.factors;
       const four: [string, number | null][] = [
-        [es ? "Crec" : "Gro", f.growth], [es ? "Cal" : "Qua", f.quality], [es ? "Est" : "Sta", f.stability], ["Val", f.valuation],
+        [es ? "Crec" : "Gro", f?.growth ?? null], [es ? "Cal" : "Qua", f?.quality ?? null], [es ? "Est" : "Sta", f?.stability ?? null], ["Val", f?.valuation ?? null],
       ];
       return (
-        <button key={k} type="button" className="mr-row" onClick={common.onClick}>
+        <button key={k} type="button" className="mr-row" onClick={m === null ? common.onClick : () => p.onExplain(x.ticker)}>
           <span className="mr-logo">{common.logo}</span>
           <span className="mr-main">
             <span className="mr-title"><b>{x.ticker}</b><i className="mr-type">{typeLabel(r?.type, p.language)}</i></span>
@@ -201,6 +205,8 @@ export default function MobilePositions(p: Props) {
         </>
       )}
 
+      {p.mode === "health" && <p className="mp-note">{tapHint(p.language)}</p>}
+
       <div className="mp-bar">
         <span>{list.length} {es ? (list.length === 1 ? "posición" : "posiciones") : list.length === 1 ? "holding" : "holdings"}</span>
         <GroupToggle
@@ -261,10 +267,11 @@ export default function MobilePositions(p: Props) {
 }
 
 /** Detalle de una posición en una hoja: cuánto vale, la ficha (PositionDetail) y el acceso a Stock Explorer. */
-export function PositionSheet({ pos, language, score, onClose, onOpenTicker, children }: {
+export function PositionSheet({ pos, language, score, onWhy, onClose, onOpenTicker, children }: {
   pos: Position;
   language: Lang;
   score: number | null;
+  onWhy?: () => void;
   onClose: () => void;
   onOpenTicker?: (t: string) => void;
   children?: React.ReactNode;
@@ -278,7 +285,7 @@ export function PositionSheet({ pos, language, score, onClose, onOpenTicker, chi
           <h2>{pos.ticker}</h2>
           <p>{pos.name}</p>
         </div>
-        {score !== null && <ScoreRing score={score} size={42} />}
+        {score !== null && <ScoreWhy score={score} size={42} language={language} onClick={onWhy} />}
       </header>
       <div className="ps-big">
         <b>{money(pos.mktValue, { cents: pos.mktValue < 1e6 })}</b>

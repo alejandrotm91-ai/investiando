@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef } from "react";
 import { createPortal } from "react-dom";
-import { ChevronRight, X } from "lucide-react";
+import { ArrowUpRight, ChevronRight, X } from "lucide-react";
 import { explainScore, HEALTH_WEIGHTS, type Factor, type Metric, type MetricExplanation, type ScoredRow, type ScoreExplanation } from "../utils/engine";
 import { BAND_CUTS, scoreBand, scoreTone } from "../utils/scoreScale";
 import { FUND_TYPE } from "../utils/stockScoresMatrix";
@@ -128,10 +128,12 @@ interface Props {
   target: ExplainTarget;
   onTarget: (t: ExplainTarget) => void;
   onClose: () => void;
+  /** Abre el valor en Stock Explorer (no se pasa si ya estamos allí) */
+  onOpen?: () => void;
   language: Lang;
 }
 
-export default function ScoreExplain({ row, target, onTarget, onClose, language }: Props) {
+export default function ScoreExplain({ row, target, onTarget, onClose, onOpen, language }: Props) {
   const es = language === "ES";
   const phone = usePhone();
   const fund = row.type === FUND_TYPE;
@@ -161,8 +163,24 @@ export default function ScoreExplain({ row, target, onTarget, onClose, language 
   );
 
   return phone
-    ? <Sheet onClose={onClose} label={title} title={title}>{body}</Sheet>
-    : <Dialog onClose={onClose} title={title} closeLabel={es ? "Cerrar" : "Close"}>{body}</Dialog>;
+    ? (
+      <Sheet onClose={onClose} label={title} title={title}>
+        {body}
+        {onOpen && (
+          <div className="ps-cta">
+            <button type="button" className="ms-cta" onClick={onOpen}>{es ? "Ver análisis completo" : "Open full analysis"}<ArrowUpRight size={18} /></button>
+          </div>
+        )}
+      </Sheet>
+    )
+    : (
+      <Dialog
+        onClose={onClose} title={title} closeLabel={es ? "Cerrar" : "Close"}
+        action={onOpen && <button type="button" className="ps-open" onClick={onOpen}>{es ? "Análisis completo" : "Full analysis"}</button>}
+      >
+        {body}
+      </Dialog>
+    );
 }
 
 /** Nota, palabra, frase en lenguaje corriente y su lugar en la escala. */
@@ -356,22 +374,24 @@ function Notes({ data, fund, target, es }: { data: ScoreExplanation | null; fund
   );
 }
 
-function Dialog({ onClose, title, closeLabel, children }: { onClose: () => void; title: string; closeLabel: string; children: React.ReactNode }) {
+function Dialog({ onClose, title, closeLabel, action, children }: { onClose: () => void; title: string; closeLabel: string; action?: React.ReactNode; children: React.ReactNode }) {
   const panel = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
   close.current = onClose;
   useEffect(() => {
     const back = document.activeElement as HTMLElement | null;
-    const key = (e: KeyboardEvent) => e.key === "Escape" && close.current();
-    window.addEventListener("keydown", key);
+    // En captura y sin seguir: puede estar encima de la ficha de una posición, que también se cierra con Escape
+    const key = (e: KeyboardEvent) => { if (e.key === "Escape") { e.stopPropagation(); close.current(); } };
+    window.addEventListener("keydown", key, true);
     panel.current?.focus({ preventScroll: true });
-    return () => { window.removeEventListener("keydown", key); back?.focus?.({ preventScroll: true }); };
+    return () => { window.removeEventListener("keydown", key, true); back?.focus?.({ preventScroll: true }); };
   }, []);
   return createPortal(
     <div className="dk-sheet ps-back" onClick={onClose}>
       <div className="ps-modal sx-modal" ref={panel} tabIndex={-1} role="dialog" aria-modal="true" aria-label={title} onClick={(e) => e.stopPropagation()}>
         <header className="ps-head">
           <h2>{title}</h2>
+          {action}
           <button type="button" className="dk-icon" onClick={onClose} aria-label={closeLabel}><X size={18} /></button>
         </header>
         {children}

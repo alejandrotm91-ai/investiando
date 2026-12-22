@@ -1,12 +1,13 @@
-import { DebtBrakeMark, HealthMetricsTooltip } from "./HealthParts";
-import { scoreBadgeClass, scoreHex, scoreTextClass } from "../utils/scoreScale";
+import { DebtBrakeMark, FactorCell, HEALTH_COLUMNS, ScoreBadge, tapHint } from "./HealthParts";
+import ScoreExplain, { type ExplainTarget } from "./ScoreExplain";
 import React, { useState, useEffect, useMemo } from "react";
 import { onAppRefresh } from "../lib/appRefresh";
 import { fetchFinancialsForTickers } from "../utils/financialsCache";
+import { loadFundScores } from "../utils/etf";
 import { isUsQuoteWindow } from "../utils/market";
 import { Plus, Trash2, Search, Eye, AlertCircle, RefreshCw, DollarSign, Scale, BarChart3, HeartPulse, FileText } from "lucide-react";
-import { getRawFeatures, completeFeatures } from "../utils/engine";
-import { getStockScore } from "../utils/stockScoresMatrix";
+import { getRawFeatures, type ScoredRow } from "../utils/engine";
+import { scoreStockRow } from "../utils/stockScoresMatrix";
 import { getTickerSector, CompanyLogo, getDividendPerShare } from "./HoldingsTable";
 import { usePhone } from "../lib/useMediaQuery";
 import { typeLabel } from "../utils/i18nLabels";
@@ -35,12 +36,10 @@ const DEFAULT_WATCHLIST = ["TSLA", "AAPL", "NFLX", "AMD", "COIN"];
 
 export default function WatchlistDashboard({ 
   language, 
-  portfolioPositions = [],
   userEmail,
   onOpenTicker
 }: { 
   language: "EN" | "ES"; 
-  portfolioPositions?: any[];
   userEmail?: string;
   onOpenTicker?: (ticker: string) => void;
 }) {
@@ -67,6 +66,7 @@ export default function WatchlistDashboard({
     };
 
     fetchWatchlistFinancials();
+    void loadFundScores(watchlist.map((ticker) => ({ ticker }))); // la nota de un fondo es la media de sus empresas
   }, [watchlist]);
 
   const storageKey = userEmail ? `${STORAGE_KEY}_${userEmail}` : STORAGE_KEY;
@@ -331,68 +331,17 @@ export default function WatchlistDashboard({
   // Generate scored items map for the watchlist using the unified Master Stock Score Matrix
   const scoreV = useScoreBenchmarks();
   const scoredRowsMap = useMemo(() => {
-    const fullMap: Record<string, any> = {};
-    if (items.length === 0 && portfolioPositions.length === 0) return fullMap;
-    
-    const seenTickers = new Set<string>();
-
-    items.forEach((item) => {
+    const map: Record<string, ScoredRow> = {};
+    for (const item of items) {
       const sym = item.symbol.toUpperCase();
-      if (!seenTickers.has(sym)) {
-        seenTickers.add(sym);
-        const sector = getTickerSector(sym, false);
-        const unified = getStockScore(sym, sector, item.name);
-        const finData = financialsMap[sym];
+      map[sym] ??= scoreStockRow(sym, item.name, getTickerSector(sym, false), financialsMap[sym], item);
+    }
+    return map;
+  }, [items, financialsMap, scoreV]);
 
-        const raw = completeFeatures(getRawFeatures(sym, item.name, sector), finData, item);
-
-        fullMap[sym] = {
-          symbol: unified.symbol,
-          name: unified.name,
-          sector: unified.sector,
-          scores: unified.strategyScores,
-          factors: unified.factors,
-          archetype: unified.archetype,
-          type: unified.type,
-          valuationMethod: unified.valuationMethod,
-          note: unified.note,
-          debtBrake: unified.debtBrake ?? null,
-          sub: unified.subscores || {},
-          raw,
-        };
-      }
-    });
-
-    const stockPositions = portfolioPositions.filter((p) => !p.isCash);
-    stockPositions.forEach((pos) => {
-      const sym = pos.ticker.toUpperCase();
-      if (!seenTickers.has(sym)) {
-        seenTickers.add(sym);
-        const sector = getTickerSector(sym, false);
-        const unified = getStockScore(sym, sector, pos.name);
-        const finData = financialsMap[sym];
-
-        const raw = completeFeatures(getRawFeatures(sym, pos.name, sector), finData, pos);
-
-        fullMap[sym] = {
-          symbol: unified.symbol,
-          name: unified.name,
-          sector: unified.sector,
-          scores: unified.strategyScores,
-          factors: unified.factors,
-          archetype: unified.archetype,
-          type: unified.type,
-          valuationMethod: unified.valuationMethod,
-          note: unified.note,
-          debtBrake: unified.debtBrake ?? null,
-          sub: unified.subscores || {},
-          raw,
-        };
-      }
-    });
-    
-    return fullMap;
-  }, [items, portfolioPositions, financialsMap, scoreV]);
+  // Explicación del score abierta: de qué valor y qué nota
+  const [explain, setExplain] = useState<{ ticker: string; target: ExplainTarget } | null>(null);
+  const explainRow = explain && scoredRowsMap[explain.ticker.toUpperCase()];
 
   const handleSelectResult = (result: SearchResult) => {
     const uppercaseTicker = result.symbol.toUpperCase();
@@ -595,9 +544,11 @@ export default function WatchlistDashboard({
                     {editing ? (language === "ES" ? "Listo" : "Done") : language === "ES" ? "Editar" : "Edit"}
                   </button>
                 </div>
+                {viewMode === "health" && <p className="mp-note">{tapHint(language)}</p>}
                 <div className="mr-list">
                   {items.map((item) => {
                     const r = scoredRowsMap[item.symbol.toUpperCase()];
+                    const hasScore = typeof r?.scores.balanced === "number";
                     const x = (v: number | null | undefined, d = 1) => (typeof v === "number" && v > 0 ? v.toFixed(d) : "—");
                     const row = (
                       <StockRow
@@ -608,7 +559,7 @@ export default function WatchlistDashboard({
                         valueSub={viewMode === "valuation" ? (language === "ES" ? "PER" : "P/E") : undefined}
                         pill={viewMode === "prices" ? pct(item.changePct) : undefined}
                         tone={toneOf(item.changePct)}
-                        onClick={editing ? undefined : () => onOpenTicker?.(item.symbol)}
+                        onClick={editing ? undefined : () => (viewMode === "health" && hasScore ? setExplain({ ticker: item.symbol, target: "health" }) : onOpenTicker?.(item.symbol))}
                       />
                     );
                     return editing ? (
@@ -663,7 +614,7 @@ export default function WatchlistDashboard({
                   {items.map((item, idx) => {
                     const isPositive = item.change >= 0;
                     const scoredRow = scoredRowsMap[item.symbol.toUpperCase()];
-                    const score = scoredRow?.scores?.balanced ?? null;
+                    const onExplain = (target: ExplainTarget) => setExplain({ ticker: item.symbol, target });
                     const sector = getTickerSector(item.symbol, false);
                     const raw = getRawFeatures(item.symbol, item.name, sector);
                     
@@ -683,9 +634,7 @@ export default function WatchlistDashboard({
                         </td>
                         <td className="py-4 px-6 text-slate-400 font-sans">{item.name}</td>
                         <td className="py-4 px-6 text-center">
-                          <span className={`inline-flex items-center justify-center px-3 py-1 rounded-xl text-xs font-black border font-mono ${scoreBadgeClass(score)}`}>
-                            {score !== null ? score.toFixed(0) : "—"}
-                          </span>
+                          <ScoreBadge row={scoredRow} language={language} onExplain={onExplain} className="inline-flex items-center justify-center px-3 py-1 rounded-xl text-xs font-black border font-mono" />
                           <DebtBrakeMark brake={scoredRow?.debtBrake} language={language} />
                         </td>
                         {viewMode === "prices" ? (
@@ -717,82 +666,12 @@ export default function WatchlistDashboard({
                           </>
                         ) : (
                           <>
-                            <td className="py-2.5 px-3 md:px-6 text-center group relative cursor-help">
-                              <HealthMetricsTooltip 
-                                title={language === "ES" ? "Crecimiento" : "Growth"}
-                                factor="growth"
-                                raw={scoredRow?.raw}
-                                language={language}
-                                placement={tooltipPlacement}
+                            {HEALTH_COLUMNS.map((f) => (
+                              <FactorCell
+                                key={f} factor={f} row={scoredRow} language={language} placement={tooltipPlacement} onExplain={onExplain}
+                                className={`py-2.5 px-3 md:px-6 ${f === "valuation" ? "col-note" : ""}`}
                               />
-                              <div className="flex flex-col items-center">
-                                <span className={`text-xs font-bold ${scoreTextClass(scoredRow?.factors?.growth ?? null)}`}>
-                                  {typeof scoredRow?.factors?.growth === "number" ? scoredRow.factors.growth.toFixed(0) : "—"}
-                                </span>
-                                <div className="w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
-                                  <div 
-                                    className="h-full rounded-full" style={{ width: `${scoredRow?.factors?.growth ?? 0}%`, backgroundColor: scoreHex(scoredRow?.factors?.growth) }}
-                                  />
-                                </div>
-                              </div>
-                            </td>
-                            <td className="py-2.5 px-3 md:px-6 text-center group relative cursor-help">
-                              <HealthMetricsTooltip 
-                                title={language === "ES" ? "Calidad" : "Quality"}
-                                factor="quality"
-                                raw={scoredRow?.raw}
-                                language={language}
-                                placement={tooltipPlacement}
-                              />
-                              <div className="flex flex-col items-center">
-                                <span className={`text-xs font-bold ${scoreTextClass(scoredRow?.factors?.quality ?? null)}`}>
-                                  {typeof scoredRow?.factors?.quality === "number" ? scoredRow.factors.quality.toFixed(0) : "—"}
-                                </span>
-                                <div className="w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
-                                  <div 
-                                    className="h-full rounded-full" style={{ width: `${scoredRow?.factors?.quality ?? 0}%`, backgroundColor: scoreHex(scoredRow?.factors?.quality) }}
-                                  />
-                                </div>
-                              </div>
-                            </td>
-                            <td className="py-2.5 px-3 md:px-6 text-center group relative cursor-help">
-                              <HealthMetricsTooltip 
-                                title={language === "ES" ? "Estabilidad" : "Stability"}
-                                factor="stability"
-                                raw={scoredRow?.raw}
-                                language={language}
-                                placement={tooltipPlacement}
-                              />
-                              <div className="flex flex-col items-center">
-                                <span className={`text-xs font-bold ${scoreTextClass(scoredRow?.factors?.stability ?? null)}`}>
-                                  {typeof scoredRow?.factors?.stability === "number" ? scoredRow.factors.stability.toFixed(0) : "—"}
-                                </span>
-                                <div className="w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
-                                  <div 
-                                    className="h-full rounded-full" style={{ width: `${scoredRow?.factors?.stability ?? 0}%`, backgroundColor: scoreHex(scoredRow?.factors?.stability) }}
-                                  />
-                                </div>
-                              </div>
-                            </td>
-                            <td className="py-2.5 px-3 md:px-6 text-center group relative cursor-help col-note">
-                              <HealthMetricsTooltip 
-                                title={language === "ES" ? "Valoración" : "Valuation"}
-                                factor="valuation"
-                                raw={scoredRow?.raw}
-                                language={language}
-                                placement={tooltipPlacement}
-                              />
-                              <div className="flex flex-col items-center">
-                                <span className={`text-xs font-bold ${scoreTextClass(scoredRow?.factors?.valuation ?? null)}`}>
-                                  {typeof scoredRow?.factors?.valuation === "number" ? scoredRow.factors.valuation.toFixed(0) : "—"}
-                                </span>
-                                <div className="w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
-                                  <div 
-                                    className="h-full rounded-full" style={{ width: `${scoredRow?.factors?.valuation ?? 0}%`, backgroundColor: scoreHex(scoredRow?.factors?.valuation) }}
-                                  />
-                                </div>
-                              </div>
-                            </td>
+                            ))}
                           </>
                         )}
                         <td className="py-4 px-6 text-center">
@@ -897,6 +776,12 @@ export default function WatchlistDashboard({
             </ResponsiveContainer>
           </div>
         </div>
+      )}
+      {explain && explainRow && (
+        <ScoreExplain
+          row={explainRow} target={explain.target} onTarget={(target) => setExplain({ ...explain, target })} onClose={() => setExplain(null)} language={language}
+          onOpen={onOpenTicker && (() => { onOpenTicker(explain.ticker); setExplain(null); })}
+        />
       )}
     </div>
   );

@@ -1,7 +1,9 @@
 import React from "react";
 import { AlertTriangle } from "lucide-react";
-import { DEBT_CAP, type DebtBrake, type Factor } from "../utils/engine";
-import { scoreBand, scoreStyle } from "../utils/scoreScale";
+import { DEBT_CAP, type DebtBrake, type Factor, type ScoredRow } from "../utils/engine";
+import { scoreBadgeClass, scoreBand, scoreHex, scoreStyle, scoreTextClass } from "../utils/scoreScale";
+import { ScoreRing } from "./mobile/Lists";
+import type { ExplainTarget } from "./ScoreExplain";
 
 // Piezas del score de salud que comparten Holdings, Watchlist, Simulation y Stock Explorer.
 
@@ -79,6 +81,7 @@ export const HealthMetricsTooltip = ({
   language,
   placement = "top",
   align = "center",
+  hint,
 }: {
   title: string;
   factor: Factor;
@@ -87,6 +90,8 @@ export const HealthMetricsTooltip = ({
   placement?: "top" | "bottom";
   // "right": anclado al borde derecho de la celda (columnas junto al borde de la tabla, para no desbordarla)
   align?: "center" | "right";
+  /** Línea final: qué pasa al hacer clic */
+  hint?: string;
 }) => {
   if (!raw) return null;
   const isBottom = placement === "bottom";
@@ -107,12 +112,82 @@ export const HealthMetricsTooltip = ({
           </div>
         ))}
       </div>
+      {hint && <div className="tooltip-label text-[10px] mt-2">{hint}</div>}
       <div className={`absolute ${align === "right" ? "right-6" : "left-1/2 -translate-x-1/2"} border-[5px] border-transparent ${
         isBottom ? "arrow-top bottom-full -mb-[1px]" : "arrow-bottom top-full -mt-[1px]"
       }`} />
     </div>
   );
 };
+
+/** Orden de las notas en tablas y tarjetas; la valoración va la última porque no cuenta en la salud. */
+export const HEALTH_COLUMNS: Factor[] = ["growth", "quality", "stability", "valuation"];
+
+type Explain = (t: ExplainTarget) => void;
+const whyLabel = (what: string, v: number, es: boolean) => (es ? `${what} ${Math.round(v)}: ver por qué` : `${what} ${Math.round(v)}: see why`);
+
+/** Aviso sobre las listas del teléfono en modo Salud. */
+export const tapHint = (language: Lang) => (language === "ES" ? "Toca una acción para ver por qué tiene esa nota." : "Tap a stock to see why it scores what it does.");
+
+/** Celda (tabla) o casilla (tarjeta) con la nota de un factor; al pulsarla se abre su explicación. */
+export function FactorCell({ factor, row, language, placement, onExplain, className = "", as: Tag = "td" }: {
+  factor: Factor;
+  row?: ScoredRow;
+  language: Lang;
+  placement: "top" | "bottom";
+  onExplain: Explain;
+  className?: string;
+  as?: "td" | "div";
+  key?: React.Key;
+}) {
+  const es = language === "ES";
+  const v = row?.factors[factor] ?? null;
+  const name = factorName(factor, language);
+  const card = Tag === "div";
+  const num = <span className={`text-xs font-bold ${scoreTextClass(v)}`}>{v === null ? "—" : v.toFixed(0)}</span>;
+  if (!row || v === null)
+    return <Tag className={`${className} text-center`}>{card && <p className="text-[10px] text-slate-500 font-semibold">{name}</p>}{num}</Tag>;
+  return (
+    // El clic vale en toda la celda; sin parar aquí, abriría la ficha de la posición
+    <Tag className={`${className} text-center group relative cursor-pointer`} onClick={(e: React.MouseEvent) => { e.stopPropagation(); onExplain(factor); }}>
+      <HealthMetricsTooltip title={name} align={factor === "valuation" ? "right" : "center"} factor={factor} raw={row.raw} language={language} placement={placement} hint={es ? "Clic para ver por qué" : "Click to see why"} />
+      <button type="button" className="sx-cell" aria-label={whyLabel(name, v, es)}>
+        {card && <span className="text-[10px] text-slate-500 font-semibold">{name}</span>}
+        {num}
+        {!card && (
+          <span className="block w-9 xl:w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
+            <span className="block h-full rounded-full" style={{ width: `${v}%`, backgroundColor: scoreHex(v) }} />
+          </span>
+        )}
+      </button>
+    </Tag>
+  );
+}
+
+/** Nota de salud en su etiqueta de color; al pulsarla se abre la explicación. */
+export function ScoreBadge({ row, language, onExplain, className }: { row?: ScoredRow; language: Lang; onExplain: Explain; className: string }) {
+  const v = row?.scores.balanced ?? null;
+  const cls = `${className} ${scoreBadgeClass(v)}`;
+  if (v === null) return <span className={cls}>—</span>;
+  const label = whyLabel(language === "ES" ? "Salud" : "Health", v, language === "ES");
+  return (
+    <button type="button" className={`${cls} sx-badge`} aria-label={label} title={language === "ES" ? "Ver por qué" : "See why"} onClick={(e) => { e.stopPropagation(); onExplain("health"); }}>
+      {v.toFixed(0)}
+    </button>
+  );
+}
+
+/** Anillo de la ficha de una posición, con "¿Por qué?" debajo. */
+export function ScoreWhy({ score, size, language, onClick }: { score: number; size: number; language: Lang; onClick?: () => void }) {
+  if (!onClick) return <ScoreRing score={score} size={size} />;
+  const es = language === "ES";
+  return (
+    <button type="button" className="sx-ring" onClick={onClick} aria-label={whyLabel(es ? "Salud" : "Health", score, es)}>
+      <ScoreRing score={score} size={size} />
+      <span>{es ? "¿Por qué?" : "Why?"}</span>
+    </button>
+  );
+}
 
 /** Motivo del freno por deuda, en una frase. */
 export function debtBrakeText(b: DebtBrake, language: Lang): string {

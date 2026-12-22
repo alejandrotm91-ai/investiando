@@ -2,7 +2,20 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 
 // Hoja inferior al estilo de las apps nativas: sube desde abajo, se cierra arrastrando la cabecera hacia
-// abajo, tocando fuera, con Escape o con el gesto "atrás".
+// abajo, tocando fuera, con Escape o con el gesto "atrás". Puede haber una encima de otra (la explicación del
+// score sobre la ficha de una posición): solo responde la de arriba.
+//
+// Cada hoja añade al historial una entrada con su altura en la pila ({ sheet: 1 }, { sheet: 2 }…); así, al
+// cerrarla de otra forma, se sabe qué entradas sobran.
+
+const stack: symbol[] = [];
+let ownBack = false; // "atrás" lanzado aquí para quitar una entrada, no por el usuario
+
+if (typeof window !== "undefined")
+  window.addEventListener("popstate", () => {
+    // Entrada de una hoja que ya no está (se salió a otra pantalla con dos abiertas): se pasa de largo
+    if (!stack.length && history.state?.sheet) history.back();
+  });
 
 interface Props {
   onClose: () => void;
@@ -27,23 +40,34 @@ export default function Sheet({ onClose, title, label, children }: Props) {
 
   // "Atrás" cierra la hoja: se añade una entrada al historial mientras está abierta
   useEffect(() => {
-    history.pushState({ ...history.state, sheet: 1 }, "");
-    const onPop = () => close();
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && close();
+    const me = Symbol();
+    const top = () => stack[stack.length - 1] === me;
+    stack.push(me);
+    history.pushState({ ...history.state, sheet: stack.length }, "");
+    const onPop = () => {
+      if (!top()) return;
+      if (ownBack) ownBack = false;
+      else close();
+    };
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && top() && close();
     window.addEventListener("popstate", onPop);
     window.addEventListener("keydown", onKey);
     const root = document.documentElement;
-    const before = root.style.overflow;
     root.style.overflow = "hidden";
     const back = document.activeElement as HTMLElement | null;
     panel.current?.focus({ preventScroll: true });
     return () => {
       window.removeEventListener("popstate", onPop);
       window.removeEventListener("keydown", onKey);
-      root.style.overflow = before;
+      stack.splice(stack.indexOf(me), 1);
+      if (!stack.length) root.style.overflow = "";
       back?.focus?.({ preventScroll: true });
       // Si la hoja llevó a otra pantalla, la navegación ya reutilizó su entrada
-      setTimeout(() => history.state?.sheet && history.back(), 0);
+      setTimeout(() => {
+        if (!(history.state?.sheet > stack.length)) return;
+        ownBack = stack.length > 0;
+        history.back();
+      }, 0);
     };
   }, [close]);
 

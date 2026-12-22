@@ -1749,7 +1749,6 @@ export default function App() {
               {sidebarTab === "watchlist" && (
                 <WatchlistDashboard 
                   language={language} 
-                  portfolioPositions={displayPositions}
                   userEmail={user?.email}
                   onOpenTicker={openTicker}
                 />

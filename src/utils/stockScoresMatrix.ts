@@ -127,6 +127,25 @@ export function registerFundScore(
 /** Score de un fondo registrado (null si no es un fondo o aún no se ha cargado). */
 export const getFundScore = (ticker: string): UnifiedStockScore | null => FUND_STORE.get(normalizeTicker(ticker)) ?? null;
 
+/**
+ * Score de una acción con todos sus datos (referencia + estados financieros + cotización), con las cifras
+ * que necesita su explicación (ScoreExplain). Lo usan Stock Explorer, Holdings y Watchlist: misma nota en todas.
+ * Fondos: la media de sus empresas, registrada al cargar el fondo (utils/etf.ts).
+ */
+export function scoreStockRow(ticker: string, name: string, sector: string, financials: any, quote?: any): ScoredRow {
+  const symbol = ticker.toUpperCase();
+  const raw = getRawFeatures(symbol, name, sector);
+  const fund = getFundScore(symbol);
+  if (fund) {
+    return {
+      symbol, name, sector: "Funds", sub: {} as ScoredRow["sub"], raw,
+      factors: fund.factors, scores: fund.strategyScores,
+      archetype: fund.archetype, type: fund.type, valuationMethod: fund.valuationMethod, note: fund.note, debtBrake: null,
+    };
+  }
+  return buildScores([completeFeatures(raw, financials, quote)])[0];
+}
+
 /** Map ScoredRow to UnifiedStockScore */
 function mapRowToUnifiedScore(row: ScoredRow): UnifiedStockScore {
   const balancedScore = Math.round(row.scores.balanced ?? 50);

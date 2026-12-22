@@ -77,9 +77,9 @@ import { ChartLine, ChartCandlestick } from "lucide-react";
 const STOCK_CANDLE_KEYS = { o: "cOpen", h: "cHigh", l: "cLow", c: "cClose" };
 import { SearchResult } from "../types";
 import { saveUserCloudData, subscribeUserCloudData } from "../lib/cloudData";
-import { getRawFeatures, buildScores, completeFeatures, HEALTH_WEIGHTS, type Factor, type ScoredRow } from "../utils/engine";
+import { HEALTH_WEIGHTS, type Factor, type ScoredRow } from "../utils/engine";
 import { useScoreBenchmarks } from "../utils/useScoreBenchmarks";
-import { getFundScore, FUND_TYPE } from "../utils/stockScoresMatrix";
+import { getFundScore, scoreStockRow, FUND_TYPE } from "../utils/stockScoresMatrix";
 
 interface StockDetails {
   symbol: string;
@@ -634,22 +634,8 @@ export default function StockSearchExplorer({
   const scoreV = useScoreBenchmarks();
   const scoredRow = useMemo<ScoredRow | null>(() => {
     if (!stockData) return null;
-    const sym = stockData.symbol.toUpperCase();
-    const sector = getTickerSector(sym, false);
-    const raw = getRawFeatures(sym, stockData.name, sector);
-
-    // ETF y fondos: score mirando a través (media ponderada del de sus empresas; lo registra fetchEtf)
-    const fund = getFundScore(sym);
-    if (fund) {
-      return {
-        symbol: sym, name: stockData.name, sector: "Funds", sub: {} as any, raw,
-        factors: fund.factors, scores: fund.strategyScores,
-        archetype: fund.archetype, type: fund.type, valuationMethod: fund.valuationMethod, note: fund.note, debtBrake: null,
-      } as ScoredRow;
-    }
-
     const quote = { pe: stockData.trailingPE, fwdPe: stockData.forwardPE, evEbitda: stockData.evEbitda };
-    return buildScores([completeFeatures(raw, financialsData, quote)])[0] || null;
+    return scoreStockRow(stockData.symbol, stockData.name, getTickerSector(stockData.symbol.toUpperCase(), false), financialsData, quote);
   }, [stockData, financialsData, scoreV]);
 
   // Diluted EPS CAGR for Annual Financials (matching Financials Income Statement)
