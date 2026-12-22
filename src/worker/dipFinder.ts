@@ -19,6 +19,9 @@ import { TICKER_CLASSIFICATION } from "../data/tickerClassification";
 import { gicsSector } from "../utils/scoreMetrics";
 import { DIP_BASE_VERSION, computeDipBase, scoreDip, liveStats, type ChartInput, type DipBase, type DipRow } from "./dipCore";
 import { SEC_UNIVERSE } from "./sec/universe";
+import { ensureServerScoreBenchmarks } from "./scores";
+import { buildScores, getRawFeatures } from "../utils/engine";
+import { getBenchmark, getScoreBenchmarkVersion } from "../utils/scoreBenchmarks";
 
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 const HOUR = 3600000;
@@ -165,6 +168,22 @@ async function smartMoney(db: D1Database): Promise<Map<string, { name: string; a
   return out;
 }
 
+/** Salud y valoración frente al sector de cada empresa (la misma nota que en el resto de la app). */
+type Health = { score: number | null; valuation: number | null; debtBrake: boolean };
+let healthMemo: { version: number; map: Map<string, Health> } | null = null;
+async function healthScores(tickers: string[], waitUntil: (p: Promise<unknown>) => void): Promise<Map<string, Health>> {
+  await ensureServerScoreBenchmarks(waitUntil).catch(() => null);
+  const version = getScoreBenchmarkVersion();
+  if (healthMemo?.version !== version) healthMemo = { version, map: new Map() };
+  const { map } = healthMemo;
+  // Solo las que faltan: puntuar las ~420 empresas de la referencia cuesta unos 50 ms de CPU
+  const todo = tickers.filter((t) => !map.has(t) && getBenchmark(t));
+  for (const r of buildScores(todo.map((t) => getRawFeatures(t, t, getBenchmark(t)!.sector || "")))) {
+    map.set(normTicker(r.symbol), { score: r.scores.balanced, valuation: r.factors.valuation, debtBrake: !!r.debtBrake });
+  }
+  return map;
+}
+
 const median = (xs: number[]) => {
   if (!xs.length) return null;
   const s = [...xs].sort((a, b) => a - b);
@@ -174,8 +193,8 @@ const median = (xs: number[]) => {
 
 let resultMemo: { at: number; rows: DipRow[]; meta: any } | null = null;
 
-async function computeRows(db: D1Database, tickers: string[], bases: Map<string, { base: DipBase }>, sectorMed?: Record<string, number>) {
-  const [prices, smart] = await Promise.all([livePrices(tickers), smartMoney(db)]);
+async function computeRows(db: D1Database, tickers: string[], bases: Map<string, { base: DipBase }>, waitUntil: (p: Promise<unknown>) => void, sectorMed?: Record<string, number>) {
+  const [prices, smart, health] = await Promise.all([livePrices(tickers), smartMoney(db), healthScores(tickers, waitUntil)]);
   const prepared: { base: DipBase; price: number; closes: number[]; high52?: number; stale: boolean }[] = [];
   const recompute: string[] = [];
   for (const t of tickers) {
@@ -206,7 +225,7 @@ async function computeRows(db: D1Database, tickers: string[], bases: Map<string,
     med = Object.fromEntries(Object.entries(bySector).filter(([, xs]) => xs.length >= 4).map(([k, xs]) => [k, median(xs)!]));
   }
   const rows = prepared.map((p) => {
-    const row = scoreDip(p.base, { price: p.price, closes: p.closes, high52: p.high52 }, { sectorMed3m: p.base.sector ? med![p.base.sector] ?? null : null, smart: smart.get(p.base.ticker) });
+    const row = scoreDip(p.base, { price: p.price, closes: p.closes, high52: p.high52 }, { sectorMed3m: p.base.sector ? med![p.base.sector] ?? null : null, smart: smart.get(p.base.ticker), health: health.get(p.base.ticker) });
     // rank: puesto por capitalización en el universo (grupos "Top 15 por sector" de la vista)
     const withRank = { ...row, rank: UNIVERSE_RANK.get(p.base.ticker) ?? null };
     return p.stale ? { ...withRank, priceStale: true } : withRank;
@@ -243,12 +262,13 @@ dipRoutes.get("/", async (c) => {
   // ?only=T1,T2: solo esas filas (Stock Matrix de Holdings); las que no estén en el universo se añaden como extra
   const only = parse(c.req.query("only"));
   const extra = [...new Set([...parse(c.req.query("extra")), ...only])];
+  const later = (p: Promise<unknown>) => c.executionCtx.waitUntil(p);
   try {
     let bases = await loadBases(db);
     // Universo: cálculo completo, 5 minutos en memoria
     if (!resultMemo || Date.now() - resultMemo.at > 5 * 60 * 1000) {
       const uni = [...bases.entries()].filter(([, v]) => v.universe).map(([k]) => k);
-      const { rows, sectorMed, recompute } = await computeRows(db, uni, bases);
+      const { rows, sectorMed, recompute } = await computeRows(db, uni, bases, later);
       if (recompute.length) {
         const list = recompute.slice(0, 90); // D1: como mucho 100 parámetros; el resto, en la próxima
         c.executionCtx.waitUntil(db.prepare(`UPDATE dip_base SET computed_at = 0 WHERE ticker IN (${list.map(() => "?").join(",")})`).bind(...list).run().catch(() => null));
@@ -283,7 +303,7 @@ dipRoutes.get("/", async (c) => {
       bases = await loadBases(db);
       const ready = want.filter((t) => bases.has(t));
       if (ready.length) {
-        const { rows: extraRows } = await computeRows(db, ready, bases, resultMemo.meta.sectorMed);
+        const { rows: extraRows } = await computeRows(db, ready, bases, later, resultMemo.meta.sectorMed);
         rows.push(...extraRows.map((r) => ({ ...r, extra: true })));
       }
     }

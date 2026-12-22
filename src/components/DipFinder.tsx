@@ -6,6 +6,7 @@ import EarningsPriceScatter, { type ScatterPoint } from "./EarningsPriceScatter"
 import { CompanyLogo } from "./HoldingsTable";
 import { usePhone } from "../lib/useMediaQuery";
 import Sheet from "./mobile/Sheet";
+import DipScoreWhy, { DIP_PARTS, SIGNALS, dipColor } from "./DipScoreWhy";
 import { SortSelect, StockRow } from "./mobile/Lists";
 
 // Dip Finder (Stock Explorer): acciones del S&P 500 que cotizan por debajo de su propia valoración
@@ -26,13 +27,16 @@ interface Row {
   impliedG: number | null;
   histG: number | null;
   f: Record<string, number | boolean | undefined>;
-  comps: { V: number | null; M: number | null; Q: number | null; E: number | null; D: number | null };
-  bonus: number;
+  disc?: number | null; // precio frente al de sus múltiplos medianos de 5 años
+  comps: { P?: number | null; H?: number | null; E?: number | null };
+  priceParts?: { own: number | null; sector: number | null };
+  base?: number;
   penalty: number;
   score: number;
   isDip: boolean;
   type: "compression" | "earnings_drop" | "sector" | "historic" | "none";
   flags: string[];
+  notes?: string[];
   positives: string[];
   smart: { name: string; act: string }[];
   relSector3m: number | null;
@@ -166,11 +170,11 @@ const TEXT = {
     analyzed: (n: number, u: number | null, mins: number) => `${n}${u ? ` de ${u}` : ""} empresas analizadas · precios de hace ${mins} min`,
     onlyDips: "Solo en dip",
     all: "Todas",
-    noTraps: "Sin trampas de valor",
+    noTraps: "Poco riesgo de trampa",
     sector: "Sector",
     allSectors: "Todos los sectores",
     sort: "Ordenar",
-    sorts: { score: "Dip Score", disc: "Descuento PER", gap: "Brecha de expectativas", dd: "Caída desde máximo" } as Record<SortKey, string>,
+    sorts: { score: "Dip Score", disc: "Descuento", gap: "Brecha de expectativas", dd: "Caída desde máximo" } as Record<SortKey, string>,
     search: "Filtrar…",
     chartTitle: "Tu selección en el mapa",
     y: { m1: "Variación del precio, 1 mes", m3: "Variación del precio, 3 meses", m6: "Variación del precio, 6 meses", y1: "Variación del precio, 1 año" } as Record<YWin, string>,
@@ -180,8 +184,9 @@ const TEXT = {
     clear: "Limpiar",
     empty: "Elige acciones en la tabla (casilla de la izquierda) para verlas en el mapa.",
     noX: "sin dato",
-    cols: { co: "Empresa", score: "Dip Score", pe: "PER vs. su mediana 5 años", hist: "PER 5 años", eps: "BPA trim. / ventas", px: "Precio 3M / desde máx.", exp: "Descuenta / histórico", sig: "Señales" },
-    fair: "a PER medio",
+    cols: { co: "Empresa", score: "Dip Score", pe: "Descuento / PER vs. 5 años", hist: "PER 5 años", eps: "BPA trim. / ventas", px: "Precio 3M / desde máx.", exp: "Descuenta / histórico", sig: "Señales" },
+    fair: "habitual",
+    fairTip: "Precio a los múltiplos a los que suele cotizar (mediana de 5 años; el del medio de todos sus múltiplos). No es un objetivo: cuando el descuento pasaba del 33 %, solo 9 de cada 100 estaban en ese precio un año después.",
     more: "Mostrar más",
     preparing: "Preparando el análisis: la base de las 300 empresas se calcula en segundo plano (unos 90 minutos la primera vez). Vuelve en un rato.",
     nothing: "Ninguna acción cumple los filtros.",
@@ -199,11 +204,11 @@ const TEXT = {
     analyzed: (n: number, u: number | null, mins: number) => `${n}${u ? ` of ${u}` : ""} companies analyzed · prices from ${mins} min ago`,
     onlyDips: "Dips only",
     all: "All",
-    noTraps: "No value traps",
+    noTraps: "Low trap risk",
     sector: "Sector",
     allSectors: "All sectors",
     sort: "Sort",
-    sorts: { score: "Dip Score", disc: "P/E discount", gap: "Expectations gap", dd: "Drawdown" } as Record<SortKey, string>,
+    sorts: { score: "Dip Score", disc: "Discount", gap: "Expectations gap", dd: "Drawdown" } as Record<SortKey, string>,
     search: "Filter…",
     chartTitle: "Your selection on the map",
     y: { m1: "Stock Price Change, Past Month", m3: "Stock Price Change, Past 3 Months", m6: "Stock Price Change, Past 6 Months", y1: "Stock Price Change, Past Year" } as Record<YWin, string>,
@@ -213,8 +218,9 @@ const TEXT = {
     clear: "Clear",
     empty: "Pick stocks in the table (left checkbox) to see them on the map.",
     noX: "no data",
-    cols: { co: "Company", score: "Dip Score", pe: "P/E vs. its 5-yr median", hist: "P/E, 5 years", eps: "Qtr EPS / sales", px: "Price 3M / from high", exp: "Priced-in / historical", sig: "Signals" },
-    fair: "at median P/E",
+    cols: { co: "Company", score: "Dip Score", pe: "Discount / P/E vs. 5 yrs", hist: "P/E, 5 years", eps: "Qtr EPS / sales", px: "Price 3M / from high", exp: "Priced-in / historical", sig: "Signals" },
+    fair: "usual",
+    fairTip: "Price at the multiples it usually trades at (5-year median; the middle one of all its multiples). Not a target: when the discount exceeded 33%, only 9 out of 100 were at that price a year later.",
     more: "Show more",
     preparing: "Preparing the analysis: the base for the 300 companies is computed in the background (about 90 minutes the first time). Check back shortly.",
     nothing: "No stock matches the filters.",
@@ -228,33 +234,12 @@ const TEXT = {
 };
 
 const TYPE_LABEL: Record<Row["type"], { ES: string; EN: string; tone: "good" | "bad" | "info" | "plain" }> = {
-  compression: { ES: "Compresión de múltiplo", EN: "Multiple compression", tone: "good" },
-  historic: { ES: "Descuento histórico", EN: "Historic discount", tone: "good" },
+  compression: { ES: "Compresión de múltiplo", EN: "Multiple compression", tone: "info" },
+  historic: { ES: "Descuento histórico", EN: "Historic discount", tone: "info" },
   sector: { ES: "Castigo sectorial", EN: "Sector selloff", tone: "info" },
   earnings_drop: { ES: "Caída por resultados", EN: "Earnings-driven drop", tone: "bad" },
   none: { ES: "", EN: "", tone: "plain" },
 };
-
-const SIGNALS: Record<string, { ES: string; EN: string; tipES: string; tipEN: string; good: boolean }> = {
-  multiple_compression: { ES: "Beneficio ↑ precio ↓", EN: "Earnings ↑ price ↓", tipES: "El BPA del trimestre crece más de un 5 % y la acción ha caído en 3 meses: el múltiplo se ha comprimido.", tipEN: "Quarterly EPS grows over 5% while the stock fell over 3 months: the multiple compressed.", good: true },
-  cheapest_5y: { ES: "PER mínimo 5 años", EN: "5-yr low P/E", tipES: "El PER actual está en el 5 % más bajo de los últimos 5 años.", tipEN: "Current P/E is in the bottom 5% of the last 5 years.", good: true },
-  accelerating: { ES: "Acelera", EN: "Accelerating", tipES: "El crecimiento del BPA del último trimestre supera en 5 puntos al del anterior.", tipEN: "Latest quarterly EPS growth beats the prior quarter's by 5+ points.", good: true },
-  expectations_gap: { ES: "Expectativas bajas", EN: "Low expectations", tipES: "El precio descuenta un crecimiento al menos 5 puntos menor que el que ha tenido la empresa (DCF inverso).", tipEN: "The price implies growth at least 5 points below the company's track record (reverse DCF).", good: true },
-  oversold: { ES: "Sobrevendida", EN: "Oversold", tipES: "RSI de 14 sesiones por debajo de 32.", tipEN: "14-session RSI below 32.", good: true },
-  net_cash: { ES: "Caja neta", EN: "Net cash", tipES: "Tiene más caja e inversiones a corto que deuda.", tipEN: "More cash and short-term investments than debt.", good: true },
-  smart_money: { ES: "Superinversores", EN: "Superinvestors", tipES: "Superinversores que sigue la app compraron o aumentaron (≥5 %) en su último 13F.", tipEN: "Superinvestors tracked by the app bought or added (≥5%) in their latest 13F.", good: true },
-  earnings_falling: { ES: "Beneficios cayendo", EN: "Falling earnings", tipES: "BPA más de un 10 % por debajo del año anterior y el trimestre previo también cayó.", tipEN: "EPS down more than 10% YoY and the prior quarter also fell.", good: false },
-  revenue_falling: { ES: "Ventas cayendo", EN: "Falling sales", tipES: "Dos trimestres o más con ingresos por debajo del año anterior.", tipEN: "Two or more quarters with revenue below the prior year.", good: false },
-  fcf_negative: { ES: "Flujo libre negativo", EN: "Negative FCF", tipES: "El flujo de caja libre de los últimos 12 meses es negativo.", tipEN: "Trailing 12-month free cash flow is negative.", good: false },
-  low_fcf_conversion: { ES: "Poca caja", EN: "Low cash conversion", tipES: "El flujo libre es menos de la mitad del beneficio neto: el beneficio no se convierte en caja.", tipEN: "Free cash flow is under half of net income: earnings are not turning into cash.", good: false },
-  high_leverage: { ES: "Deuda alta", EN: "High debt", tipES: "Deuda neta ÷ EBITDA por encima de 3,5 (6,5 en eléctricas e inmobiliarias) o intereses poco cubiertos.", tipEN: "Net debt ÷ EBITDA above 3.5 (6.5 for utilities and REITs) or weak interest coverage.", good: false },
-  one_off_eps: { ES: "BPA quizá inflado", EN: "EPS may be inflated", tipES: "El PER parece barato pero el EV/EBITDA o el P/FCF no: el beneficio puede incluir partidas puntuales.", tipEN: "P/E looks cheap but EV/EBITDA or P/FCF don't: earnings may include one-offs.", good: false },
-  margin_squeeze: { ES: "Márgenes a la baja", EN: "Margin squeeze", tipES: "El margen operativo ha caído más de 4 puntos frente a hace 3 años.", tipEN: "Operating margin fell over 4 points versus 3 years ago.", good: false },
-  falling_knife: { ES: "Sin estabilizar", EN: "Not stabilized", tipES: "Más de un 15 % por debajo de su media de 200 sesiones y aún cayendo en el último mes.", tipEN: "Over 15% below its 200-day average and still falling over the past month.", good: false },
-  no_earnings: { ES: "Sin beneficios", EN: "No earnings", tipES: "BPA de los últimos 12 meses negativo: no hay PER.", tipEN: "Trailing EPS is negative: no P/E.", good: false },
-  high_sbc: { ES: "Mucho pago en acciones", EN: "Heavy stock comp", tipES: "La remuneración en acciones supera el 35 % del flujo libre.", tipEN: "Stock-based compensation exceeds 35% of free cash flow.", good: false },
-};
-const TRAPS = new Set(["earnings_falling", "fcf_negative", "one_off_eps", "no_earnings", "revenue_falling"]);
 
 function Spark({ s, med, light }: { s: Series; med: number | null; light: boolean }) {
   const vals = s.filter((v): v is number => typeof v === "number");
@@ -420,14 +405,14 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
     const qq = q.trim().toLowerCase();
     const list = universeRows.filter((r) => {
       if (onlyDips && !r.isDip) return false;
-      if (noTraps && r.flags.some((f) => TRAPS.has(f))) return false;
+      if (noTraps && r.flags.length > 1) return false;
       if (sector && r.sector !== sector) return false;
       if (qq && !r.t.toLowerCase().includes(qq) && !(r.name || "").toLowerCase().includes(qq)) return false;
       return true;
     });
     const key = (r: Row) =>
       sortKey === "score" ? r.score
-      : sortKey === "disc" ? -(r.peDisc ?? 9)
+      : sortKey === "disc" ? -(r.disc ?? 9)
       : sortKey === "gap" ? (r.histG !== null && r.impliedG !== null ? r.histG - r.impliedG : -9)
       : -(r.live.dd52 ?? 0);
     return list.sort((a, b) => key(b) - key(a));
@@ -471,7 +456,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
   };
 
   const mins = data ? Math.max(0, Math.round((Date.now() - Date.parse(data.asOf)) / 60000)) : 0;
-  const scoreColor = (s: number) => (s >= 70 ? (light ? "#047857" : "#34d399") : s >= 50 ? (light ? "#b45309" : "#fbbf24") : light ? "#78716c" : "#94a3b8");
+  const scoreColor = (s: number) => dipColor(s, light);
   const tone = (v: number | null | undefined, invert = false) => {
     if (v === null || v === undefined) return undefined;
     const good = invert ? v < 0 : v > 0;
@@ -486,44 +471,36 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
   const toggleBtn = (active: boolean) => `px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all ${active ? "bg-theme-border text-theme-text-bright" : "text-theme-text-muted hover:text-theme-text-bright"}`;
 
   const CompBar = ({ r }: { r: Row }) => {
-    const parts: [keyof Row["comps"], string][] = [
-      ["V", es ? "Valoración frente a su historia (35 %)" : "Valuation vs. own history (35%)"],
-      ["M", es ? "Impulso del negocio (20 %)" : "Business momentum (20%)"],
-      ["Q", es ? "Calidad y balance (15 %)" : "Quality & balance sheet (15%)"],
-      ["E", es ? "Expectativas: DCF inverso (15 %)" : "Expectations: reverse DCF (15%)"],
-      ["D", es ? "Dislocación del precio (15 %)" : "Price dislocation (15%)"],
-    ];
     const tip = [
-      ...parts.map(([k, l]) => `${l}: ${r.comps[k] ?? "—"}`),
-      ...(r.bonus ? [`${es ? "Superinversores" : "Superinvestors"}: +${r.bonus}`] : []),
-      ...(r.penalty ? [`${es ? "Trampas de valor" : "Value traps"}: −${r.penalty}`] : []),
+      ...DIP_PARTS.map((p) => `${es ? p.es : p.en} (${p.w}${es ? " %" : "%"}): ${r.comps[p.k] ?? "—"}`),
+      `${es ? "Riesgo de trampa" : "Trap risk"}: ${r.penalty ? `−${r.penalty}` : 0}`,
     ].join("\n");
     return (
-      <div className="flex gap-[3px] mt-1" title={tip}>
-        {parts.map(([k]) => {
+      <div className="flex items-center gap-[3px] mt-1" title={tip}>
+        {DIP_PARTS.map(({ k }) => {
           const v = r.comps[k];
           return (
-            <span key={k} className="h-1.5 w-[14px] rounded-full overflow-hidden" style={{ background: light ? "#ebe7dd" : "rgba(148,163,184,0.18)" }}>
+            <span key={k} className="h-1.5 w-[18px] rounded-full overflow-hidden" style={{ background: light ? "#ebe7dd" : "rgba(148,163,184,0.18)" }}>
               <span className="block h-full rounded-full" style={{ width: `${v ?? 0}%`, background: scoreColor(v ?? 0) }} />
             </span>
           );
         })}
+        {!!r.penalty && <span className="ml-0.5 text-[11px] font-semibold tabular-nums leading-none" style={{ color: dipColor(0, light) }}>−{r.penalty}</span>}
       </div>
     );
   };
 
   const Signals = ({ r, max = 4 }: { r: Row; max?: number }) => {
-    const list = [...r.positives.map((k) => ({ k, good: true })), ...r.flags.map((k) => ({ k, good: false }))];
+    const list = [...r.flags, ...(r.positives ?? []), ...(r.notes ?? [])].filter((k) => SIGNALS[k]).map((k) => ({ k, kind: SIGNALS[k].kind }));
     return (
       <div className="flex flex-wrap gap-1">
-        {list.slice(0, max).map(({ k, good }) => {
+        {list.slice(0, max).map(({ k, kind }) => {
           const s = SIGNALS[k];
-          if (!s) return null;
           const tip = k === "smart_money" ? `${es ? s.tipES : s.tipEN}\n${r.smart.map((x) => `${x.name} (${x.act === "new" ? (es ? "nueva" : "new") : x.act})`).join("\n")}` : es ? s.tipES : s.tipEN;
           return (
-            <span key={k} title={tip} className="px-1.5 py-0.5 rounded-md text-[10px] font-bold whitespace-nowrap inline-flex items-center gap-1 cursor-help" style={chip(good)}>
+            <span key={k} title={tip} className="px-1.5 py-0.5 rounded-md text-[10px] font-bold whitespace-nowrap inline-flex items-center gap-1 cursor-help" style={chip(kind === "good" ? true : kind === "trap" ? false : "plain")}>
               {k === "smart_money" && <Users size={10} />}
-              {!good && <ShieldAlert size={10} />}
+              {kind === "trap" && <ShieldAlert size={10} />}
               {es ? s.ES : s.EN}
               {k === "smart_money" && r.smart.length > 1 ? ` ×${r.smart.length}` : ""}
             </span>
@@ -594,20 +571,20 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
           <div className="mt-4 grid md:grid-cols-2 gap-x-8 gap-y-2 text-xs text-theme-text-muted leading-relaxed border-t border-theme-border pt-4">
             {(es
               ? [
-                  ["Valoración frente a su propia historia · 35 %", "Percentil del PER actual entre sus 60 cierres mensuales de 5 años (y 120 de 10 años), con el BPA público en cada fecha. Se confirma con P/FCF, EV/EBITDA, P/Ventas y rentabilidad por dividendo (P/VC en bancos): un PER barato que los demás no confirman no puntúa igual."],
-                  ["Impulso del negocio · 20 %", "BPA y ventas del último trimestre frente al mismo del año anterior y cuántos de los últimos 8 trimestres crecieron. Un dip con el negocio creciendo suele ser una oportunidad; con el negocio cayendo, una trampa."],
-                  ["Calidad y balance · 15 %", "Flujo libre ÷ beneficio neto (¿el beneficio es caja?), margen operativo frente a hace 3 años y deuda neta ÷ EBITDA (ROE en financieras)."],
-                  ["Expectativas · 15 %", "DCF inverso: qué crecimiento anual descuenta el precio (10 años, descuento del 9 %, 2,5 % a perpetuidad) sobre el flujo libre menos la remuneración en acciones (BPA en financieras), frente al que ha tenido la empresa (mediana del BPA, las ventas y el flujo por acción a 3 y 5 años)."],
-                  ["Dislocación del precio · 15 %", "Caída desde el máximo de 52 semanas y divergencia a 3 meses entre beneficio y precio: si el beneficio sube y el precio baja, el múltiplo se ha comprimido."],
-                  ["Ajustes", "+3 por cada superinversor que compró o aumentó ≥5 % en su último 13F (máx. +9). Restan las trampas de valor: beneficios o ventas cayendo, flujo libre negativo, BPA quizá inflado por partidas puntuales, deuda alta, márgenes a la baja y precio sin estabilizar. \"En dip\" = PER al menos un 10 % por debajo de su mediana de 5 años o en el 30 % más bajo de su historia."],
+                  ["Qué es un dip", "Una acción que ha caído al menos un 10 % desde su máximo de 52 semanas y tendría que subir un 10 % o más para volver a los múltiplos a los que suele cotizar, con dos múltiplos o más que lo confirmen."],
+                  ["Precio · 45 %", "Frente a su propia historia (60 %): el precio que tendría a la mediana de 5 años de cada múltiplo (PER, P/FCF, EV/EBITDA, P/Ventas; P/VC en financieras) y, de todos, el del medio. Suma hasta un descuento del 26 %: más allá no es mejor oportunidad, es más riesgo. Frente a su sector (40 %): la nota de valoración de la app."],
+                  ["Salud del negocio · 35 %", "El mismo score de salud que ves en el resto de la app: calidad, estabilidad y crecimiento comparados con las empresas de su sector, con el freno por deuda."],
+                  ["Expectativas · 20 %", "DCF inverso: qué crecimiento anual descuenta el precio (10 años, descuento del 9 %, 2,5 % a perpetuidad) sobre el flujo libre menos la remuneración en acciones, frente al que ha tenido la empresa. Si el margen está muy por encima de lo normal, se parte de un beneficio rebajado."],
+                  ["Riesgo de trampa · resta hasta 45", "Ocho señales: ventas cayendo, beneficio cayendo, beneficio en máximos, PER menor que 9, caída sin freno, negocio cíclico, poca caja y descuento extremo. Una resta 8 puntos; dos, 20; tres, 35; cuatro o más, 45."],
+                  ["Cómo se ha comprobado", "Con las empresas que estaban en el S&P 500 en cada trimestre de 2019 a 2025, usando solo lo que se sabía entonces. En los dips con nota menor que 35, el beneficio operativo se hundió más de un 30 % al año siguiente en 40 de cada 100; con 65 o más, en 20. La nota separa los dips sanos de los frágiles; no predice cuál subirá más."],
                 ]
               : [
-                  ["Valuation vs. its own history · 35%", "Percentile of today's P/E among its 60 monthly closes over 5 years (and 120 over 10), using the EPS that was public on each date. Confirmed with P/FCF, EV/EBITDA, P/S and dividend yield (P/B for banks): a cheap P/E the others don't confirm scores less."],
-                  ["Business momentum · 20%", "Latest quarter EPS and sales versus the same quarter a year earlier, and how many of the last 8 quarters grew. A dip with a growing business is often an opportunity; with a shrinking one, a trap."],
-                  ["Quality & balance sheet · 15%", "FCF ÷ net income (are earnings cash?), operating margin versus 3 years ago and net debt ÷ EBITDA (ROE for financials)."],
-                  ["Expectations · 15%", "Reverse DCF: the annual growth the price implies (10 years, 9% discount rate, 2.5% terminal) on free cash flow minus stock comp (EPS for financials), versus the company's track record (median of EPS, sales and FCF per share growth over 3 and 5 years)."],
-                  ["Price dislocation · 15%", "Drawdown from the 52-week high and the 3-month gap between earnings and price: earnings up while price falls means the multiple compressed."],
-                  ["Adjustments", "+3 for each superinvestor who bought or added ≥5% in their latest 13F (max +9). Value traps subtract: falling earnings or sales, negative FCF, EPS possibly inflated by one-offs, high debt, shrinking margins and a price that hasn't stabilized. \"Dip\" = P/E at least 10% below its 5-year median or in the bottom 30% of its history."],
+                  ["What counts as a dip", "A stock at least 10% below its 52-week high that would need to rise 10% or more to return to the multiples it usually trades at, with two or more multiples confirming it."],
+                  ["Price · 45%", "Versus its own history (60%): the price it would have at the 5-year median of each multiple (P/E, P/FCF, EV/EBITDA, P/S; P/B for financials), taking the middle one. It adds points up to a 26% discount: beyond that it's not a better opportunity, it's more risk. Versus its sector (40%): the app's valuation score."],
+                  ["Business health · 35%", "The same health score you see across the app: quality, stability and growth compared with companies in its sector, with the debt brake."],
+                  ["Expectations · 20%", "Reverse DCF: the annual growth the price implies (10 years, 9% discount rate, 2.5% terminal) on free cash flow minus stock comp, versus the company's track record. If margins are far above normal, it starts from reduced earnings."],
+                  ["Trap risk · subtracts up to 45", "Eight signals: falling sales, falling earnings, peak earnings, P/E under 9, still falling, cyclical business, low cash conversion and extreme discount. One subtracts 8 points; two, 20; three, 35; four or more, 45."],
+                  ["How it was tested", "With the companies in the S&P 500 at each quarter from 2019 to 2025, using only what was known then. In dips scoring under 35, operating income fell more than 30% the following year in 40 out of 100; at 65 or more, in 20. The score separates healthy dips from fragile ones; it doesn't predict which will rise most."],
                 ]
             ).map(([h, b]) => (
               <div key={h}>
@@ -745,7 +722,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
                   <button type="button" aria-pressed={!onlyDips} onClick={() => setOnlyDips(false)} className={toggleBtn(!onlyDips)}>{T.all}</button>
                 </div>
                 <label className="inline-flex items-center gap-1.5 text-xs font-bold text-theme-text-bright cursor-pointer select-none">
-                  <input type="checkbox" checked={noTraps} onChange={(e) => setNoTraps(e.target.checked)} className="accent-emerald-500" />
+                  <input type="checkbox" title={es ? "Como mucho una señal de trampa" : "One trap signal at most"} checked={noTraps} onChange={(e) => setNoTraps(e.target.checked)} className="accent-emerald-500" />
                   {T.noTraps}
                 </label>
               </div>
@@ -783,9 +760,9 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
                           logo={<CompanyLogo ticker={r.t} name={r.name || r.t} size="md" />}
                           title={r.t}
                           badge={ty.ES ? <span className="mr-tag" style={chip(ty.tone === "good" ? true : ty.tone === "bad" ? false : ty.tone)}>{es ? ty.ES : ty.EN}</span> : undefined}
-                          sub={`${es ? "PER" : "P/E"} ${fx(r.pe.v)} · ${es ? "mediana" : "median"} ${fx(r.pe.med5)}`}
+                          sub={`${pct(r.disc)} ${es ? "vs. lo habitual" : "vs. usual"} · ${es ? "PER" : "P/E"} ${fx(r.pe.v)}`}
                           value={<span style={{ color: scoreColor(r.score) }}>{r.score}</span>}
-                          valueSub={pct(r.peDisc)}
+                          valueSub={r.penalty ? `${es ? "riesgo" : "risk"} −${r.penalty}` : undefined}
                           onClick={() => setExpanded(r.t)}
                         />
                       );
@@ -799,6 +776,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
                     title={<span className="flex items-center gap-2.5"><CompanyLogo ticker={picked.t} name={picked.name || picked.t} size="md" />{picked.t}<span style={{ color: scoreColor(picked.score) }}>{picked.score}</span></span>}
                   >
                     <div className="space-y-4 pt-1">
+                      <DipScoreWhy r={picked} language={language} light={light} />
                       <Signals r={picked} max={20} />
                       <Detail r={picked} />
                       <div>
@@ -829,7 +807,6 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
                     <tbody>
                       {filtered.slice(0, limit).map((r) => {
                         const ty = TYPE_LABEL[r.type];
-                        const upside = r.fairPrice ? r.fairPrice / r.price - 1 : null;
                         const open = expanded === r.t;
                         return (
                           <React.Fragment key={r.t}>
@@ -854,13 +831,13 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
                                 <CompBar r={r} />
                               </td>
                               <td className="py-2.5 px-2 text-right whitespace-nowrap">
+                                <div className="font-mono font-bold" style={{ color: tone(r.disc, true) }}>{pct(r.disc)}</div>
                                 <div className="font-mono text-theme-text-bright">
                                   {fx(r.pe.v)} <span className="text-theme-text-muted">vs {fx(r.pe.med5)}</span>
                                 </div>
-                                <div className="font-mono font-bold" style={{ color: tone(r.peDisc, true) }}>{pct(r.peDisc)}</div>
-                                {upside !== null && (
-                                  <div className="text-[10px] text-theme-text-muted" title={es ? "BPA de 12 meses × PER mediano de 5 años" : "TTM EPS × 5-year median P/E"}>
-                                    ${r.fairPrice!.toFixed(0)} {T.fair} ({pct(upside)})
+                                {r.fairPrice !== null && (
+                                  <div className="text-[11px] text-theme-text-muted" title={T.fairTip}>
+                                    ${r.fairPrice.toFixed(0)} {T.fair}
                                   </div>
                                 )}
                               </td>
@@ -892,8 +869,9 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
                               <tr className="border-b border-theme-border/60 bg-theme-input/30">
                                 <td />
                                 <td colSpan={9} className="py-3 pr-3">
-                                  <Detail r={r} />
-                                  <div className="mt-2"><Signals r={r} max={20} /></div>
+                                  <DipScoreWhy r={r} language={language} light={light} />
+                                  <div className="mt-4 pt-4 border-t border-theme-border"><Detail r={r} /></div>
+                                  <div className="mt-3"><Signals r={r} max={20} /></div>
                                 </td>
                               </tr>
                             )}
@@ -928,9 +906,9 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
                         {ty.ES && <span className="inline-block mt-2 px-1.5 py-[1px] rounded text-[10px] font-bold" style={chip(ty.tone === "good" ? true : ty.tone === "bad" ? false : ty.tone)}>{es ? ty.ES : ty.EN}</span>}
                         <div className="grid grid-cols-3 gap-2 mt-2 text-[11px]">
                           <div>
-                            <div className="text-theme-text-muted">{es ? "PER / mediana" : "P/E / median"}</div>
+                            <div className="text-theme-text-muted">{es ? "PER / mediana · dto." : "P/E / median · disc."}</div>
                             <div className="font-mono text-theme-text-bright">{fx(r.pe.v)} / {fx(r.pe.med5)}</div>
-                            <div className="font-mono font-bold" style={{ color: tone(r.peDisc, true) }}>{pct(r.peDisc)}</div>
+                            <div className="font-mono font-bold" style={{ color: tone(r.disc, true) }}>{pct(r.disc)}</div>
                           </div>
                           <div>
                             <div className="text-theme-text-muted">{es ? "BPA trim." : "Qtr EPS"}</div>
@@ -950,7 +928,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
                             {T.open} <ArrowUpRight size={12} />
                           </button>
                         </div>
-                        {open && <div className="mt-3 pt-3 border-t border-theme-border"><Detail r={r} /></div>}
+                        {open && <div className="mt-3 pt-3 border-t border-theme-border space-y-4"><DipScoreWhy r={r} language={language} light={light} /><Detail r={r} /></div>}
                       </div>
                     );
                   })}

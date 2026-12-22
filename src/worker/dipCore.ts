@@ -2,12 +2,10 @@
 // mensuales de Yahoo, y la puntuación con el precio actual. Lo usan dipFinder.ts (ruta y tarea programada)
 // y las pruebas locales.
 //
-// Idea: una acción está "en dip" cuando cotiza por debajo de lo que el mercado suele pagar por ELLA
-// (su propio PER histórico, no el del mercado), confirmado por otros múltiplos, y el negocio no se ha
-// roto: los beneficios y las ventas siguen creciendo, la caja acompaña al beneficio y el balance aguanta.
-// Además se mira qué crecimiento descuenta el precio (DCF inverso) frente al que la empresa ha tenido,
-// si el precio cae mientras el beneficio sube (compresión del múltiplo), si la caída es de la empresa o de
-// su sector, y si los superinversores que sigue la app están comprando.
+// Idea: una acción está "en dip" cuando ha caído y cotiza por debajo de lo que el mercado suele pagar por
+// ELLA (la mediana de todos sus múltiplos, no solo el PER). El Dip Score pondera precio, salud del negocio y
+// expectativas, y resta el riesgo de que sea una trampa: cuántas señales tiene de las que, en el histórico,
+// precedieron a desplomes del beneficio. Pesos, umbrales y validación: AGENTS.md §14.
 
 import { adjustForSplits, type Split } from "./sec/merge";
 
@@ -383,11 +381,14 @@ export function impliedGrowth(price: number, base: number, r = 0.09, gT = 0.025,
   return (lo + hi) / 2;
 }
 
+/** Señales de trampa de valor: cada una suma riesgo (RISK_POINTS). */
 export type DipFlag =
-  | "earnings_falling" | "revenue_falling" | "fcf_negative" | "high_leverage" | "one_off_eps"
-  | "margin_squeeze" | "falling_knife" | "no_earnings" | "low_fcf_conversion" | "high_sbc";
+  | "revenue_falling" | "earnings_falling" | "peak_earnings" | "very_low_pe" | "falling_knife"
+  | "cyclical" | "low_fcf_conversion" | "extreme_discount";
+/** Avisos que se muestran pero no restan: en el histórico no aumentaron los desplomes del beneficio. */
+export type DipNote = "no_earnings" | "fcf_negative" | "high_leverage" | "high_sbc" | "oversold" | "cheapest_5y";
 export type DipPositive =
-  | "multiple_compression" | "cheapest_5y" | "accelerating" | "smart_money" | "expectations_gap" | "oversold" | "net_cash";
+  | "multiple_compression" | "accelerating" | "smart_money" | "expectations_gap" | "net_cash";
 export type DipType = "compression" | "earnings_drop" | "sector" | "historic" | "none";
 
 export interface MultipleView { v: number | null; med5: number | null; pct5: number | null; pct10: number | null }
@@ -405,17 +406,22 @@ export interface DipRow {
   pb: MultipleView;
   dy: MultipleView;
   peDisc: number | null; // PER actual ÷ mediana de 5 años − 1
-  fairPrice: number | null; // BPA TTM × PER mediano de 5 años
+  fairPrice: number | null; // precio a sus múltiplos medianos de 5 años (mediana de los de todos los múltiplos)
+  disc: number | null; // precio ÷ fairPrice − 1 (negativo = por debajo)
   impliedG: number | null;
   histG: number | null;
   f: DipFundamentals;
-  comps: { V: number | null; M: number | null; Q: number | null; E: number | null; D: number | null };
-  bonus: number;
-  penalty: number;
+  /** Pilares 0-100: precio, salud del negocio y expectativas. */
+  comps: { P: number | null; H: number | null; E: number | null };
+  /** Precio por partes: frente a su propia historia y frente a su sector. */
+  priceParts: { own: number | null; sector: number | null };
+  base: number; // media ponderada de los pilares, antes de restar el riesgo
+  penalty: number; // puntos que resta el riesgo de trampa (RISK_POINTS según las señales)
   score: number;
   isDip: boolean;
   type: DipType;
   flags: DipFlag[];
+  notes: DipNote[];
   positives: DipPositive[];
   smart: { name: string; act: string }[];
   relSector3m: number | null;
@@ -432,132 +438,126 @@ const addMonths = (ym: string, k: number) => {
   return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, "0")}`;
 };
 
+export const DIP_WEIGHTS = { P: 0.45, H: 0.35, E: 0.2 } as const;
+/** Puntos que restan 0, 1, 2, 3 y 4 o más señales de trampa. */
+export const RISK_POINTS = [0, 8, 20, 35, 45] as const;
+
+/** Negocios cuyo beneficio sigue al ciclo: un PER bajo suele ser el pico del beneficio, no una ganga. */
+export function isCyclical(sector: string | null, subsector: string | null): boolean {
+  const sub = subsector || "";
+  if (sector === "Energy") return !/storage & transportation/i.test(sub);
+  if (sector === "Materials") return !/industrial gases/i.test(sub);
+  return /semiconductor|homebuild|automobile manufacturers|automotive parts|airlines|cargo ground/i.test(sub);
+}
+
+const mid = (xs: number[]): number | null => {
+  if (!xs.length) return null;
+  const s = [...xs].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+};
+
 export function scoreDip(
   base: DipBase,
   live: LiveInput,
-  ctx: { sectorMed3m?: number | null; smart?: { name: string; act: string }[] } = {},
+  ctx: {
+    sectorMed3m?: number | null;
+    smart?: { name: string; act: string }[];
+    /** Score de salud de la app y su nota de valoración frente al sector (engine.ts). */
+    health?: { score: number | null; valuation: number | null; debtBrake?: boolean } | null;
+  } = {},
 ): DipRow {
   const price = live.price;
   const ls = liveStats(live);
   const P = base.per;
+  const f = base.f;
   const last = (s: Series, k: number) => s.slice(-k);
   const view = (s: Series, cur: number | null): MultipleView => {
     if (cur === null || !Number.isFinite(cur) || cur <= 0) return { v: null, med5: r2(median(last(s, 60))), pct5: null, pct10: null };
     return { v: r2(cur), med5: r2(median(last(s, 60))), pct5: r2(percentile(last(s, 60), cur), 1), pct10: r2(percentile(s, cur, 84), 1) };
   };
   const mcapPs = (v?: number) => (v !== undefined && v > 0 ? price / v : null);
-  const pe = view(base.pe, P.eps !== undefined && P.eps > 0 ? price / P.eps : null);
+  const hasEps = P.eps !== undefined && P.eps > 0;
+  const pe = view(base.pe, hasEps ? price / P.eps! : null);
   const pfcf = view(base.pfcf, base.fin ? null : mcapPs(P.fcf));
   const ev = view(base.ev, base.fin || !(P.ebitda && P.ebitda > 0) ? null : (price + (P.nd ?? 0)) / P.ebitda);
   const ps = view(base.ps, mcapPs(P.sales));
   const pb = view(base.pb, mcapPs(P.bv));
   const dy = view(base.dy, P.dps ? (P.dps / price) * 100 : null);
 
-  // --- V: valoración frente a su propia historia (percentil del múltiplo; 0 = el más barato en 5 años)
-  const cheap = (m: MultipleView, invert = false) => {
-    if (m.pct5 === null) return null;
-    const p = m.pct10 !== null ? 0.7 * m.pct5 + 0.3 * m.pct10 : m.pct5;
-    return invert ? p : 100 - p; // rentabilidad por dividendo: alta = barata
-  };
-  const others = [cheap(pfcf), cheap(ev), cheap(ps), base.fin ? cheap(pb) : null, P.dps ? cheap(dy, true) : null].filter((x): x is number => x !== null);
-  const othersAvg = others.length ? others.reduce((a, b) => a + b, 0) / others.length : null;
-  const peCheap = cheap(pe);
-  let V: number | null = null;
-  if (peCheap !== null && othersAvg !== null) V = 0.55 * peCheap + 0.45 * othersAvg;
-  else if (peCheap !== null) V = peCheap;
-  else if (othersAvg !== null) V = Math.min(othersAvg, 70); // sin beneficios: nunca "muy barata" solo por ventas
+  // --- P: precio. Frente a su historia, el precio que tendría a la mediana de 5 años de cada múltiplo y, de
+  // todos ellos, la mediana. Solo con el PER el descuento engaña: cuando el PER está muy por debajo de lo
+  // habitual, lo normal es que después caiga el beneficio (AGENTS.md §14).
+  const ok = (m: MultipleView) => m.pct5 !== null && m.med5 !== null && m.med5 > 0;
+  const implied: number[] = [];
+  if (ok(pe)) implied.push(P.eps! * pe.med5!);
+  if (ok(pfcf)) implied.push(P.fcf! * pfcf.med5!);
+  if (ok(ev)) implied.push(P.ebitda! * ev.med5! - (P.nd ?? 0));
+  if (ok(ps)) implied.push(P.sales! * ps.med5!);
+  if (base.fin && ok(pb)) implied.push(P.bv! * pb.med5!);
+  const fair = mid(implied);
+  const fairPrice = fair !== null && fair > 0 ? fair : null;
+  const upside = fair !== null ? fair / price - 1 : null;
+  // El descuento suma hasta el 35 %: más allá no es mejor oportunidad, es más riesgo (extreme_discount)
+  let own = upside !== null ? clamp(50 + Math.min(upside, 0.35) * 140, 0, 100) : null;
+  if (own !== null && !hasEps) own = Math.min(own, 70); // sin beneficios: nunca "muy barata"
+  const h = ctx.health ?? null;
+  const sectorVal = h?.valuation ?? null;
+  const Pr = own !== null && sectorVal !== null ? 0.6 * own + 0.4 * sectorVal : own ?? sectorVal;
   const peDisc = pe.v !== null && pe.med5 ? pe.v / pe.med5 - 1 : null;
-  const fairPrice = pe.med5 && P.eps && P.eps > 0 ? P.eps * pe.med5 : null;
-
-  // --- M: impulso del negocio (beneficio y ventas del último trimestre, constancia)
-  const f = base.f;
-  const gq = f.epsQYoY ?? f.niQYoY;
-  let M: number | null = null;
-  {
-    const parts: [number, number][] = [];
-    if (gq !== undefined) parts.push([clamp(50 + clamp(gq, -0.5, 0.5) * 100, 0, 100), 0.4]);
-    if (f.revQYoY !== undefined) parts.push([clamp(50 + clamp(f.revQYoY, -0.25, 0.25) * 200, 0, 100), 0.35]);
-    if (f.epsN8) parts.push([(100 * (f.epsUp8 ?? 0)) / f.epsN8, 0.25]);
-    const w = parts.reduce((a, p) => a + p[1], 0);
-    if (w) M = parts.reduce((a, p) => a + p[0] * p[1], 0) / w;
-  }
-
-  // --- Q: calidad y balance (la caja acompaña al beneficio, márgenes, deuda)
-  let Q: number | null = null;
-  {
-    const parts: [number, number][] = [];
-    if (!base.fin && f.fcfConv !== undefined) parts.push([clamp(f.fcfConv * 100, 0, 100), 0.35]);
-    if (f.opMargin !== undefined && f.opMargin3y !== undefined) parts.push([clamp(50 + (f.opMargin - f.opMargin3y) * 500, 0, 100), 0.3]);
-    if (!base.fin && f.ndEbitda !== undefined) {
-      const lim = base.sector === "Utilities" || base.sector === "Real Estate" ? 6 : 3.5;
-      parts.push([clamp(100 - (Math.max(f.ndEbitda, 0) / lim) * 70, 0, 100), 0.35]);
-    } else if (f.roe !== undefined) parts.push([clamp(f.roe * 500, 0, 100), 0.35]);
-    const w = parts.reduce((a, p) => a + p[1], 0);
-    if (w) Q = parts.reduce((a, p) => a + p[0] * p[1], 0) / w;
-  }
 
   // --- E: expectativas. Crecimiento que descuenta el precio (DCF inverso sobre el flujo libre menos la
-  // remuneración en acciones; BPA en financieras) frente al que ha tenido la empresa.
-  const ownerEarnings = !base.fin && P.fcfAdj !== undefined && P.fcfAdj > 0 ? P.fcfAdj : P.eps !== undefined && P.eps > 0 ? P.eps : undefined;
-  const impliedG = ownerEarnings ? impliedGrowth(price, ownerEarnings) : null;
-  const hist = [f.epsCagr3, f.epsCagr5, f.revCagr3, f.revCagr5, base.fin ? undefined : f.fcfpsCagr5]
-    .filter((x): x is number => x !== undefined)
-    .map((x) => clamp(x, -0.2, 0.4))
-    .sort((a, b) => a - b);
-  const histG = hist.length ? (hist.length % 2 ? hist[(hist.length - 1) / 2] : (hist[hist.length / 2 - 1] + hist[hist.length / 2]) / 2) : null;
+  // remuneración en acciones; BPA en financieras) frente al que ha tenido la empresa. Si el margen neto está
+  // muy por encima de su mediana de 5 años, la caja de partida se rebaja en proporción (beneficio normalizado).
+  const margins = base.pe.map((v, i) => (v && base.ps[i] ? base.ps[i]! / v : null)).slice(-60);
+  const medMargin = margins.filter((x) => x !== null).length >= 24 ? median(margins) : null;
+  const marginPeak = hasEps && P.sales && medMargin && medMargin > 0 ? P.eps! / P.sales / medMargin : null;
+  const ownerEarnings = !base.fin && P.fcfAdj !== undefined && P.fcfAdj > 0 ? P.fcfAdj : hasEps ? P.eps : undefined;
+  const impliedG = ownerEarnings ? impliedGrowth(price, ownerEarnings * (marginPeak !== null && marginPeak > 1.2 ? 1.2 / marginPeak : 1)) : null;
+  const histG = mid([f.revCagr3, f.revCagr5, f.epsCagr5].filter((x): x is number => x !== undefined).map((x) => clamp(x, -0.2, 0.25)));
   const E = impliedG !== null && histG !== null ? clamp(50 + (histG - impliedG) * 300, 0, 100) : null;
 
-  // --- D: dislocación del precio (caída desde máximos y precio que baja mientras el beneficio sube)
-  let D: number | null = null;
-  {
-    const parts: number[] = [];
-    if (ls.dd52 !== undefined) parts.push(clamp((-ls.dd52 / 0.4) * 100, 0, 100));
-    if (gq !== undefined && ls.m3 !== undefined) parts.push(clamp(50 + (clamp(gq, -0.5, 1) - ls.m3) * 150, 0, 100));
-    if (parts.length) D = parts.reduce((a, b) => a + b, 0) / parts.length;
-  }
-
-  const comps = { V, M, Q, E, D };
-  const weights: Record<keyof typeof comps, number> = { V: 0.35, M: 0.2, Q: 0.15, E: 0.15, D: 0.15 };
+  const comps = { P: Pr, H: h?.score ?? null, E };
   let wsum = 0, ssum = 0;
-  for (const k of Object.keys(comps) as (keyof typeof comps)[]) {
+  for (const k of Object.keys(DIP_WEIGHTS) as (keyof typeof DIP_WEIGHTS)[]) {
     const v = comps[k];
     if (v === null) continue;
-    wsum += weights[k];
-    ssum += v * weights[k];
+    wsum += DIP_WEIGHTS[k];
+    ssum += v * DIP_WEIGHTS[k];
   }
   const raw = wsum ? ssum / wsum : 0;
 
-  // --- Señales a favor y trampas de valor
+  // --- Riesgo de trampa de valor
+  const gq = f.epsQYoY ?? f.niQYoY;
   const flags: DipFlag[] = [];
-  const positives: DipPositive[] = [];
-  let penalty = 0;
-  const flag = (k: DipFlag, p: number) => { flags.push(k); penalty += p; };
-  if (P.eps === undefined || P.eps <= 0) flag("no_earnings", 10);
-  if (gq !== undefined && gq < -0.1 && (f.epsQYoYPrev === undefined || f.epsQYoYPrev < 0)) flag("earnings_falling", 10);
-  if ((f.revDownQ ?? 0) >= 2 && (f.revQYoY ?? 0) < -0.03) flag("revenue_falling", 6);
-  if (!base.fin && P.fcf !== undefined && P.fcf < 0) flag("fcf_negative", 8);
-  else if (!base.fin && f.fcfConv !== undefined && f.fcfConv < 0.5 && (P.eps ?? 0) > 0) flag("low_fcf_conversion", 4);
-  if (!base.fin && f.ndEbitda !== undefined) {
-    const lim = base.sector === "Utilities" || base.sector === "Real Estate" ? 6.5 : 3.5;
-    if (f.ndEbitda > lim || (f.intCov !== undefined && f.intCov < 3)) flag("high_leverage", 6);
-  }
-  // PER barato pero flujo libre y EV/EBITDA no: el beneficio puede estar inflado por partidas puntuales
-  if (pe.pct5 !== null && pe.pct5 <= 30 && ((ev.pct5 ?? -1) >= 60 || (pfcf.pct5 ?? -1) >= 60) && !((ev.pct5 ?? 100) < 50 || (pfcf.pct5 ?? 100) < 50)) flag("one_off_eps", 8);
-  if (f.opMargin !== undefined && f.opMargin3y !== undefined && f.opMargin - f.opMargin3y < -0.04) flag("margin_squeeze", 5);
-  if (ls.ma200 !== undefined && ls.ma200 < -0.15 && (ls.m1 ?? 0) < -0.08) flag("falling_knife", 5);
-  if (!base.fin && (f.sbcShare ?? 0) > 0.35) flag("high_sbc", 3);
+  if (f.revQYoY !== undefined && f.revQYoY < -0.03) flags.push("revenue_falling");
+  if (gq !== undefined && gq < -0.15) flags.push("earnings_falling");
+  const marginJump = f.opMargin !== undefined && f.opMargin3y !== undefined ? f.opMargin - f.opMargin3y : 0;
+  if (hasEps && ((f.epsTtmYoY ?? 0) > 0.6 || (marginPeak ?? 0) > 1.5 || marginJump > 0.12)) flags.push("peak_earnings");
+  if (!base.fin && hasEps && price / P.eps! < 9) flags.push("very_low_pe");
+  if (ls.ma200 !== undefined && ls.ma200 < -0.15) flags.push("falling_knife");
+  if (isCyclical(base.sector, base.subsector)) flags.push("cyclical");
+  if (!base.fin && f.fcfConv !== undefined && f.fcfConv >= 0 && f.fcfConv < 0.5) flags.push("low_fcf_conversion");
+  if (upside !== null && upside > 0.5) flags.push("extreme_discount");
+  const penalty = RISK_POINTS[Math.min(flags.length, RISK_POINTS.length - 1)];
+  const baseScore = Math.round(raw);
+  const score = Math.round(clamp(baseScore - penalty, 0, 100));
 
+  // --- Avisos y señales a favor (informativos: no cambian la nota)
+  const notes: DipNote[] = [];
+  if (!hasEps) notes.push("no_earnings");
+  if (!base.fin && P.fcf !== undefined && P.fcf < 0) notes.push("fcf_negative");
+  if (h?.debtBrake) notes.push("high_leverage");
+  if (!base.fin && (f.sbcShare ?? 0) > 0.35) notes.push("high_sbc");
+  if (ls.rsi !== undefined && ls.rsi < 32) notes.push("oversold");
+  if (pe.pct5 !== null && pe.pct5 <= 5) notes.push("cheapest_5y");
+  const positives: DipPositive[] = [];
   if (gq !== undefined && gq > 0.05 && ls.m3 !== undefined && ls.m3 < -0.03) positives.push("multiple_compression");
-  if (pe.pct5 !== null && pe.pct5 <= 5) positives.push("cheapest_5y");
   if (gq !== undefined && f.epsQYoYPrev !== undefined && gq > 0.1 && gq > f.epsQYoYPrev + 0.05) positives.push("accelerating");
   if (impliedG !== null && histG !== null && histG - impliedG > 0.05) positives.push("expectations_gap");
-  if (ls.rsi !== undefined && ls.rsi < 32) positives.push("oversold");
   if (!base.fin && (P.nd ?? 0) < 0) positives.push("net_cash");
   const smart = ctx.smart ?? [];
   if (smart.length) positives.push("smart_money");
-  const bonus = Math.min(9, smart.length * 3);
-  penalty = Math.min(penalty, 30);
-  const score = Math.round(clamp(raw + bonus - penalty, 0, 100));
 
   const relSector3m = ls.m3 !== undefined && ctx.sectorMed3m !== undefined && ctx.sectorMed3m !== null ? ls.m3 - ctx.sectorMed3m : null;
   let type: DipType = "none";
@@ -566,7 +566,9 @@ export function scoreDip(
   else if ((ctx.sectorMed3m ?? 0) < -0.06 && relSector3m !== null && Math.abs(relSector3m) < 0.05) type = "sector";
   else if (pe.pct5 !== null && pe.pct5 <= 20) type = "historic";
 
-  const isDip = peDisc !== null ? peDisc <= -0.1 || (pe.pct5 ?? 100) <= 30 : (V ?? 0) >= 70;
+  // En dip: al menos un 10 % bajo su máximo de 52 semanas y un 10 % de recorrido hasta sus múltiplos medianos,
+  // con dos múltiplos o más que lo confirmen
+  const isDip = implied.length >= 2 && upside !== null && upside >= 0.1 && (ls.dd52 ?? 0) <= -0.1;
   const sparkLen = Math.min(60, base.pe.length);
 
   return {
@@ -578,16 +580,19 @@ export function scoreDip(
     pe, pfcf, ev, ps, pb, dy,
     peDisc: r2(peDisc, 4),
     fairPrice: r2(fairPrice),
+    disc: r2(fairPrice !== null ? price / fairPrice - 1 : null, 4),
     impliedG: r2(impliedG, 4),
     histG: r2(histG, 4),
     f,
-    comps: { V: r2(V, 0), M: r2(M, 0), Q: r2(Q, 0), E: r2(E, 0), D: r2(D, 0) },
-    bonus,
+    comps: { P: r2(comps.P, 0), H: r2(comps.H, 0), E: r2(comps.E, 0) },
+    priceParts: { own: r2(own, 0), sector: r2(sectorVal, 0) },
+    base: baseScore,
     penalty,
     score,
     isDip,
     type,
     flags,
+    notes,
     positives,
     smart,
     relSector3m: r2(relSector3m, 4),

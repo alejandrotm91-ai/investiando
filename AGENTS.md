@@ -606,4 +606,49 @@ Mide si el negocio es bueno, estable y crece, comparado con las empresas de su s
 
 ---
 
+## 14. Dip Score (Dip Finder)
+
+Ordena las empresas que han caído y cotizan por debajo de lo habitual en ellas, separando los dips sanos de las posibles trampas de valor. Cálculo en `scoreDip` (`src/worker/dipCore.ts`); la explicación que ve el usuario, en `src/components/DipScoreWhy.tsx`.
+
+**Dip Score = Precio 45 % + Salud del negocio 35 % + Expectativas 20 % − riesgo de trampa (0-45)**, entre 0 y 100 (`DIP_WEIGHTS`, `RISK_POINTS`). Un pilar sin dato no cuenta y su peso se reparte. Colores: la escala de §13 (65 / 50 / 35).
+
+**En dip** (`isDip`): ≥ 10 % bajo su máximo de 52 semanas y ≥ 10 % de recorrido hasta su valoración habitual, con dos múltiplos o más que la den.
+
+| Pilar | Cálculo |
+|---|---|
+| Precio, frente a su historia (60 %) | Para PER, P/FCF, EV/EBITDA y P/Ventas (financieras: PER, P/Ventas y P/VC), precio a la mediana de 5 años del múltiplo (≥ 24 meses); `fairPrice` = mediana de esos precios, `recorrido = fairPrice ÷ precio − 1`. Nota = 50 + min(recorrido, 35 %) × 140. Sin beneficios, máximo 70 |
+| Precio, frente a su sector (40 %) | Factor Valuation de §13 |
+| Salud | Score de salud de §13, con su freno por deuda |
+| Expectativas | 50 + (crecimiento histórico − implícito) × 300. Histórico = mediana de los CAGR de ventas a 3 y 5 años y del BPA a 5, entre −20 % y 25 %. Implícito = DCF inverso a 10 años (9 %, 2,5 % terminal) sobre FCF − SBC por acción (BPA en financieras o sin FCF). Si el margen neto supera 1,2× su mediana de 5 años, la caja de partida se multiplica por 1,2 ÷ esa proporción |
+
+**Señales de trampa** (`flags`): 1 resta 8; 2, 20; 3, 35; 4 o más, 45.
+
+| Señal | Condición | Desplomes* |
+|---|---|---|
+| `revenue_falling` | Ventas del trimestre < −3 % interanual | 42 % |
+| `earnings_falling` | BPA del trimestre < −15 % interanual | 37 % |
+| `peak_earnings` | BPA de 12 meses > +60 %, margen neto > 1,5× su mediana de 5 años o margen operativo > 12 puntos sobre el de hace 3 años | 33 % |
+| `very_low_pe` | PER < 9 (no financieras) | 53 % |
+| `falling_knife` | > 15 % bajo la media de 200 sesiones | 41 % |
+| `cyclical` | `isCyclical`: energía salvo oleoductos, materiales salvo gases industriales, semiconductores, automóvil, vivienda, aerolíneas y transporte por carretera | 42 % |
+| `low_fcf_conversion` | FCF ÷ beneficio neto entre 0 y 0,5 (no financieras) | 44 % |
+| `extreme_discount` | Recorrido > 50 % | 40 % |
+
+\* De los dips con esa señal, en cuántos el EBIT cayó > 30 % en los 12 meses siguientes (media de los dips, 28 %; de todas las empresas, 14 %).
+
+**Informativas, no cambian la nota**: compras de superinversores (13F, con más de un mes de retraso; no se pueden validar aquí) y resto de `positives`; `notes` (deuda alta, flujo libre negativo, mucho pago en acciones, sobreventa, PER mínimo, sin beneficios).
+
+**Validación**: 14.316 observaciones trimestrales (feb. 2019 - ago. 2026; 547 empresas) con las empresas que estaban en el S&P 500 en cada fecha y solo con datos publicados hasta entonces. Resultado: caída del EBIT > 30 % a 12 meses.
+
+| | Peor quintil → mejor | 8 mejores de cada fecha |
+|---|---|---|
+| Fórmula anterior | 26 / 23 / 18 / 19 / 25 % | 29 % |
+| Fórmula actual | 40 / 34 / 25 / 21 / 19 % | 23 % |
+
+- Por nº de señales (0, 1, 2, 3, 4+): 13 / 19 / 27 / 39 / 59 %, con el mismo orden en 2019-2022 y 2022-2025. Por nota (< 35, 35-50, 50-65, ≥ 65): 40 / 29 / 20 / 20 %.
+- La fórmula anterior (valoración 35, impulso 20, calidad 15, expectativas 15, caída 15) premiaba la caída: a más caída, más desplomes del EBIT (42 % con −40 % o más, 6 % con menos del 5 %) y más caídas posteriores. Tampoco funcionaba el descuento del PER solo: con más de un 35 % bajo su mediana, el BPA cayó un 26 % (mediana) al año siguiente y solo el 4 % de las acciones llegó al precio "a PER medio".
+- **Límites**: los pesos y umbrales se eligieron mirando estos mismos datos, así que fuera de ellos el resultado será algo peor. No predice rentabilidad: en todas las bandas la mitad de los dips, más o menos, bate a su sector a 12 meses. `fairPrice` no es un objetivo: con más de un 33 % de descuento, el 9 % estaba en ese precio un año después (37 % con un descuento del 10-20 %).
+
+---
+
 *Memoria de Cálculo DCF — investiando.app. Generada por Claude (Anthropic) — agosto 2026. No constituye asesoría de inversión.*
