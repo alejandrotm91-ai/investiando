@@ -20,10 +20,11 @@ import { getTickerSector, getSectorSpanish, getSectorColor, getTickerBeta, weigh
 import { PortfolioDistributionDonut } from "./PortfolioDistributionDonut";
 import { getRawFeatures, buildScores, overrideFeaturesWithFinancials } from "../utils/engine";
 import { calculatePortfolioScoreFromMatrix, getStockScore } from "../utils/stockScoresMatrix";
-import { getCachedFinancials, getAllCachedFinancials, setCachedFinancials } from "../utils/financialsCache";
+import { fetchFinancialsForTickers, getAllCachedFinancials } from "../utils/financialsCache";
 import { useScoreBenchmarks } from "../utils/useScoreBenchmarks";
 import { CandleShape, toCandleRows, useChartMode } from "./Candles";
 import PortfolioStockMatrix from "./PortfolioStockMatrix";
+import PortfolioHero from "./mobile/PortfolioHero";
 
 // Velas del Benchmark: apertura, máximo y mínimo de la selección; el cierre es `selection`
 const BENCH_KEYS = { o: "sOpen", h: "sHigh", l: "sLow", c: "selection" };
@@ -51,6 +52,8 @@ interface SummaryDashboardProps {
   portfolio: PortfolioData;
   onSelectTickerForChart: (ticker: string) => void;
   onNavigateToHealth?: () => void;
+  /** Teléfono: abre el valor en Stock Explorer */
+  onOpenTicker?: (ticker: string) => void;
   language?: "EN" | "ES";
   portfolioName?: string;
   isReadOnly?: boolean;
@@ -62,6 +65,7 @@ export default function SummaryDashboard({
   portfolio, 
   onSelectTickerForChart, 
   onNavigateToHealth, 
+  onOpenTicker,
   language = "ES", 
   portfolioName, 
   isReadOnly = false, 
@@ -121,31 +125,7 @@ export default function SummaryDashboard({
       const tickersToFetch: string[] = Array.from(new Set(validPositions.filter(p => !p.isCash && p.ticker && p.ticker.toUpperCase() !== "CASH" && p.ticker.toUpperCase() !== "USD").map(p => p.ticker)));
       if (tickersToFetch.length === 0) return;
 
-      const missing = tickersToFetch.filter((t: string) => !getCachedFinancials(t));
-      if (missing.length > 0) {
-        const results = await Promise.all(missing.map(async t => {
-          try {
-            const res = await fetch("/api/portfolio/financials", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ ticker: t })
-            });
-            const data = await res.json();
-            return { ticker: t, data };
-          } catch (e) {
-            return { ticker: t, data: null };
-          }
-        }));
-        const sortFn = (a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime();
-        results.forEach(r => {
-          if (r.data && !r.data.error) {
-            if (Array.isArray(r.data.annual)) r.data.annual.sort(sortFn);
-            if (Array.isArray(r.data.quarterly)) r.data.quarterly.sort(sortFn);
-            setCachedFinancials(r.ticker, r.data);
-          }
-        });
-      }
-      setLocalFinancialsMap(getAllCachedFinancials());
+      setLocalFinancialsMap(await fetchFinancialsForTickers(tickersToFetch));
     };
     fetchAllFinancials();
   }, [tickersKey(validPositions)]); // solo al cambiar los valores, no con cada refresco de precios
@@ -865,9 +845,9 @@ export default function SummaryDashboard({
   return (
     <div className="space-y-6" id="summary-section">
       {/* 2 × 2 hasta 1720 px: en una sola fila, las tarjetas de ancho fijo dejaban sin sitio al gráfico circular */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 min-[1720px]:flex gap-4 items-stretch">
-        {/* Card 1: Combined Portfolio Value & Daily Dynamics (Stacked Vertically) */}
-        <div className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-4 hover:border-slate-700 transition-all shadow-xl flex flex-col justify-between w-full min-[1720px]:w-[360px] shrink-0">
+      <div className="grid grid-cols-1 lg:grid-cols-2 min-[1720px]:flex gap-4 items-stretch" id="summary-cards">
+        {/* Card 1: Combined Portfolio Value & Daily Dynamics (Stacked Vertically); en el teléfono la sustituye PortfolioHero */}
+        <div id="summary-value-card" className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-4 hover:border-slate-700 transition-all shadow-xl flex flex-col justify-between w-full min-[1720px]:w-[360px] shrink-0">
           <div>
             {/* Top Part: Portfolio Valuation */}
             <div>
@@ -1202,7 +1182,7 @@ export default function SummaryDashboard({
               <div className="bg-[#121420]/60 border border-slate-900 rounded-2xl p-3 sm:p-4 mt-2">
                 <div className="flex justify-between items-center mb-3">
                   <span className="text-[9px] text-amber-400 font-bold uppercase tracking-wider block font-mono">
-                    {language === "ES" ? "ANÁLISIS DE MARGEN (6.25%)" : "MARGIN ANALYSIS (6.25%)"}
+                    {language === "ES" ? "Análisis de margen (6.25%)" : "Margin analysis (6.25%)"}
                   </span>
                 </div>
                                     
@@ -1463,6 +1443,21 @@ export default function SummaryDashboard({
             </div>
           </div>
         </div>
+        {/* Teléfono: cabecera de la cartera. Va la última para no mover las reglas nth-child del modo claro (mobile.css la sube) */}
+        <PortfolioHero
+          value={portfolio.totals.mktValue}
+          day={portfolio.totals.dailyPnL}
+          dayPct={dailyPnLPercent}
+          total={portfolio.totals.totalReturn}
+          totalPct={portfolio.totals.totalReturnPercent}
+          cost={portfolioCost}
+          cash={cashAmount}
+          dividends={totalDividendIncome}
+          margin={portfolio.totals.marginCostBasis ?? 0}
+          positions={validPositions}
+          language={language === "EN" ? "EN" : "ES"}
+          onPick={onOpenTicker ?? handleSelectTicker}
+        />
       </div>
 
       {/* Performance & Metrics Panel */}
@@ -1474,8 +1469,8 @@ export default function SummaryDashboard({
               <div>
                 <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center sm:justify-between gap-3 sm:gap-x-4 sm:gap-y-3 mb-5 sm:mb-6">
                 <div className="flex items-center gap-3">
-                  <h3 className="text-base sm:text-lg font-display font-semibold text-white tracking-wide">
-                    {language === "ES" ? "COMPARATIVA" : "BENCHMARK"}
+                  <h3 className="uppercase text-base sm:text-lg font-display font-semibold text-white tracking-wide">
+                    {language === "ES" ? "Comparativa" : "Benchmark"}
                   </h3>
                   <div data-toggle className="bg-slate-800 p-0.5 rounded-lg flex items-center border border-slate-700 shrink-0" id="benchmark-chart-mode">
                     {([
@@ -1756,7 +1751,7 @@ export default function SummaryDashboard({
       {/* Mobile / Tap Dynamics Modal for Daily Dynamics (Suben / Bajan) */}
       {mobileDynamicsModal && (
         <div 
-          className="fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200"
+          className="m-sheet fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200"
           onClick={() => setMobileDynamicsModal(null)}
         >
           <div 

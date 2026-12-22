@@ -154,16 +154,17 @@ export default function EarningsPriceScatter({ points, language, theme, xLabel, 
       : tone === "zone" ? (light ? { bg: "#ecfdf5", fg: "#047857" } : { bg: "rgba(16,185,129,0.12)", fg: "#6ee7b7" })
       : light ? { bg: "#f1efe8", fg: "#57534e" } : { bg: "rgba(148,163,184,0.12)", fg: "#cbd5e1" };
     return (
-      <span style={{ background: s.bg, color: s.fg }} className="px-2.5 py-1 rounded-md text-[11px] sm:text-xs font-bold whitespace-nowrap">
+      <span style={{ background: s.bg, color: s.fg }} className="px-1.5 sm:px-2.5 py-1 rounded-md text-[11px] sm:text-xs font-bold whitespace-nowrap">
         {label}
       </span>
     );
   };
 
-  const xw = xWord || (es ? "Beneficio" : "Earnings");
+  const long = xWord || (es ? "Beneficio" : "Earnings");
+  const xw = narrow && long.length > 11 ? "X" : long;
   const L = es
     ? { tl: `${xw} ↓, acción ↑`, tr: `${xw} ↑, acción ↑`, bl: `${xw} ↓, acción ↓`, br: narrow ? `${xw} ↑, acción ↓` : `${xw} ↑, acción ↓ · zona dip` }
-    : { tl: `${xw} Down, Stock Up`, tr: `${xw} Up, Stock Up`, bl: `${xw} Down, Stock Down`, br: narrow ? `${xw} Up, Stock Down` : `${xw} Up, Stock Down · dip zone` };
+    : { tl: narrow ? `${xw} ↓, stock ↑` : `${xw} Down, Stock Up`, tr: narrow ? `${xw} ↑, stock ↑` : `${xw} Up, Stock Up`, bl: narrow ? `${xw} ↓, stock ↓` : `${xw} Down, Stock Down`, br: narrow ? `${xw} ↑, stock ↓` : `${xw} Up, Stock Down · dip zone` };
   const xu = xUnit === "pp" ? "pp" : "%";
   const fmtX = (v: number) => (xUnit === "pp" ? `${v > 0 ? "+" : ""}${Math.abs(v) >= 10 ? v.toFixed(0) : v.toFixed(1)} pp` : fmtPct(v));
 
@@ -173,7 +174,7 @@ export default function EarningsPriceScatter({ points, language, theme, xLabel, 
         <h3 className="text-base sm:text-lg font-black text-theme-text-bright">{title || (es ? "¿Siguen los precios a los beneficios?" : "Are Stock Prices Following Earnings?")}</h3>
         {subtitle && <p className="text-xs text-theme-text-muted mt-0.5">{subtitle}</p>}
       </div>
-      <div className="flex justify-between gap-2 px-1" style={{ paddingLeft: M.l, paddingRight: M.r }}>
+      <div className="flex justify-between gap-2 px-1" style={{ paddingLeft: narrow ? 0 : M.l, paddingRight: narrow ? 0 : M.r }}>
         {pill(L.tl, "plain")}
         {pill(L.tr, "good")}
       </div>
@@ -267,7 +268,7 @@ export default function EarningsPriceScatter({ points, language, theme, xLabel, 
           </div>
         )}
       </div>
-      <div className="flex justify-between gap-2 px-1" style={{ paddingLeft: M.l, paddingRight: M.r }}>
+      <div className="flex justify-between gap-2 px-1" style={{ paddingLeft: narrow ? 0 : M.l, paddingRight: narrow ? 0 : M.r }}>
         {pill(L.bl, "bad")}
         {pill(L.br, "zone")}
       </div>

@@ -59,3 +59,23 @@ export function isUsQuoteWindow(now: Date = new Date()): boolean {
 export function tickersKey(list: { ticker?: string; isCash?: boolean }[] | null | undefined): string {
   return Array.from(new Set((list || []).filter((p) => p && p.ticker && !p.isCash).map((p) => String(p.ticker).toUpperCase()))).sort().join(",");
 }
+
+/**
+ * Repite `fn` cada `ms` solo con la pestaña a la vista (y al volver a ella si ya tocaba). Fuera del horario
+ * en que cotiza EE. UU., cada cinco veces más: los precios casi no cambian y cada consulta cuenta.
+ */
+export function pollWhileVisible(fn: () => void, ms: number): () => void {
+  let last = Date.now();
+  const tick = () => {
+    if (document.visibilityState !== "visible") return;
+    if (Date.now() - last < (isUsQuoteWindow() ? ms : ms * 5) - 1000) return;
+    last = Date.now();
+    fn();
+  };
+  const id = setInterval(tick, Math.min(ms, 30_000));
+  document.addEventListener("visibilitychange", tick);
+  return () => {
+    clearInterval(id);
+    document.removeEventListener("visibilitychange", tick);
+  };
+}

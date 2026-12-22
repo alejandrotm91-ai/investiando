@@ -2105,6 +2105,36 @@ export function registerLegacyRoutes(app: LegacyApp) {
     }
   });
 
+  // Estados de una empresa para el navegador, sin nada repetido: `quarterly` son los primeros de
+  // `quarterlyAll` y `annual` los de `annualAll` más tres campos del PER, así que solo viajan las series
+  // completas (src/utils/financialsCache.ts las rehace). Con la caché de Cloudflare delante (index.ts).
+  app.get("/api/portfolio/financials/:ticker", async (req, res) => {
+    const sym = validTicker(req.params.ticker);
+    if (!sym || sym === "CASH") return res.status(400).json({ error: "Invalid ticker" });
+    try {
+      const d: any = await fetchSingleTickerFinancials(sym);
+      const slim = (p: any) => {
+        const { keyFiled, perShareFiled, accn, derived, ...rest } = p;
+        for (const k in rest) if (rest[k] === null || rest[k] === undefined) delete rest[k];
+        return rest;
+      };
+      const { annual, annualAll, quarterly, quarterlyAll, ...rest } = d;
+      const out: any = { ...rest };
+      if (annualAll?.length) {
+        out.annualAll = annualAll.map(slim);
+        out.annualPe = (annual ?? []).map((a: any) => [a.date, a.yearClose ?? null, a.yearPe ?? null, a.isCurrentYear ?? null]);
+      } else out.annual = (annual ?? []).map(slim);
+      if (quarterlyAll?.length) {
+        out.quarterlyAll = quarterlyAll.map(slim);
+        out.quarterlyN = quarterly?.length ?? 0;
+      } else out.quarterly = (quarterly ?? []).map(slim);
+      res.json(out);
+    } catch (err: any) {
+      console.error("Failed to fetch portfolio financials:", sym, err);
+      res.status(500).json({ error: "Failed to fetch financials" });
+    }
+  });
+
   app.post("/api/portfolio/financials", async (req, res) => {
     const { ticker, tickers } = req.body ?? {};
     const tickerList: string[] = Array.from(new Set((Array.isArray(tickers) ? tickers : [ticker]).map(validTicker)))

@@ -37,7 +37,7 @@ export interface WalkthroughStep {
 export const WALKTHROUGH_STEPS: WalkthroughStep[] = [
   {
     id: "market-stats",
-    targetSelector: "#market-header-card",
+    targetSelector: "#market-header-card, #market-indices",
     title: {
       EN: "General Market Statistics",
       ES: "Estadísticas del Mercado General",
@@ -54,7 +54,7 @@ export const WALKTHROUGH_STEPS: WalkthroughStep[] = [
   },
   {
     id: "portfolio-creation",
-    targetSelector: "#add-portfolio-btn, #portfolio-management-bar",
+    targetSelector: "#add-portfolio-btn, #portfolio-management-bar, .mh-title-btn",
     title: {
       EN: "Portfolio Creation",
       ES: "Creación de Portafolios",
@@ -143,7 +143,7 @@ export const WALKTHROUGH_STEPS: WalkthroughStep[] = [
   },
   {
     id: "superinvestors-tab",
-    targetSelector: "#superinvestors-header-banner",
+    targetSelector: "#superinvestors-header-banner, .superinvestors-control-bar",
     title: {
       EN: "Superinvestor Portfolios",
       ES: "Portafolios de Superinversores",
@@ -277,7 +277,9 @@ export default function AppWalkthrough({
 
   // Safe one-time scrolling logic for current step
   const scrollToTargetSafe = useCallback((targetEl: HTMLElement, stepId: string) => {
-    const container = document.getElementById("main-content-scroll-container") ||
+    // Por debajo de 1024 px se desplaza la página, no el contenedor
+    const phone = window.matchMedia("(max-width: 1023px)").matches;
+    const container = phone ? null : document.getElementById("main-content-scroll-container") ||
                       (document.querySelector(".overflow-y-auto") as HTMLElement | null);
 
     const header = document.querySelector("header");
@@ -405,7 +407,7 @@ export default function AppWalkthrough({
               : "rounded-2xl border-2 border-emerald-400/80 shadow-[0_0_0_9999px_rgba(4,6,12,0.70)] animate-pulse"
           }`}
           style={{
-            top: `${Math.max(isHoldingsTabStep ? 0 : 58, targetRect.top - (isHoldingsTabStep ? 3 : 6))}px`,
+            top: `${Math.max(isHoldingsTabStep || window.innerWidth < 1024 ? 0 : 58, targetRect.top - (isHoldingsTabStep ? 3 : 6))}px`,
             left: `${Math.max(0, targetRect.left - (isHoldingsTabStep ? 3 : 6))}px`,
             width: `${targetRect.width + (isHoldingsTabStep ? 6 : 12)}px`,
             height: `${targetRect.height + (isHoldingsTabStep ? 6 : 12)}px`,
@@ -422,7 +424,7 @@ export default function AppWalkthrough({
         ref={popoverRef}
         className={`fixed z-[10000] w-[calc(100vw-32px)] sm:w-[380px] rounded-2xl p-4 sm:p-4.5 transition-all duration-300 shadow-2xl ${
           isLight
-            ? "bg-white/98 border border-[#ded9cb] shadow-slate-900/20 text-[#1b1917]"
+            ? "bg-white border border-[#ded9cb] shadow-slate-900/20 text-[#1b1917]"
             : "bg-[#0c0f18]/98 border border-slate-800/90 shadow-emerald-950/40 text-white backdrop-blur-xl"
         }`}
         style={

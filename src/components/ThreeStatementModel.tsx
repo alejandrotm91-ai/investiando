@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { getFinancials, getStock } from "../utils/financialsCache";
 import { 
   Calculator, 
   TrendingUp, 
@@ -122,32 +123,11 @@ export default function ThreeStatementModel({
       if (!selectedTicker) return;
       setLoading(true);
       try {
-        const [finRes, stockRes] = await Promise.all([
-          fetch("/api/portfolio/financials", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ tickers: [selectedTicker] })
-          }),
-          fetch(`/api/stock/${selectedTicker}`)
-        ]);
-
-        let fData: any[] = [];
-        let qData: any[] = [];
-        let sData: any = null;
-
-        let finAsOf: string | null = null;
-        let secSrc: any = null;
-        if (finRes.ok) {
-          const json = await finRes.json();
-          fData = json[selectedTicker]?.annual || [];
-          qData = json[selectedTicker]?.quarterly || [];
-          finAsOf = json[selectedTicker]?.stale ? json[selectedTicker]?.asOf ?? null : null;
-          secSrc = json[selectedTicker]?.secSource ?? null;
-        }
-
-        if (stockRes.ok) {
-          sData = await stockRes.json();
-        }
+        const [fin, sData] = await Promise.all([getFinancials(selectedTicker) as Promise<any>, getStock(selectedTicker)]);
+        const fData: any[] = fin?.annual || [];
+        const qData: any[] = fin?.quarterly || [];
+        const finAsOf: string | null = fin?.stale ? fin?.asOf ?? null : null;
+        const secSrc: any = fin?.secSource ?? null;
 
         if (isMounted) {
           setRawFinancials(fData);
@@ -394,7 +374,7 @@ No constituye asesoría de inversión.`;
       rows.push([language === "EN" ? "Cash & Equivalents" : "Efectivo y Equivalentes", "—", ...allPeriods.map(p => formatCurrency(p.cashAndEquivalents))]);
       rows.push([language === "EN" ? "Total Current Assets" : "Activos Corrientes Totales", "—", ...allPeriods.map(p => formatCurrency(p.totalCurrentAssets))]);
       rows.push([language === "EN" ? "Net PP&E" : "Propiedad, Planta y Equipo Neto", "—", ...allPeriods.map(p => formatCurrency(p.netPPE))]);
-      rows.push([language === "EN" ? "TOTAL ASSETS" : "ACTIVOS TOTALES", "—", ...allPeriods.map(p => formatCurrency(p.totalAssets))]);
+      rows.push([language === "EN" ? "Total assets" : "Activos totales", "—", ...allPeriods.map(p => formatCurrency(p.totalAssets))]);
       rows.push([language === "EN" ? "Total Debt (Short + Long Term)" : "Deuda Total (Corto + Largo Plazo)", "—", ...allPeriods.map(p => formatCurrency(p.totalDebt))]);
       rows.push([language === "EN" ? "Total Liabilities" : "Pasivos Totales", "—", ...allPeriods.map(p => formatCurrency(p.totalLiabilities))]);
       rows.push([language === "EN" ? "Stockholders' Equity" : "Patrimonio neto", "—", ...allPeriods.map(p => formatCurrency(p.stockholdersEquity))]);
@@ -467,14 +447,14 @@ No constituye asesoría de inversión.`;
   return (
     <div className="space-y-6 w-full max-w-[1580px] mx-auto pb-12 animate-fade-in">
       {/* Top Header & Ticker Bar */}
-      <div className="bg-[#0f111a]/85 border border-slate-900/80 p-6 sm:p-7 rounded-3xl shadow-2xl backdrop-blur-md relative overflow-hidden">
+      <div id="model-head" className="m-bare bg-[#0f111a]/85 border border-slate-900/80 p-6 sm:p-7 rounded-3xl shadow-2xl backdrop-blur-md relative overflow-hidden">
         <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-emerald-500/20 via-emerald-400 to-emerald-500/20" />
         
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
+        <div className="max-md:hidden flex flex-col lg:flex-row lg:items-center lg:justify-between gap-6">
           <div className="space-y-1.5">
             <div className="flex items-center gap-2 text-emerald-400 text-xs font-mono font-bold uppercase tracking-wider">
               <FileSpreadsheet size={16} className="text-emerald-400" />
-              <span>{language === "EN" ? "INTEGRATED FINANCIAL MODEL" : "MODELO FINANCIERO INTEGRADO"}</span>
+              <span>{language === "EN" ? "Integrated financial model" : "Modelo financiero integrado"}</span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-display font-black text-white tracking-tight flex items-center gap-3">
               <span>{language === "EN" ? "3-Statement Model & DCF Valuation" : "Modelo de 3 Estados & Valoración DCF"}</span>
@@ -492,10 +472,10 @@ No constituye asesoría de inversión.`;
         </div>
 
         {/* Ticker Selector & Search Strip */}
-        <div className="mt-6 pt-5 border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-4">
-          <div className="flex flex-wrap items-center gap-2">
-            <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-400 mr-1">
-              {language === "EN" ? "HOLDINGS & BENCHMARKS:" : "PORTAFOLIO & REFERENCIAS:"}
+        <div className="md:mt-6 md:pt-5 md:border-t border-slate-800/70 flex flex-wrap items-center justify-between gap-4 max-md:gap-3">
+          <div className="m-hscroll flex flex-wrap items-center gap-2">
+            <span className="max-md:hidden text-[11px] font-mono font-bold uppercase tracking-wider text-slate-400 mr-1">
+              {language === "EN" ? "Holdings & benchmarks:" : "Portafolio & referencias:"}
             </span>
             {portfolioTickers.map(tkr => (
               <button
@@ -615,7 +595,7 @@ No constituye asesoría de inversión.`;
                   <div className="flex items-center gap-2.5 flex-wrap">
                     <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-emerald-400 bg-emerald-500/10 px-2.5 py-1 rounded-lg border border-emerald-500/20 flex items-center gap-1.5">
                       <Clock size={13} />
-                      <span>{language === "EN" ? "CURRENT YEAR IN PROGRESS" : "AÑO FISCAL EN CURSO"}</span>
+                      <span>{language === "EN" ? "Current year in progress" : "Año fiscal en curso"}</span>
                     </span>
                     <span className="text-white font-extrabold text-sm font-mono">
                       {currentYearStatus.currentFiscalYearLabel}
@@ -845,8 +825,8 @@ No constituye asesoría de inversión.`;
                 {(statementView === "all" || statementView === "income") && (
                   <>
                     <tr className="bg-slate-900/60 text-emerald-400 font-bold text-xs uppercase tracking-wider">
-                      <td colSpan={allPeriods.length + 2} className="py-2.5 px-4 sticky left-0 bg-slate-900/95">
-                        📈 1. {language === "EN" ? "INCOME STATEMENT (P&L)" : "ESTADO DE RESULTADOS (P&L)"}
+                      <td colSpan={allPeriods.length + 2} className="uppercase py-2.5 px-4 sticky left-0 bg-slate-900/95">
+                        📈 1. {language === "EN" ? "Income statement (P&L)" : "Estado de resultados (P&L)"}
                       </td>
                     </tr>
                     
@@ -962,8 +942,8 @@ No constituye asesoría de inversión.`;
                 {(statementView === "all" || statementView === "balance") && (
                   <>
                     <tr className="bg-slate-900/60 text-sky-400 font-bold text-xs uppercase tracking-wider">
-                      <td colSpan={allPeriods.length + 2} className="py-2.5 px-4 sticky left-0 bg-slate-900/95">
-                        🏛️ 2. {language === "EN" ? "BALANCE SHEET" : "BALANCE GENERAL"}
+                      <td colSpan={allPeriods.length + 2} className="uppercase py-2.5 px-4 sticky left-0 bg-slate-900/95">
+                        🏛️ 2. {language === "EN" ? "Balance sheet" : "Balance general"}
                       </td>
                     </tr>
 
@@ -1008,8 +988,8 @@ No constituye asesoría de inversión.`;
 
                     {/* Total Assets */}
                     <tr className="hover:bg-slate-800/30 font-bold bg-slate-900/30">
-                      <td className="py-2 px-4 text-white sticky left-0 bg-[#0b0d14]">
-                        {language === "EN" ? "TOTAL ASSETS" : "ACTIVOS TOTALES"}
+                      <td className="uppercase py-2 px-4 text-white sticky left-0 bg-[#0b0d14]">
+                        {language === "EN" ? "Total assets" : "Activos totales"}
                       </td>
                       <td className="py-2 px-3 text-right text-slate-500 font-mono border-l border-slate-800/50">—</td>
                       {allPeriods.map((p, idx) => (
@@ -1083,8 +1063,8 @@ No constituye asesoría de inversión.`;
                 {(statementView === "all" || statementView === "cashflow") && (
                   <>
                     <tr className="bg-slate-900/60 text-amber-400 font-bold text-xs uppercase tracking-wider">
-                      <td colSpan={allPeriods.length + 2} className="py-2.5 px-4 sticky left-0 bg-slate-900/95">
-                        💵 3. {language === "EN" ? "CASH FLOW STATEMENT" : "ESTADO DE FLUJOS DE EFECTIVO"}
+                      <td colSpan={allPeriods.length + 2} className="uppercase py-2.5 px-4 sticky left-0 bg-slate-900/95">
+                        💵 3. {language === "EN" ? "Cash flow statement" : "Estado de flujos de efectivo"}
                       </td>
                     </tr>
 

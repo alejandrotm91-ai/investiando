@@ -52,7 +52,7 @@ export default function EducationalDisclaimerModal({
   return (
     <div 
       id="educational-disclaimer-modal-overlay" 
-      className="fixed inset-0 z-[9999] flex items-center justify-center p-4 sm:p-6 bg-black/85 backdrop-blur-md animate-in fade-in duration-200"
+      className="m-sheet fixed inset-0 z-[9999] flex items-center justify-center p-4 sm:p-6 bg-black/85 backdrop-blur-md animate-in fade-in duration-200"
     >
       <div 
         id="educational-disclaimer-modal-card" 

@@ -22,6 +22,8 @@ import {
   CheckCircle2
 } from "lucide-react";
 import { useScoreBenchmarks } from "../utils/useScoreBenchmarks";
+import { usePhone } from "../lib/useMediaQuery";
+import { ScoreRing, money, pct, toneOf } from "./mobile/Lists";
 
 interface SuperinvestorsCardsPageProps {
   onSelect: (id: string) => void;
@@ -129,6 +131,7 @@ const fmtPeriod = (s: string, language: "EN" | "ES") =>
     : s.replace(/-(Ene|Feb|Mar|Abr|May|Jun|Jul|Ago|Sep|Oct|Nov|Dic)-/gi, (_, m) => `-${MES_EN[m.toLowerCase()] || m}-`).replace(/Liquidado/g, "Liquidated");
 
 export default function SuperinvestorsCardsPage({ onSelect, language, theme }: SuperinvestorsCardsPageProps) {
+  const phone = usePhone();
   const superinvestorKeys = Object.keys(SUPERINVESTORS);
   const latestQuarterKey = Math.max(0, ...superinvestorKeys.map((k) => quarterKey(quarterOf(SUPERINVESTORS[k].period))));
   const [viewMode, setViewMode] = React.useState<"cards" | "table">("cards");
@@ -238,7 +241,7 @@ export default function SuperinvestorsCardsPage({ onSelect, language, theme }: S
       {/* Intro Banner */}
       <div 
         id="superinvestors-header-banner"
-        className="bg-[#0f111a]/60 border border-slate-900/60 p-6 sm:p-8 rounded-2xl flex flex-col md:flex-row md:items-center md:justify-between gap-6 shadow-xl backdrop-blur-md relative overflow-hidden"
+        className="max-lg:hidden bg-[#0f111a]/60 border border-slate-900/60 p-6 sm:p-8 rounded-2xl flex flex-col md:flex-row md:items-center md:justify-between gap-6 shadow-xl backdrop-blur-md relative overflow-hidden"
       >
         <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-emerald-500/20 via-emerald-500/60 to-emerald-500/20" />
         
@@ -264,7 +267,7 @@ export default function SuperinvestorsCardsPage({ onSelect, language, theme }: S
       <div className="superinvestors-control-bar flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-[#0f111a]/30 border border-slate-900/40 p-3 rounded-2xl shadow-md backdrop-blur-sm">
         <div className="flex flex-wrap items-center gap-2 pl-1">
           <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-slate-400">
-            {language === "EN" ? "SORT BY:" : "ORDENAR POR:"}
+            {language === "EN" ? "Sort by:" : "Ordenar por:"}
           </span>
           <button
             onClick={() => toggleSort("value")}
@@ -319,7 +322,31 @@ export default function SuperinvestorsCardsPage({ onSelect, language, theme }: S
         </div>
       </div>
 
-      {viewMode === "cards" ? (
+      {phone ? (
+        <section className="mr-list" aria-label={language === "EN" ? "Superinvestors" : "Superinversores"}>
+          {sortedSuperinvestorKeys.map((key) => {
+            const si = SUPERINVESTORS[key];
+            const s = stats?.[key];
+            const q = quarterOf(si.period);
+            const v = s?.mktValue ?? (si.aum13F ? si.aum13F * 1e9 : null);
+            return (
+              <button key={key} type="button" className="mr-row mi-row" onClick={() => onSelect(key)}>
+                <ScoreRing score={s?.score ?? SUPERINVESTOR_SCORES[key]?.score} size={42} />
+                <span className="mr-main">
+                  <span className="mr-title"><b>{si.name}</b></span>
+                  <span className="mr-sub">{si.fund}</span>
+                  <span className="mr-sub mi-top">{si.holdings.slice(0, 4).map((h) => h.ticker).join(" · ")}{si.holdings.length > 4 ? ` +${si.holdings.length - 4}` : ""}</span>
+                </span>
+                <span className="mr-end">
+                  <span className="mr-value">{v === null ? "—" : money(v)}</span>
+                  {loadingStats ? <span className="mr-sub">…</span> : <span className="mr-pill" data-tone={toneOf(s?.dailyPnLPercent)}>{pct(s?.dailyPnLPercent)}</span>}
+                  <span className="mr-sub" data-late={quarterKey(q) !== latestQuarterKey || undefined}>13F {q ? fmtPeriod(q, language) : "—"}</span>
+                </span>
+              </button>
+            );
+          })}
+        </section>
+      ) : viewMode === "cards" ? (
         /* Grid of Cards */
         <div id="superinvestor-cards-grid" className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-6">
           {sortedSuperinvestorKeys.map((key, index) => {

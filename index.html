@@ -4,10 +4,10 @@
     <meta charset="UTF-8" />
     <!-- Tema antes de pintar (evita un destello oscuro). En un archivo aparte porque la CSP no admite scripts en línea -->
     <script src="/theme.js"></script>
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content" />
     <title>investiando.app</title>
     <meta name="description" content="Terminal de inversión para el largo plazo: estados financieros oficiales de la SEC, valoración, KPIs y análisis de tu cartera. / Investment terminal for long-term investors." />
-    <meta name="theme-color" content="#f6f4ee" />
+    <meta name="theme-color" content="#f7f5ef" />
     <link rel="canonical" href="https://investiando.app/" />
     <meta property="og:type" content="website" />
     <meta property="og:site_name" content="investiando.app" />
@@ -17,7 +17,11 @@
     <meta property="og:image" content="https://investiando.app/mascot.png" />
     <link rel="icon" type="image/png" href="/mascot.png" />
     <link rel="shortcut icon" href="/mascot.png" />
-    <link rel="apple-touch-icon" href="/mascot.png" />
+    <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png" />
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <meta name="mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="investiando" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   </head>
   <body>
     <div id="root"></div>

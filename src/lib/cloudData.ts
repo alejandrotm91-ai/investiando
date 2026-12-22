@@ -6,7 +6,7 @@ import { UserPortfolio } from "../types";
 // - Cada cambio se aplica al instante en memoria y en localStorage, y se envía al servidor.
 // - Si el envío falla (sin conexión, error), queda pendiente y se reintenta cada 30 s. Se apunta qué
 //   campos faltan por enviar y se envían siempre de uno en uno, el más reciente el último.
-// - Las suscripciones consultan el servidor cada 60 s y al volver a la pestaña, para ver
+// - Las suscripciones consultan el servidor cada 5 minutos y al volver a la pestaña, para ver
 //   cambios hechos desde otro dispositivo.
 
 export interface UserCloudData {
@@ -19,7 +19,7 @@ export interface UserCloudData {
   updatedAt?: string;
 }
 
-const POLL_MS = 60 * 1000;
+const POLL_MS = 5 * 60 * 1000; // además, al volver a la pestaña
 const RETRY_MS = 30 * 1000;
 const PENDING_SYNC_PREFIX = "investiando_pending_sync_";
 
@@ -246,7 +246,7 @@ export function subscribeUserCloudData(email: string, onData: (data: UserCloudDa
   // 2. Una sola consulta periódica por usuario, compartida por todos los suscriptores.
   if (!sub.pollTimer) {
     refreshFromServer(cleanEmail);
-    sub.pollTimer = setInterval(() => refreshFromServer(cleanEmail), POLL_MS);
+    sub.pollTimer = setInterval(() => document.visibilityState === "visible" && refreshFromServer(cleanEmail), POLL_MS);
   }
 
   return () => {

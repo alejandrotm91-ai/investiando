@@ -5,6 +5,7 @@ import {ErrorBoundary} from './components/ErrorBoundary.tsx';
 import {installProInterceptor} from './lib/billing.ts';
 import {installSessionInterceptor} from './lib/session.ts';
 import './index.css';
+import './mobile.css';
 
 // Antes de la primera petición: 401 de sesión caducada y 402 de función Pro
 installSessionInterceptor();

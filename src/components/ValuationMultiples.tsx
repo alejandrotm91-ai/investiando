@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from "react";
+import { getValuation } from "../utils/financialsCache";
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine } from "recharts";
 import { Loader2, Info, Gauge } from "lucide-react";
 import FairValueGraph from "./FairValueGraph";
@@ -47,11 +48,10 @@ export default function ValuationMultiples({ ticker, language, theme }: Props) {
     setLoading(true);
     setError(null);
     setData(null);
-    fetch(`/api/valuation/${encodeURIComponent(ticker)}`)
-      .then(async (r) => {
-        const j = await r.json().catch(() => null);
+    getValuation(ticker)
+      .then((j) => {
         if (!alive) return;
-        if (!r.ok || !j?.points?.length) {
+        if (!j?.points?.length) {
           setError(j?.error || (isES ? "Sin datos de valoración." : "No valuation data."));
           return;
         }

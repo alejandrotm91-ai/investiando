@@ -437,6 +437,13 @@ etfRoutes.get("/:ticker", async (c) => {
   try {
     const data = await etfData(ticker, c.env, (p) => c.executionCtx.waitUntil(p));
     const complete = !!(data as any).complete;
+    if (data.isFund) {
+      // Mayores posiciones, en pequeño, para los grupos del Dip Finder (GET /api/dipfinder/etfs)
+      const d = data as any;
+      const nport = (d.nport?.holdings ?? []).filter((h: any) => h.ticker).slice(0, 60).map((h: any) => h.ticker);
+      const top = nport.length ? nport : (d.yahoo?.top ?? []).map((h: any) => h.symbol).filter(Boolean);
+      if (top.length) c.executionCtx.waitUntil(rememberPayload(`ETFTOP:${ticker}`, top, 6 * 60 * 60 * 1000).catch(() => {}));
+    }
     if (data.isFund && memo.size > 200) memo.delete(memo.keys().next().value!);
     if (data.isFund) memo.set(ticker, { at: complete ? Date.now() : Date.now() - RESPONSE_TTL + 5 * 60 * 1000, data });
     c.header("Cache-Control", `public, max-age=${complete ? 1800 : 300}`);

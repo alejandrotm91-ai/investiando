@@ -343,7 +343,7 @@ export default function EditHoldingsModal({ holdings, positions, onClose, onSave
   const marginMonthlyCost = marginCostBasis * (Math.pow(1 + 0.0625, 1 / 12) - 1);
 
   return (
-    <div className="fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+    <div className="m-sheet fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
       <div className="bg-slate-900 border border-slate-800 rounded-3xl w-full max-w-2xl h-[92vh] max-h-[96vh] flex flex-col justify-between overflow-hidden shadow-2xl">
         
         {/* HEADER */}
@@ -845,7 +845,7 @@ export default function EditHoldingsModal({ holdings, positions, onClose, onSave
 
       {/* ADD STOCK DETAILS SUB-MODAL POPUP */}
       {pendingAdd && (
-        <div className="fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center z-[100] p-4">
+        <div className="m-sheet fixed inset-0 bg-black/80 backdrop-blur-md flex items-center justify-center z-[100] p-4">
           <form
             onSubmit={handleConfirmAdd}
             className="bg-slate-900 border border-emerald-500/25 rounded-3xl w-full max-w-sm p-6 shadow-2xl relative overflow-hidden"

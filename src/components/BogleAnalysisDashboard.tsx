@@ -1,5 +1,6 @@
+import { usePhone } from "../lib/useMediaQuery";
 import React, { useState, useEffect, useMemo } from "react";
-import { fetchFinancialsForTickers } from "../utils/financialsCache";
+import { fetchFinancialsForTickers, getFinancials, getStock } from "../utils/financialsCache";
 import { tickersKey } from "../utils/market";
 import { buildBogleInputs, computeBogle, defaultHurdle, BogleInputs, EXIT_PE_CAP_BASE, growthNoteEN } from "../utils/bogleEngine";
 import { PortfolioData, Position } from "../types";
@@ -55,6 +56,7 @@ export default function BogleAnalysisDashboard({
   const portfolio: PortfolioData = portfolioProp ?? ({ positions: [] } as unknown as PortfolioData);
   const embedded = !!singleTicker;
   // Tabs: 3-Statement Model vs. Single Stock Analysis vs. Portfolio-Wide 3 Engines Rollup
+  const phone = usePhone();
   const [viewMode, setViewMode] = useState<"three-statement" | "single" | "portfolio">(embedded ? "single" : "three-statement");
 
   // Selected Ticker for single analysis
@@ -96,27 +98,8 @@ export default function BogleAnalysisDashboard({
 
       try {
         // Fetch quote & summary from server API
-        const stockRes = await fetch(`/api/stock/${selectedTicker}`);
-        let sData: any = null;
-        if (stockRes.ok) {
-          sData = await stockRes.json();
-        }
-
         // Estados financieros: BPA diluido histórico, acciones e histórico de PER
-        let finData: any = null;
-        try {
-          const finRes = await fetch("/api/portfolio/financials", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ tickers: [selectedTicker] })
-          });
-          if (finRes.ok) {
-            const allFins = await finRes.json();
-            finData = allFins[selectedTicker] || null;
-          }
-        } catch (e) {
-          console.warn("Could not load financials for Bogle calculation:", e);
-        }
+        const [sData, finData] = await Promise.all([getStock(selectedTicker), getFinancials(selectedTicker) as Promise<any>]);
 
         if (!isMounted) return;
 
@@ -155,19 +138,11 @@ export default function BogleAnalysisDashboard({
 
       try {
         // 1. Fetch financials and single stock endpoints in parallel for all holdings
-        const [fins, ...stockResponses] = await Promise.all([
+        const [fins, stockDataList] = await Promise.all([
           fetchFinancialsForTickers(tickers) as Promise<Record<string, any>>,
-          ...activePositions.map(pos => fetch(`/api/stock/${pos.ticker}`).catch(() => null))
+          // Si alguna cotización falla (Yahoo o red), se reintenta una vez antes de excluirla.
+          Promise.all(activePositions.map(async (pos) => (await getStock(pos.ticker)) ?? (await getStock(pos.ticker)))),
         ]);
-
-        // Si alguna cotización falla (Yahoo o red), se reintenta una vez antes de excluirla.
-        const stockDataList = await Promise.all(
-          stockResponses.map(async (res, i) => {
-            if (res && res.ok) return await res.json().catch(() => null);
-            const retry = await fetch(`/api/stock/${activePositions[i].ticker}`).catch(() => null);
-            return retry && retry.ok ? await retry.json().catch(() => null) : null;
-          })
-        );
 
         const map: Record<string, BogleInputs> = {};
         activePositions.forEach((pos, idx) => {
@@ -434,13 +409,13 @@ No constituye asesoría de inversión.`;
     <div className="space-y-6 w-full max-w-[1580px] mx-auto pb-12">
       {/* Top Banner Header */}
       {!embedded && (
-      <div id="bogle-header-card" className="bg-[#0f111a]/70 border border-slate-900/60 p-6 sm:p-8 rounded-3xl flex flex-col md:flex-row md:items-center md:justify-between gap-6 shadow-xl backdrop-blur-md relative overflow-hidden">
+      <div id="bogle-header-card" className="m-bare bg-[#0f111a]/70 border border-slate-900/60 p-6 sm:p-8 rounded-3xl flex flex-col md:flex-row md:items-center md:justify-between gap-6 shadow-xl backdrop-blur-md relative overflow-hidden">
         <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-emerald-500/20 via-emerald-500/70 to-emerald-500/20" />
         
-        <div className="space-y-2">
+        <div className="max-md:hidden space-y-2">
           <div className="flex items-center gap-2 text-emerald-400 text-xs font-mono font-bold uppercase tracking-wider">
             <Compass size={16} className="animate-spin-slow" />
-            <span>{language === "EN" ? "JOHN BOGLE VALUATION FRAMEWORK" : "FRAMEWORK DE VALORACIÓN JOHN BOGLE"}</span>
+            <span>{language === "EN" ? "John Bogle valuation framework" : "Framework de valoración John Bogle"}</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-display font-extrabold text-white tracking-wide flex items-center gap-3">
             {language === "EN" ? "The 3 Engines of Return Analysis" : "Análisis de los 3 Motores de Retorno"}
@@ -463,7 +438,7 @@ No constituye asesoría de inversión.`;
             }`}
           >
             <FileSpreadsheet size={14} />
-            <span>{language === "EN" ? "3-Statement & DCF Model" : "Modelo 3 Estados & DCF"}</span>
+            <span>{phone ? (language === "EN" ? "3-Statement & DCF" : "3 Estados & DCF") : language === "EN" ? "3-Statement & DCF Model" : "Modelo 3 Estados & DCF"}</span>
           </button>
           <button aria-pressed={!!(viewMode === "single")}
             onClick={() => setViewMode("single")}
@@ -474,7 +449,7 @@ No constituye asesoría de inversión.`;
             }`}
           >
             <BarChart3 size={14} />
-            <span>{language === "EN" ? "Bogle 3 Engines" : "Motores de Bogle"}</span>
+            <span>{phone ? (language === "EN" ? "Bogle engines" : "Motores Bogle") : language === "EN" ? "Bogle 3 Engines" : "Motores de Bogle"}</span>
           </button>
           <button aria-pressed={!!(viewMode === "portfolio")}
             onClick={() => setViewMode("portfolio")}
@@ -485,7 +460,7 @@ No constituye asesoría de inversión.`;
             }`}
           >
             <Layers size={14} />
-            <span>{language === "EN" ? "Portfolio Rollup" : "Agregado Portafolio"}</span>
+            <span>{phone ? (language === "EN" ? "Portfolio" : "Cartera") : language === "EN" ? "Portfolio Rollup" : "Agregado Portafolio"}</span>
           </button>
         </div>
       </div>
@@ -514,7 +489,7 @@ No constituye asesoría de inversión.`;
           <div className="bg-[#0f111a]/40 border border-slate-900/50 p-4 rounded-2xl flex flex-wrap items-center justify-between gap-4 backdrop-blur-sm shadow-md">
             <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
               <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-400">
-                {language === "EN" ? "SELECT TICKER:" : "SELECCIONAR ACCIÓN:"}
+                {language === "EN" ? "Select ticker:" : "Seleccionar acción:"}
               </span>
 
               {/* Portfolio Holdings Chips */}
@@ -621,8 +596,8 @@ No constituye asesoría de inversión.`;
                       <TrendingUp size={14} />
                       {language === "EN" ? "ENGINE 1 · INVESTMENT" : "MOTOR 1 · CRECIMIENTO"}
                     </span>
-                    <span className="font-mono text-[10px] bg-slate-950 px-2 py-0.5 rounded border border-slate-800 text-slate-400">
-                      {language === "ES" ? "CAGR DEL BPA" : "EPS CAGR"}
+                    <span className="uppercase font-mono text-[10px] bg-slate-950 px-2 py-0.5 rounded border border-slate-800 text-slate-400">
+                      {language === "ES" ? "CAGR del BPA" : "EPS CAGR"}
                     </span>
                   </div>
                   <div className="text-2xl sm:text-3xl font-mono font-extrabold text-white">
@@ -688,21 +663,21 @@ No constituye asesoría de inversión.`;
                   "border-slate-500/40 shadow-slate-950/20"
                 } p-5 rounded-2xl backdrop-blur-sm relative overflow-hidden shadow-lg`}>
                   <div className="flex items-center justify-between text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">
-                    <span className={`flex items-center gap-1.5 ${
+                    <span className={`uppercase flex items-center gap-1.5 ${
                       activeScenario === "bear" ? "text-rose-300" : 
                       activeScenario === "bull" ? "text-emerald-300" : 
                       "text-slate-300"
                     }`}>
                       <Zap size={14} />
-                      {language === "EN" ? "TOTAL EXPECTED RETURN" : "RETORNO TOTAL ESPERADO"}
+                      {language === "EN" ? "Total expected return" : "Retorno total esperado"}
                     </span>
                     <span className={`px-2 py-0.5 rounded text-[10px] font-extrabold uppercase ${
                       calc[activeScenario].retorno_total >= calc.r * 100 + 3 ? "bg-emerald-500/20 text-emerald-400 border border-emerald-500/40" :
                       calc[activeScenario].retorno_total < calc.r * 100 - 2 ? "bg-rose-500/20 text-rose-400 border border-rose-500/40" :
                       "bg-amber-500/20 text-amber-300 border border-amber-500/40"
                     }`}>
-                      {calc[activeScenario].retorno_total >= calc.r * 100 + 3 ? (language === "ES" ? "INFRAVALORADA" : "UNDERVALUED") :
-                       calc[activeScenario].retorno_total < calc.r * 100 - 2 ? (language === "ES" ? "SOBREVALORADA" : "OVERVALUED") : (language === "ES" ? "PRECIO JUSTO" : "FAIRLY VALUED")}
+                      {calc[activeScenario].retorno_total >= calc.r * 100 + 3 ? (language === "ES" ? "Infravalorada" : "UNDERVALUED") :
+                       calc[activeScenario].retorno_total < calc.r * 100 - 2 ? (language === "ES" ? "Sobrevalorada" : "OVERVALUED") : (language === "ES" ? "Precio justo" : "FAIRLY VALUED")}
                     </span>
                   </div>
                   <div className={`text-2xl sm:text-3xl font-mono font-extrabold ${
@@ -726,7 +701,7 @@ No constituye asesoría de inversión.`;
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 text-xs font-bold text-slate-200 uppercase tracking-wider">
                     <Sliders size={14} className="text-emerald-400" />
-                    <span>{language === "EN" ? "INTERACTIVE MODEL TUNING & ASSUMPTIONS" : "AJUSTE INTERACTIVO DE SUPUESTOS DEL MODELO"}</span>
+                    <span>{language === "EN" ? "Model assumptions" : "Supuestos del modelo"}</span>
                   </div>
                   <button
                     onClick={() => {
@@ -834,7 +809,7 @@ No constituye asesoría de inversión.`;
                   <div>
                     <h3 className="text-sm font-bold text-white uppercase tracking-wide flex items-center gap-2">
                       <BarChart3 size={16} className="text-emerald-400" />
-                      {language === "EN" ? "3-SCENARIOS VALUATION & RETURN MATRIX" : "MATRIZ DE VALORACIÓN Y RETORNO (3 ESCENARIOS)"}
+                      {language === "EN" ? "3 scenarios: valuation & return" : "3 escenarios: valoración y retorno"}
                     </h3>
                     <p className="text-xs text-slate-400 mt-0.5">
                       {language === "EN" 
@@ -1111,7 +1086,7 @@ No constituye asesoría de inversión.`;
             <div className="bg-[#0f111a]/70 border border-slate-900/60 p-5 rounded-2xl backdrop-blur-sm relative overflow-hidden">
               <div className="text-[11px] font-bold text-emerald-400 uppercase tracking-wider mb-2 flex items-center gap-1.5">
                 <TrendingUp size={14} />
-                {language === "EN" ? "WEIGHTED ENGINE 1 (EPS)" : "MOTOR 1 PONDERADO (EPS)"}
+                {language === "EN" ? "Weighted engine 1 (EPS)" : "Motor 1 ponderado (BPA)"}
               </div>
               <div className="text-2xl sm:text-3xl font-mono font-extrabold text-white">
                 {portfolioRollup.weightedE1 >= 0 ? "+" : ""}{portfolioRollup.weightedE1.toFixed(1)}%
@@ -1134,7 +1109,7 @@ No constituye asesoría de inversión.`;
             <div className="bg-[#0f111a]/70 border border-slate-900/60 p-5 rounded-2xl backdrop-blur-sm relative overflow-hidden">
               <div className="text-[11px] font-bold text-blue-400 uppercase tracking-wider mb-2 flex items-center gap-1.5">
                 <DollarSign size={14} />
-                {language === "EN" ? "WEIGHTED ENGINE 2 (DIVIDEND)" : "MOTOR 2 PONDERADO (DIVIDENDO)"}
+                {language === "EN" ? "Weighted engine 2 (dividend)" : "Motor 2 ponderado (dividendo)"}
               </div>
               <div className="text-2xl sm:text-3xl font-mono font-extrabold text-white">
                 {portfolioRollup.weightedE2 >= 0 ? "+" : ""}{portfolioRollup.weightedE2.toFixed(2)}%
@@ -1153,7 +1128,7 @@ No constituye asesoría de inversión.`;
             } p-5 rounded-2xl backdrop-blur-sm relative overflow-hidden transition-all`}>
               <div className="text-[11px] font-bold text-purple-400 uppercase tracking-wider mb-2 flex items-center gap-1.5">
                 <Activity size={14} />
-                {language === "EN" ? "WEIGHTED ENGINE 3 (Δ P/E)" : "MOTOR 3 PONDERADO (MÚLTIPLO)"}
+                {language === "EN" ? "WEIGHTED ENGINE 3 (Δ P/E)" : "Motor 3 ponderado (múltiplo)"}
               </div>
               <div className={`text-2xl sm:text-3xl font-mono font-extrabold ${portfolioRollup.weightedScenarios[activeScenario].e3 >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
                 {portfolioRollup.weightedScenarios[activeScenario].e3 >= 0 ? "+" : ""}{portfolioRollup.weightedScenarios[activeScenario].e3.toFixed(1)}%
@@ -1179,7 +1154,7 @@ No constituye asesoría de inversión.`;
                 "text-slate-300"
               }`}>
                 <Zap size={14} />
-                {language === "EN" ? "WEIGHTED TOTAL RETURN" : "RETORNO TOTAL PONDERADO"}
+                {language === "EN" ? "Weighted total return" : "Retorno total ponderado"}
               </div>
               <div className={`text-2xl sm:text-3xl font-mono font-extrabold ${
                 activeScenario === "bear" ? "text-rose-400" : 
@@ -1203,7 +1178,7 @@ No constituye asesoría de inversión.`;
               <div>
                 <h3 className="text-sm font-bold text-white uppercase tracking-wide flex items-center gap-2">
                   <Briefcase size={16} className="text-emerald-400" />
-                  {language === "EN" ? "PORTFOLIO HOLDINGS 3 ENGINES BREAKDOWN" : "DESGLOSE DE LOS 3 MOTORES POR POSICIÓN"}
+                  {language === "EN" ? "The 3 engines by holding" : "Los 3 motores por posición"}
                 </h3>
                 <p className="text-xs text-slate-400 mt-0.5">
                   {language === "EN" 

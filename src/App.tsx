@@ -6,6 +6,9 @@ import SuperinvestorSoldPanel from "./components/SuperinvestorSoldPanel";
 import { loadFundScores } from "./utils/etf";
 import Sidebar from "./components/Sidebar";
 import { TopTickersMarquee } from "./components/TopTickersMarquee";
+import { MobileHeader, MobileTabBar, MoreSheet, PortfolioSheet } from "./components/mobile/MobileShell";
+import { useAppShell } from "./lib/useMediaQuery";
+import { placeFromHash, useAppHistory, type AppPlace } from "./lib/appNav";
 import EducationalDisclaimerModal from "./components/EducationalDisclaimerModal";
 import WelcomePlatformModal from "./components/WelcomePlatformModal";
 import AppWalkthrough from "./components/AppWalkthrough";
@@ -21,7 +24,6 @@ import {
   Activity, 
   RefreshCw, 
   Layers, 
-  Menu,
   ShieldAlert,
   LogIn,
   ArrowLeft,
@@ -136,13 +138,15 @@ function getUnusedPortfolioId(existingPorts: UserPortfolio[]): string {
 }
 
 export default function App() {
-  const [sidebarTab, setSidebarTab] = useState<SidebarTabType>("market");
+  // Pantalla con la que se abre: la de la dirección (#/portfolio/holdings…) o Mercado
+  const [startPlace] = useState(() => placeFromHash(window.location.hash));
+  const [sidebarTab, setSidebarTab] = useState<SidebarTabType>(startPlace?.tab ?? "market");
   // Pestaña con la que se abre Stock Explorer (Valuation al venir del Dip Finder); vuelve a Fundamental al salir
   const [explorerSubTab, setExplorerSubTab] = useState<"overview" | "valuation">("overview");
   useEffect(() => {
     if (sidebarTab !== "stocks") setExplorerSubTab("overview");
   }, [sidebarTab]);
-  const [selectedPortfolioId, setSelectedPortfolioId] = useState<string>("user");
+  const [selectedPortfolioId, setSelectedPortfolioId] = useState<string>(startPlace?.portfolio ?? "user");
   // Idioma: el elegido se recuerda en este navegador; la primera vez, el del navegador (español → ES)
   const [language, setLanguageState] = useState<"EN" | "ES">(() => {
     try {
@@ -172,10 +176,12 @@ export default function App() {
       return "light";
     }
   });
-  const [mobileSidebarOpen, setMobileSidebarOpen] = useState<boolean>(false);
-  const [selectedStockTicker, setSelectedStockTicker] = useState<string>("NVDA");
+  // Móvil y tableta en vertical: barra de pestañas y hojas en lugar de la barra lateral
+  const appShell = useAppShell();
+  const [mobileSheet, setMobileSheet] = useState<"more" | "portfolios" | null>(null);
+  const [selectedStockTicker, setSelectedStockTicker] = useState<string>(startPlace?.ticker ?? "NVDA");
   
-  const [activeTab, setActiveTab] = useState<TabType>("summary");
+  const [activeTab, setActiveTab] = useState<TabType>(startPlace?.view ?? "summary");
   const [holdingsTabMode, setHoldingsTabMode] = useState<"basis" | "valuation" | "health" | "financials">("basis");
 
   // User Portfolios (Maximum 2 portfolios per user)
@@ -200,7 +206,8 @@ export default function App() {
   const [financialsMap, setFinancialsMap] = useState<Record<string, { annual: any[]; quarterly: any[] }>>(() => getAllCachedFinancials());
 
   useEffect(() => {
-    if (!portfolioData?.positions) return;
+    // Pesan bastante: solo se piden al entrar en una cartera, no al abrir la app
+    if (sidebarTab !== "portfolios" || !portfolioData?.positions) return;
     const tickers = portfolioData.positions
       .filter((p) => !p.isCash && p.ticker && p.ticker.toUpperCase() !== "CASH" && p.ticker.toUpperCase() !== "USD")
       .map((p) => p.ticker);
@@ -209,7 +216,8 @@ export default function App() {
     fetchFinancialsForTickers(tickers).then((map) => {
       setFinancialsMap({ ...map });
     });
-  }, [portfolioData?.positions]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [sidebarTab === "portfolios", portfolioData?.positions]);
 
   const displayPositions = useMemo(() => {
     return portfolioData?.positions?.filter(p => p.ticker !== "MARGIN_PAID") || [];
@@ -253,10 +261,19 @@ export default function App() {
       document.documentElement.classList.remove("light");
       document.documentElement.classList.add("dark");
     }
+    // Barra de estado del móvil del mismo color que la cabecera
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", theme === "light" ? "#f7f5ef" : "#020617");
   }, [theme]);
 
   // User session state variables
   const [user, setUser] = useState<SessionUserInfo | null>(null);
+  useAppHistory(!!user, { tab: sidebarTab, portfolio: selectedPortfolioId, view: activeTab, ticker: selectedStockTicker }, (p: Partial<AppPlace>) => {
+    if (p.tab) setSidebarTab(p.tab);
+    if (p.portfolio) setSelectedPortfolioId(p.portfolio === "user" || p.portfolio === "superinvestors" || SUPERINVESTORS[p.portfolio] ? p.portfolio : "superinvestors");
+    if (p.view) setActiveTab(p.view);
+    if (p.ticker) setSelectedStockTicker(p.ticker);
+    setMobileSheet(null);
+  });
   // Los cambios pendientes de enviar son los de quien tiene la sesión (antes de cargar sus carteras)
   useEffect(() => setSyncUser(user?.email ?? null), [user?.email]);
   // Plan (gratuito / Pro con Paddle): se consulta al iniciar sesión; un 402 de la API abre el selector
@@ -998,6 +1015,7 @@ export default function App() {
   };
 
   const triggerManualRefresh = () => {
+    window.dispatchEvent(new Event("investiando:refresh")); // Market recarga lo suyo
     const activeHoldings = getActiveHoldings();
     if (activeHoldings.length > 0) {
       fetchQuotesAndCalculations(activeHoldings, true);
@@ -1137,6 +1155,45 @@ export default function App() {
     }
   };
 
+  const startAddPortfolio = () => {
+    // Plan gratuito: una cartera
+    if (!isPro && userPortfolios.length >= 1) {
+      openUpgrade("portfolios");
+      return;
+    }
+    const defaultName = userPortfolios.length === 0
+      ? (language === "EN" ? "Main Portfolio" : "Portafolio Principal")
+      : (language === "EN" ? `Portfolio ${userPortfolios.length + 1}` : `Portafolio ${userPortfolios.length + 1}`);
+    setNewPortfolioName(defaultName);
+    setShowAddPortfolioModal(true);
+  };
+
+  /** Abre un valor en Stock Explorer. */
+  const openTicker = (ticker: string) => {
+    setSelectedStockTicker(ticker);
+    setSidebarTab("stocks");
+  };
+
+  // Cabecera móvil: título de la pantalla y a dónde vuelve
+  const es = language === "ES";
+  const mobileHead: { title: string; status?: { text: string; on: boolean } | null; onTitle?: () => void; onBack?: () => void; backLabel?: string } = (() => {
+    if (sidebarTab === "portfolios") {
+      if (selectedPortfolioId === "superinvestors") return { title: es ? "Superinversores" : "Superinvestors" };
+      if (selectedPortfolioId !== "user")
+        return { title: SUPERINVESTORS[selectedPortfolioId]?.name ?? "", onBack: () => setSelectedPortfolioId("superinvestors"), backLabel: es ? "Volver a Superinversores" : "Back to Superinvestors" };
+      if (activeTab === "aireport") return { title: es ? "Informe IA" : "AI report", onBack: () => setActiveTab("holdings"), backLabel: es ? "Volver a Posiciones" : "Back to Holdings" };
+      return { title: userPortfolios.length ? activeUserPortfolio.name : es ? "Cartera" : "Portfolio", onTitle: userPortfolios.length ? () => setMobileSheet("portfolios") : undefined };
+    }
+    const titles: Partial<Record<SidebarTabType, [string, string]>> = {
+      market: ["Mercado", "Market"], stocks: ["Buscar", "Search"], dipfinder: ["Dip Finder", "Dip Finder"], watchlist: ["Seguimiento", "Watchlist"],
+      earnings: ["Resultados", "Earnings"], support: ["Ayuda", "Help"], account: ["Mi cuenta", "Account"],
+    };
+    return {
+      title: titles[sidebarTab]?.[es ? 0 : 1] ?? "investiando",
+      status: sidebarTab === "market" ? { on: marketOpen, text: marketOpen ? (es ? "Mercado abierto" : "Market open") : es ? "Mercado cerrado" : "Market closed" } : null,
+    };
+  })();
+
   // Páginas legales públicas (/terms, /privacy, /refunds), con o sin sesión
   const legalKind = typeof window !== "undefined" ? legalKindFromPath(window.location.pathname) : null;
   if (legalKind) return <LegalPage kind={legalKind} language={language} theme={theme} />;
@@ -1168,7 +1225,7 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen bg-theme-bg text-theme-text flex flex-col lg:flex-row overflow-x-hidden overflow-y-auto lg:overflow-hidden w-full max-w-full">
+    <div className="min-h-screen bg-theme-bg text-theme-text flex flex-col lg:flex-row overflow-x-clip lg:overflow-hidden w-full max-w-full">
       
       {/* 1. DESKTOP SIDEBAR */}
       <div className="hidden lg:block w-64 h-screen sticky top-0 flex-shrink-0">
@@ -1185,48 +1242,23 @@ export default function App() {
         />
       </div>
 
-      {/* 2. MOBILE SIDEBAR OVERLAY DRAWER */}
-      {mobileSidebarOpen && (
-        <div className="fixed inset-0 z-50 flex lg:hidden">
-          {/* Backdrop overlay */}
-          <div 
-            className="fixed inset-0 bg-black/75 backdrop-blur-sm"
-            onClick={() => setMobileSidebarOpen(false)}
-          />
-          {/* Sidebar container */}
-          <div className="relative flex flex-col w-64 max-w-[85vw] h-full shadow-2xl">
-            <Sidebar
-              activeTab={sidebarTab}
-              onTabChange={handleSidebarTabChange}
-              language={language}
-              onLanguageChange={setLanguage}
-              theme={theme}
-              onThemeChange={setTheme}
-              onCloseMobile={() => setMobileSidebarOpen(false)}
-              selectedPortfolioId={selectedPortfolioId}
-              onPortfolioSelect={setSelectedPortfolioId}
-              onStartWalkthrough={() => setShowWalkthrough(true)}
-            />
-          </div>
-        </div>
-      )}
-
       {/* 3. CONTENT FRAME (RIGHT PANELS) */}
-      <div id="main-content-scroll-container" className="flex-1 flex flex-col h-screen overflow-y-auto overflow-x-hidden min-w-0">
-        
-        {/* GLOBAL HEADER/NAVBAR */}
-        <header className="border-b border-theme-border bg-theme-card/80 backdrop-blur-md sticky top-0 z-40 px-4 sm:px-6 py-2.5 flex items-center justify-between gap-4 shadow-md min-w-0">
-          {/* Mobile menu button */}
-          <button
-            onClick={() => setMobileSidebarOpen(true)}
-            className="lg:hidden p-2 rounded-xl border border-theme-border bg-theme-input text-theme-text-muted hover:text-theme-text-bright transition-all cursor-pointer flex-shrink-0"
-            title={language === "ES" ? "Abrir menú" : "Open Menu"}
-          >
-            <Menu size={18} />
-          </button>
+      <div id="main-content-scroll-container" className="flex-1 flex flex-col min-w-0 overflow-x-clip lg:h-screen lg:overflow-y-auto lg:overflow-x-hidden">
+        {appShell && (
+          <MobileHeader
+            {...mobileHead}
+            onRefresh={sidebarTab === "market" || sidebarTab === "portfolios" ? triggerManualRefresh : undefined}
+            refreshing={refreshing || loading}
+            onAccount={() => handleSidebarTabChange("account")}
+            userName={user.name || user.email || "Investor"}
+            language={language}
+          />
+        )}
 
+        {/* GLOBAL HEADER/NAVBAR */}
+        <header className="border-b border-theme-border bg-theme-card/80 backdrop-blur-md sticky top-0 z-40 px-4 sm:px-6 py-2.5 hidden lg:flex items-center justify-between gap-4 shadow-md min-w-0">
           {/* Top 50 Market Cap Tickers Scrolling Marquee */}
-          <TopTickersMarquee />
+          {!appShell && <TopTickersMarquee />}
 
 
 
@@ -1284,7 +1316,7 @@ export default function App() {
         </header>
 
         {/* CORE CONTAINER */}
-        <main className="flex-1 px-4 sm:px-6 lg:px-8 py-5 sm:py-6 w-full max-w-[1580px] mx-auto">
+        <main className="flex-1 px-4 sm:px-6 lg:px-8 pt-2 pb-6 lg:py-6 w-full max-w-[1580px] mx-auto">
           <ErrorBoundary resetKey={`${sidebarTab}|${selectedPortfolioId}|${activeTab}`} language={language}>
           <Suspense fallback={<ViewLoading language={language} />}>
           <div>
@@ -1299,7 +1331,7 @@ export default function App() {
               ) : selectedPortfolioId === "user" ? (
                 <div className="space-y-6">
                   {/* USER MULTI-PORTFOLIO TABS (UP TO 2 PORTFOLIOS) */}
-                  <div id="portfolio-management-bar" className="bg-[#0f111a]/40 border border-slate-900/40 p-4 sm:p-5 rounded-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-3 shadow-lg backdrop-blur-md">
+                  <div id="portfolio-management-bar" className="max-lg:hidden bg-[#0f111a]/40 border border-slate-900/40 p-4 sm:p-5 rounded-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-3 shadow-lg backdrop-blur-md">
                     <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
                       <span className={`text-[11px] font-bold uppercase tracking-wider mr-1 hidden sm:inline ${
                         theme === "light" ? "text-[#787366]" : "text-slate-400"
@@ -1427,18 +1459,7 @@ export default function App() {
                           <button
                             id="add-portfolio-btn"
                             type="button"
-                            onClick={() => {
-                              // Plan gratuito: una cartera
-                              if (!isPro && userPortfolios.length >= 1) {
-                                openUpgrade("portfolios");
-                                return;
-                              }
-                              const defaultName = userPortfolios.length === 0
-                                ? (language === "EN" ? "Main Portfolio" : "Portafolio Principal")
-                                : (language === "EN" ? `Portfolio ${userPortfolios.length + 1}` : `Portafolio ${userPortfolios.length + 1}`);
-                              setNewPortfolioName(defaultName);
-                              setShowAddPortfolioModal(true);
-                            }}
+                            onClick={startAddPortfolio}
                             className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border border-dashed transition-all cursor-pointer shadow-sm ${
                               theme === "light"
                                 ? "text-emerald-800 hover:text-emerald-900 bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-600/50 hover:border-emerald-600"
@@ -1538,7 +1559,7 @@ export default function App() {
                     ) : (
                       <>
                         {/* CORE INTERACTIVE TABS BAR */}
-                        <div className={`pb-2 border-b ${theme === "light" ? "border-[#ded9cb]/80" : "border-slate-900/60"} flex justify-center w-full mb-5 sm:mb-6`}>
+                        <div className={`m-tabs pb-2 border-b ${theme === "light" ? "border-[#ded9cb]/80" : "border-slate-900/60"} flex justify-center w-full mb-5 sm:mb-6`}>
                           <div 
                             className={`${
                               theme === "light"
@@ -1559,6 +1580,8 @@ export default function App() {
                                 <button
                                   key={tab.id}
                                   onClick={() => setActiveTab(tab.id as TabType)}
+                                  aria-selected={isActive}
+                                  role="tab"
                                   className={`flex-1 sm:flex-initial px-3 sm:px-5 py-2 sm:py-2.5 rounded-xl flex items-center justify-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs font-bold uppercase tracking-wider transition-all duration-300 cursor-pointer shrink-0 border ${
                                     isActive
                                       ? theme === "light"
@@ -1583,6 +1606,7 @@ export default function App() {
                           <SummaryDashboard 
                             portfolio={displayPortfolioData || portfolioData} 
                             onSelectTickerForChart={(t) => setSelectedChartTicker(t)}
+                            onOpenTicker={openTicker}
                             onNavigateToHealth={() => {
                               setActiveTab("holdings");
                               setHoldingsTabMode("health");
@@ -1606,6 +1630,7 @@ export default function App() {
                             onTabModeChange={(mode) => setHoldingsTabMode(mode)}
                             financialsMap={financialsMap}
                             onOpenAIReport={() => setActiveTab("aireport")}
+                            onOpenTicker={openTicker}
                             theme={theme}
                           />
                         )}
@@ -1635,7 +1660,7 @@ export default function App() {
                           <button
                             type="button"
                             onClick={() => setActiveTab("holdings")}
-                            className="flex items-center gap-2 text-xs font-bold text-emerald-500 hover:text-emerald-400 transition-colors cursor-pointer mb-4 group w-fit"
+                            className="max-lg:hidden flex items-center gap-2 text-xs font-bold text-emerald-500 hover:text-emerald-400 transition-colors cursor-pointer mb-4 group w-fit"
                           >
                             <ArrowLeft size={14} className="transform group-hover:-translate-x-1 transition-transform" />
                             {language === "EN" ? "Back to Holdings" : "Volver a Posiciones"}
@@ -1665,14 +1690,14 @@ export default function App() {
                     {/* BACK BUTTON FOR INDIVIDUAL SUPERINVESTOR */}
                     <button
                       onClick={() => setSelectedPortfolioId("superinvestors")}
-                      className="flex items-center gap-2 text-xs font-bold text-emerald-400 hover:text-emerald-300 transition-colors cursor-pointer mb-2 group w-fit"
+                      className="max-lg:hidden flex items-center gap-2 text-xs font-bold text-emerald-400 hover:text-emerald-300 transition-colors cursor-pointer mb-2 group w-fit"
                     >
                       <ArrowLeft size={14} className="transform group-hover:-translate-x-1 transition-transform" />
                       {language === "EN" ? "BACK TO SUPERINVESTORS" : "VOLVER A SUPERINVERSORES"}
                     </button>
 
                     {/* CORE INTERACTIVE TABS BAR FOR SUPERINVESTOR */}
-                    <div className={`pb-2 border-b ${theme === "light" ? "border-[#ded9cb]/80" : "border-slate-900/60"} flex justify-center w-full mb-5 sm:mb-6`}>
+                    <div className={`m-tabs pb-2 border-b ${theme === "light" ? "border-[#ded9cb]/80" : "border-slate-900/60"} flex justify-center w-full mb-5 sm:mb-6`}>
                       <div 
                         className={`${
                           theme === "light"
@@ -1691,6 +1716,8 @@ export default function App() {
                             <button
                               key={tab.id}
                               onClick={() => setActiveTab(tab.id as TabType)}
+                              aria-selected={isActive}
+                              role="tab"
                               className={`flex-1 sm:flex-initial px-3 sm:px-5 py-2 sm:py-2.5 rounded-xl flex items-center justify-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs font-bold uppercase tracking-wider transition-all duration-300 cursor-pointer shrink-0 border ${
                                 isActive
                                   ? theme === "light"
@@ -1715,6 +1742,7 @@ export default function App() {
                       <SummaryDashboard 
                         portfolio={displayPortfolioData || portfolioData} 
                         onSelectTickerForChart={(t) => setSelectedChartTicker(t)}
+                            onOpenTicker={openTicker}
                         onNavigateToHealth={() => {
                           setActiveTab("holdings");
                           setHoldingsTabMode("health");
@@ -1740,6 +1768,7 @@ export default function App() {
                           financialsMap={financialsMap}
                           activityByTicker={superinvestorActivity.map}
                           activityTitle={superinvestorActivity.title}
+                          onOpenTicker={openTicker}
                         />
                         {holdingsTabMode === "basis" && superinvestorActivity.sold && (
                           <SuperinvestorSoldPanel
@@ -1800,6 +1829,7 @@ export default function App() {
                   userEmail={user?.email}
                   initialTicker={selectedStockTicker}
                   initialSubTab={explorerSubTab}
+                  onTickerChange={setSelectedStockTicker}
                 />
               )}
 
@@ -1816,7 +1846,6 @@ export default function App() {
                         setSelectedStockTicker(t);
                         setExplorerSubTab("valuation");
                         setSidebarTab("stocks");
-                        window.scrollTo({ top: 0, behavior: "smooth" });
                       }}
                     />
                   </ProGate>
@@ -1829,6 +1858,7 @@ export default function App() {
                   language={language} 
                   portfolioPositions={displayPositions}
                   userEmail={user?.email}
+                  onOpenTicker={openTicker}
                 />
               )}
 
@@ -1860,7 +1890,7 @@ export default function App() {
         </main>
 
         {/* PERSISTENT FOOTER */}
-        <footer className="border-t border-slate-900/60 bg-[#0f111a]/40 py-5 px-6 flex flex-col sm:flex-row items-center justify-between text-[10px] text-slate-600 font-medium tracking-wide uppercase mt-auto">
+        <footer className="hidden lg:flex border-t border-slate-900/60 bg-[#0f111a]/40 py-5 px-6 flex-col sm:flex-row items-center justify-between text-[10px] text-slate-600 font-medium tracking-wide uppercase mt-auto">
           <div className="flex flex-wrap justify-center gap-x-4 gap-y-1">
             <span>© {new Date().getFullYear()} investiando.app</span>
             <span>{language === "ES" ? "Datos: SEC EDGAR · Yahoo Finance · Nasdaq" : "Data: SEC EDGAR · Yahoo Finance · Nasdaq"}</span>
@@ -1873,6 +1903,50 @@ export default function App() {
         </footer>
 
       </div>
+
+      {appShell && (
+        <>
+          <MobileTabBar
+            tab={sidebarTab}
+            portfolioId={selectedPortfolioId}
+            language={language}
+            onGo={handleSidebarTabChange}
+            onPortfolio={() => { setSelectedPortfolioId("user"); handleSidebarTabChange("portfolios"); }}
+            moreOpen={mobileSheet === "more"}
+            onMore={() => setMobileSheet("more")}
+          />
+          {mobileSheet === "more" && (
+            <MoreSheet
+              onClose={() => setMobileSheet(null)}
+              tab={sidebarTab}
+              portfolioId={selectedPortfolioId}
+              language={language}
+              onLanguage={setLanguage}
+              theme={theme}
+              onTheme={setTheme}
+              onGo={handleSidebarTabChange}
+              onInvestors={() => { setSelectedPortfolioId("superinvestors"); handleSidebarTabChange("portfolios"); }}
+              onTour={() => setShowWalkthrough(true)}
+              onGuide={() => { setIsManualWelcome(true); setShowWelcomeModal(true); }}
+              userName={user.name || user.email || "Investor"}
+              userEmail={user.email || ""}
+            />
+          )}
+          {mobileSheet === "portfolios" && (
+            <PortfolioSheet
+              onClose={() => setMobileSheet(null)}
+              portfolios={userPortfolios}
+              activeId={activeUserPortfolioId}
+              language={language}
+              onSelect={handleSelectUserPortfolio}
+              onRename={handleRenamePortfolio}
+              onDelete={(p) => { setPortfolioToDelete(p); setDeleteConfirmChecked(false); }}
+              onAdd={startAddPortfolio}
+              onEdit={() => setShowEditModal(true)}
+            />
+          )}
+        </>
+      )}
 
       {/* EDIT MODAL DIALOG */}
       {showEditModal && (
@@ -1890,7 +1964,7 @@ export default function App() {
       {/* ADD PORTFOLIO CHOICE MODAL (MANUAL VS AI) */}
       {showAddPortfolioModal && (
         <div 
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
+          className="m-sheet fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
           onClick={() => setShowAddPortfolioModal(false)}
         >
           <div 
@@ -2067,7 +2141,7 @@ export default function App() {
 
       {/* DELETE PORTFOLIO CONFIRMATION POPUP MODAL */}
       {portfolioToDelete && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="m-sheet fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70 backdrop-blur-sm animate-in fade-in duration-200">
           <div className={`w-full max-w-md rounded-2xl p-6 shadow-2xl relative border ${
             theme === "light"
               ? "bg-[#fcfbf9] border-rose-300 shadow-rose-900/10 text-[#1b1917]"
@@ -2205,7 +2279,7 @@ export default function App() {
       {/* NO INVESTMENT PORTFOLIOS CREATED YET POPUP MODAL */}
       {showNoPortfoliosModal && (
         <div 
-          className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
+          className="m-sheet fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-md animate-in fade-in duration-200"
           onClick={() => setShowNoPortfoliosModal(false)}
         >
           <div 

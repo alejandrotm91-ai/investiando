@@ -1,5 +1,8 @@
 import { typeLabel, typeTitle, recommendationLabel, countryLabel } from "../utils/i18nLabels";
+import { getFinancials, getStock } from "../utils/financialsCache";
 import { ProGate, ProBadge } from "./ProUpgrade";
+import { usePhone } from "../lib/useMediaQuery";
+import StockHead from "./mobile/StockHead";
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { 
   Search, 
@@ -176,6 +179,8 @@ interface StockSearchExplorerProps {
   initialTicker?: string;
   /** Pestaña con la que se abre (el Dip Finder abre Valuation → Multiples del valor). */
   initialSubTab?: "overview" | "financials" | "kpis" | "valuation";
+  /** Valor elegido aquí dentro (buscador o recientes), para la dirección y el botón "atrás" */
+  onTickerChange?: (ticker: string) => void;
 }
 
 // Benchmark indices
@@ -262,8 +267,10 @@ export default function StockSearchExplorer({
   theme,
   userEmail,
   initialTicker = "NVDA",
-  initialSubTab = "overview"
+  initialSubTab = "overview",
+  onTickerChange
 }: StockSearchExplorerProps) {
+  const phone = usePhone();
   const [selectedTicker, setSelectedTicker] = useState<string>(initialTicker.toUpperCase());
   const [searchInput, setSearchInput] = useState<string>("");
 
@@ -439,11 +446,8 @@ export default function StockSearchExplorer({
     setErrorDetails(null);
     try {
       const cleanTicker = ticker.trim().toUpperCase();
-      const res = await fetch(`/api/stock/${encodeURIComponent(cleanTicker)}`);
-      if (!res.ok) {
-        throw new Error(`Failed to load stock data for ${cleanTicker}`);
-      }
-      const data: StockDetails = await res.json();
+      const data: StockDetails | null = await getStock(cleanTicker, 20_000);
+      if (!data) throw new Error(`Failed to load stock data for ${cleanTicker}`);
       // Sector e industria reales de Yahoo para los tickers fuera de la clasificación fija
       registerTickerProfiles([{ ticker: data.symbol, sector: data.profile?.sector, industry: data.profile?.industry }]);
       setStockData(data);
@@ -489,15 +493,11 @@ export default function StockSearchExplorer({
     const fetchLiveBenchmarks = async () => {
       setLoadingBenchmarks(true);
       try {
-        const [spyRes, qqqRes] = await Promise.allSettled([
-          fetch("/api/stock/SPY"),
-          fetch("/api/stock/QQQ"),
-        ]);
+        const [spyData, qqqData] = await Promise.all([getStock("SPY"), getStock("QQQ")]);
         
         const updated = [...DEFAULT_BENCHMARKS];
         
-        if (spyRes.status === "fulfilled" && spyRes.value.ok) {
-          const spyData = await spyRes.value.json();
+        {
           if (spyData && spyData.price) {
             updated[0] = {
               ...updated[0],
@@ -513,8 +513,7 @@ export default function StockSearchExplorer({
           }
         }
 
-        if (qqqRes.status === "fulfilled" && qqqRes.value.ok) {
-          const qqqData = await qqqRes.value.json();
+        {
           if (qqqData && qqqData.price) {
             updated[1] = {
               ...updated[1],
@@ -589,9 +588,7 @@ export default function StockSearchExplorer({
     const refresh = async () => {
       if (document.visibilityState !== "visible") return;
       try {
-        const res = await fetch(`/api/stock/${encodeURIComponent(symbol)}`);
-        if (!res.ok) return;
-        const d: StockDetails = await res.json();
+        const d: StockDetails | null = await getStock(symbol, 20_000);
         if (!d || !(d.price > 0) || (d as any).isFallback) return;
         setStockData((prev) =>
           prev && prev.symbol?.toUpperCase() === symbol
@@ -629,24 +626,8 @@ export default function StockSearchExplorer({
       let isMounted = true;
       const fetchFin = async () => {
         try {
-          const res = await fetch("/api/portfolio/financials", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ ticker: selectedTicker })
-          });
-          if (res.ok) {
-            const data = await res.json();
-            if (isMounted && data && !data.error) {
-              const sortFn = (a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime();
-              if (Array.isArray(data.annual)) data.annual.sort(sortFn);
-              if (Array.isArray(data.quarterly)) data.quarterly.sort(sortFn);
-              setFinancialsData(data);
-            } else if (isMounted) {
-              setFinancialsData(null);
-            }
-          } else if (isMounted) {
-            setFinancialsData(null);
-          }
+          const data = await getFinancials(selectedTicker);
+          if (isMounted) setFinancialsData(data as any);
         } catch (e) {
           if (isMounted) setFinancialsData(null);
         }
@@ -801,6 +782,7 @@ export default function StockSearchExplorer({
   const handleSelectTicker = (ticker: string) => {
     const upper = ticker.trim().toUpperCase();
     setSelectedTicker(upper);
+    onTickerChange?.(upper);
     setSearchInput("");
     setSearchResults([]);
     setIsDropdownOpen(false);
@@ -1129,13 +1111,13 @@ export default function StockSearchExplorer({
     <div id="stock-explorer-container" className="space-y-6">
       
       {/* 1. TOP HERO & SEARCH BAR */}
-      <div className="bg-theme-card border border-theme-border p-6 rounded-2xl shadow-lg relative z-30">
+      <div id="stock-search-card" className="m-bare bg-theme-card border border-theme-border p-6 rounded-2xl shadow-lg relative z-30">
         {/* Subtle background ambient glow (contained so it doesn't cause overflow on viewport) */}
         <div className="absolute inset-0 rounded-2xl overflow-hidden pointer-events-none">
           <div className="absolute top-0 right-0 w-96 h-96 bg-emerald-500/5 rounded-full blur-3xl -mr-20 -mt-20" />
         </div>
         
-        <div className="relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+        <div className="max-lg:hidden relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
           <div>
             <div className="flex items-center gap-2 mb-1">
               <div className="p-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
@@ -1162,7 +1144,7 @@ export default function StockSearchExplorer({
         </div>
 
         {/* SEARCH INPUT BAR */}
-        <div className="mt-5 relative z-40" ref={searchContainerRef}>
+        <div className="lg:mt-5 relative z-40" ref={searchContainerRef}>
           <div className="relative flex items-center">
             <div className="absolute left-4 text-theme-text-muted pointer-events-none">
               <Search size={18} />
@@ -1182,7 +1164,10 @@ export default function StockSearchExplorer({
                   setIsDropdownOpen(false);
                 }
               }}
-              placeholder={language === "EN" ? "Search ticker or company name (e.g. NVDA, Apple, MSFT, Amazon, SPY)..." : "Buscar acción o empresa (ej. NVDA, Apple, MSFT, Amazon, SPY)..."}
+              enterKeyHint="search"
+              autoCapitalize="none"
+              autoCorrect="off"
+              placeholder={phone ? (language === "EN" ? "Company or ticker" : "Empresa o ticker") : language === "EN" ? "Search ticker or company name (e.g. NVDA, Apple, MSFT, Amazon, SPY)..." : "Buscar acción o empresa (ej. NVDA, Apple, MSFT, Amazon, SPY)..."}
               className="w-full pl-11 pr-12 py-3.5 bg-theme-input border border-theme-border focus:border-emerald-500 rounded-xl text-sm font-medium text-theme-text-bright placeholder-theme-text-muted/60 outline-none transition-all shadow-inner"
             />
             {searchInput && (
@@ -1243,7 +1228,7 @@ export default function StockSearchExplorer({
 
         {/* Recent searches history */}
         {recentSearches.length > 0 && (
-          <div className="mt-4 flex flex-wrap items-center gap-2 pt-2 border-t border-theme-border/60">
+          <div className="m-recents mt-4 flex flex-wrap items-center gap-2 pt-2 border-t border-theme-border/60">
             <span className="text-[10px] font-bold uppercase tracking-wider text-theme-text-muted flex items-center gap-1 mr-1">
               <Clock size={11} />
               {language === "EN" ? "Recent:" : "Recientes:"}
@@ -1284,7 +1269,7 @@ export default function StockSearchExplorer({
       ) : stockData ? (
         <>
           {/* 3. PESTAÑAS (mismo estilo que Your Portfolio: Summary/Holdings/Simulation/Analysis) */}
-          <div className={`pb-2 border-b ${theme === "light" ? "border-[#ded9cb]/80" : "border-slate-900/60"} flex justify-center w-full`}>
+          <div id="stock-tabs" className={`m-tabs pb-2 border-b ${theme === "light" ? "border-[#ded9cb]/80" : "border-slate-900/60"} flex justify-center w-full`}>
             <div
               className={`${
                 theme === "light"
@@ -1304,6 +1289,8 @@ export default function StockSearchExplorer({
                   <button
                     key={tab.id}
                     onClick={() => setActiveSubTab(tab.id)}
+                    role="tab"
+                    aria-selected={isActive}
                     className={`px-3 xl:px-4 py-2 sm:py-2.5 rounded-xl flex items-center justify-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs font-bold uppercase tracking-wider whitespace-nowrap transition-all duration-300 cursor-pointer shrink-0 border ${
                       isActive
                         ? theme === "light"
@@ -1324,7 +1311,20 @@ export default function StockSearchExplorer({
           </div>
 
           {/* 3. STOCK HEADER BANNER (Price, Info & Watchlist Action) */}
-          <div className="bg-theme-card border border-theme-border p-6 rounded-2xl shadow-md">
+          <div id="stock-head" className="m-bare bg-theme-card border border-theme-border p-6 rounded-2xl shadow-md">
+            {phone ? (
+              <StockHead
+                data={stockData}
+                sector={(() => {
+                  const sec = getTickerSector(stockData.symbol, false);
+                  return !sec || sec === "Other" ? null : language === "EN" ? sec : getSectorSpanish(sec);
+                })()}
+                following={isInWatchlist}
+                onFollow={handleToggleWatchlist}
+                language={language}
+              />
+            ) : (
+            <>
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-6">
               
               {/* Left Column: Logo, Name, Sector Badges */}
@@ -1495,6 +1495,8 @@ export default function StockSearchExplorer({
                 />
               </div>
             </div>
+            </>
+            )}
           </div>
 
           {/* Avance de resultados del 8-K (capa 3 de la SEC): solo si hay uno pendiente del 10-Q */}
@@ -2102,7 +2104,7 @@ export default function StockSearchExplorer({
                       <span className="text-[11px] font-bold uppercase tracking-wider text-theme-text-muted block mb-2">
                         {language === "EN" ? "Wall Street Price Targets" : "Precios Objetivo de Analistas"}
                       </span>
-                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                      <div id="stock-targets" className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                         {/* Low Target */}
                         <div className="bg-theme-input p-3.5 rounded-xl border border-theme-border">
                           <div className="flex items-center justify-between">
@@ -2602,7 +2604,7 @@ export default function StockSearchExplorer({
             <ProGate language={language} theme={theme} feature="valuation" title={language === "EN" ? `Valuation of ${stockData.symbol}: multiples, fair value, DCF and Bogle engines` : `Valoración de ${stockData.symbol}: múltiplos, valor razonable, DCF y motores de Bogle`}>
             <div className="space-y-6">
               <div className="flex justify-center">
-                <div data-toggle className="flex flex-wrap justify-center bg-theme-input border border-theme-border rounded-xl p-0.5">
+                <div data-toggle className="flex flex-wrap justify-center max-md:justify-start max-md:w-full bg-theme-input border border-theme-border rounded-xl p-0.5">
                   {([
                     { id: "multiples", label: language === "EN" ? "Multiples" : "Múltiplos", icon: Gauge },
                     { id: "threestatements", label: language === "EN" ? "3-Statement & DCF" : "3 Estados y DCF", icon: FileSpreadsheet },

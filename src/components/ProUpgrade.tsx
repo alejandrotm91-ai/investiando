@@ -133,7 +133,7 @@ export function PricingModal({ language, theme, user }: { language: Lang; theme:
   };
 
   return (
-    <div className="pm-root fixed inset-0 z-[80] flex items-center justify-center p-4" data-closing={closing || undefined}>
+    <div className="pm-root m-sheet fixed inset-0 z-[80] flex items-center justify-center p-4" data-closing={closing || undefined}>
       <div className="pm-overlay absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={closeUpgrade} />
       <div className="pm-panel relative w-full max-w-[440px] rounded-3xl shadow-2xl overflow-hidden" role="dialog" aria-modal="true" style={{ background: p.panel, border: `1px solid ${p.line}` }}>
         <button type="button" onClick={closeUpgrade} className="absolute top-4 right-4 p-1 rounded-lg cursor-pointer" style={{ color: p.muted }} aria-label={es ? "Cerrar" : "Close"}>

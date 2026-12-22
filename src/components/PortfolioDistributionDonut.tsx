@@ -723,7 +723,7 @@ export const PortfolioDistributionDonut: React.FC<PortfolioDistributionDonutProp
 
       {/* Expanded fullscreen modal view */}
       {isExpanded && (
-        <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 animate-in fade-in duration-200">
+        <div className="m-sheet fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-md flex items-center justify-center p-4 sm:p-6 animate-in fade-in duration-200">
           <div className="bg-slate-900 border border-slate-800 rounded-3xl p-6 sm:p-8 max-w-4xl w-full max-h-[90vh] overflow-y-auto shadow-2xl flex flex-col justify-between">
             {/* Modal Header */}
             <div className="flex items-center justify-between pb-4 border-b border-slate-800">
@@ -898,7 +898,7 @@ export const PortfolioDistributionDonut: React.FC<PortfolioDistributionDonutProp
                         prev === "mktValue" ? "today" : prev === "today" ? "total" : "mktValue"
                       );
                     }}
-                    className="absolute inset-0 m-auto w-[190px] h-[190px] rounded-full bg-[#0b0e16] border border-slate-800 shadow-2xl flex flex-col items-center justify-center cursor-pointer hover:border-slate-700 transition-all z-20"
+                    className="absolute inset-0 m-auto w-[190px] h-[190px] max-sm:w-[148px] max-sm:h-[148px] rounded-full bg-[#0b0e16] border border-slate-800 shadow-2xl flex flex-col items-center justify-center cursor-pointer hover:border-slate-700 transition-all z-20"
                   >
                     <span className="text-[10px] font-extrabold uppercase tracking-widest text-slate-400">
                       {centerDisplay.label}

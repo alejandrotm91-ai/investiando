@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { getFinancials } from "../utils/financialsCache";
 import { apiErrorMessage, readJson } from "../lib/apiErrors";
 import { Loader2, ChevronLeft, ChevronRight, DollarSign, Activity, FileText, Calendar, Building, Building2, LayoutGrid, Table, Coins, Wallet, Sparkles, TrendingUp, TrendingDown, Search } from "lucide-react";
 
@@ -280,13 +281,8 @@ export function CompanyFinancials({
       setLoading(true);
       setError(null);
       try {
-        const res = await fetch("/api/portfolio/financials", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ ticker: selectedTicker }),
-        });
-        if (!res.ok) throw new Error("Failed to fetch financials");
-        const data = await res.json();
+        const data: any = await getFinancials(selectedTicker);
+        if (!data) throw new Error("Failed to fetch financials");
         
         const sortedAnnual = [...(data.annual || [])].sort(sortFn);
         const sortedQuarterly = [...(data.quarterly || [])].sort(sortFn);
@@ -577,7 +573,7 @@ export function CompanyFinancials({
       {/* Header & Controls */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
         <div>
-          <h2 className="text-xl font-display font-bold text-theme-text-bright tracking-wide uppercase flex items-center gap-2">
+          <h2 className="text-xl font-display font-bold text-theme-text-bright tracking-wide uppercase flex items-center gap-2 max-md:flex-wrap">
             <Building2 className="text-emerald-500 dark:text-emerald-400" size={20} />
             {language === "EN" ? "Company Financials" : "Datos Financieros"}
             {viewMode === "cards" && dcfResult && (
@@ -586,14 +582,14 @@ export function CompanyFinancials({
                   setViewMode("table");
                   setStatementType("dcf");
                 }}
-                className="ml-4 flex items-center gap-2 text-sm bg-emerald-500/10 hover:bg-emerald-500/20 transition-colors px-3 py-1 rounded-full border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 normal-case tracking-normal cursor-pointer"
+                className="md:ml-4 flex items-center gap-2 text-sm bg-emerald-500/10 hover:bg-emerald-500/20 transition-colors px-3 py-1 rounded-full border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 normal-case tracking-normal cursor-pointer"
               >
                 <Activity size={14} />
                 {language === "EN" ? "Intrinsic Value" : "Valor Intrínseco"}: ${dcfResult.intrinsicValuePerShare.toFixed(2)}
               </button>
             )}
           </h2>
-          <p className="text-xs text-theme-text-muted mt-1">
+          <p className="max-md:hidden text-xs text-theme-text-muted mt-1">
             {language === "EN" 
               ? "Audited financial statements (Annual & Quarterly)" 
               : "Estados financieros consolidados (Anuales y Trimestrales)"}
@@ -601,7 +597,7 @@ export function CompanyFinancials({
         </div>
 
         <div className="flex items-center flex-wrap gap-3">
-          <div className="relative flex items-center" ref={dropdownRef}>
+          <div className={`relative flex items-center ${tickers.length === 1 ? "max-md:hidden" : ""}`} ref={dropdownRef}>
             <form onSubmit={handleSearchSubmit} className="flex bg-theme-sidebar p-1 rounded-xl border border-theme-border/70 text-[11px] font-bold">
               <input
                 type="text"

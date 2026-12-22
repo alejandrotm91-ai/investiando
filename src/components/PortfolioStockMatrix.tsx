@@ -176,7 +176,7 @@ export default function PortfolioStockMatrix({ tickers, language, theme, onClose
     );
 
   return createPortal(
-    <div className="fixed inset-0 z-[80] flex items-start sm:items-center justify-center p-2 sm:p-6 bg-black/50 backdrop-blur-sm overflow-y-auto" onClick={onClose} role="dialog" aria-modal="true" aria-label={T.title}>
+    <div className="m-sheet fixed inset-0 z-[80] flex items-start sm:items-center justify-center p-2 sm:p-6 bg-black/50 backdrop-blur-sm overflow-y-auto" onClick={onClose} role="dialog" aria-modal="true" aria-label={T.title}>
       <div className="w-full max-w-6xl bg-theme-card border border-theme-border rounded-3xl p-4 sm:p-6 shadow-2xl my-auto" onClick={(e) => e.stopPropagation()}>
         {content}
       </div>

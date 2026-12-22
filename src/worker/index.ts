@@ -43,7 +43,7 @@ app.onError((e, c) => {
 app.use("/api/*", securityHeaders, sameOrigin, limitByIp, limitBody, sessionGate);
 
 // Rutas con el ticker en la dirección
-for (const p of ["/api/stock/:t", "/api/chart/:t", "/api/valuation/:t", "/api/etf/:t", "/api/sec/financials/:t", "/api/sec/segments/:t", "/api/sec/preview/:t", "/api/sec/kpis/:t"]) app.use(p, checkTickerParam);
+for (const p of ["/api/stock/:t", "/api/chart/:t", "/api/valuation/:t", "/api/etf/:t", "/api/sec/financials/:t", "/api/sec/segments/:t", "/api/sec/preview/:t", "/api/sec/kpis/:t", "/api/portfolio/financials/:t"]) app.use(p, checkTickerParam);
 
 // Funciones Pro también en el servidor (la interfaz ya las oculta)
 app.use("/api/sec/kpis/:t", requirePro);
@@ -55,7 +55,9 @@ const MINUTE = 60;
 app.use("/api/stock/:t", edgeCache(20));
 app.use("/api/chart/:t", edgeCache((c) => (c.req.query("range") === "1D" ? MINUTE : 5 * MINUTE)));
 app.use("/api/valuation/:t", edgeCache(15 * MINUTE));
+app.use("/api/portfolio/financials/:t", edgeCache(20 * MINUTE));
 app.use("/api/etf/:t", edgeCache(30 * MINUTE));
+app.use("/api/dipfinder/etfs", requirePro, edgeCache(30 * MINUTE));
 app.use("/api/sec/financials/:t", edgeCache(10 * MINUTE));
 app.use("/api/sec/segments/:t", edgeCache(10 * MINUTE));
 app.use("/api/sec/kpis/:t", edgeCache(10 * MINUTE));

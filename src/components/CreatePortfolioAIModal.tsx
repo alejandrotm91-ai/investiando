@@ -364,7 +364,7 @@ export default function CreatePortfolioAIModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-black/80 backdrop-blur-md animate-in fade-in duration-200 overscroll-contain">
+    <div className="m-sheet fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-4 md:p-6 bg-black/80 backdrop-blur-md animate-in fade-in duration-200 overscroll-contain">
       <div 
         className={`w-full max-w-4xl h-[92dvh] max-h-[92dvh] sm:h-auto sm:max-h-[90vh] flex flex-col min-h-0 rounded-2xl border shadow-2xl overflow-hidden transition-colors ${
           isLight

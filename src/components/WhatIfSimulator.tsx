@@ -1,4 +1,5 @@
 import { typeLabel, typeTitle, recommendationLabel, countryLabel } from "../utils/i18nLabels";
+import { fetchFinancialsForTickers, getStock, getValuation } from "../utils/financialsCache";
 import { tickersKey } from "../utils/market";
 import React, { useState, useEffect, useMemo, useRef } from "react";
 import { getAnalystData } from "../utils/analystData";
@@ -150,29 +151,8 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
       try {
         const tickersToFetch = Array.from(new Set([...simPositions, ...marginPositions].filter(p => !p.isCash && p.ticker).map(p => p.ticker.toUpperCase())));
         if (tickersToFetch.length === 0) return;
-        const results = await Promise.all(tickersToFetch.map(async t => {
-          try {
-            const res = await fetch("/api/portfolio/financials", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ ticker: t })
-            });
-            const data = await res.json();
-            return { ticker: t, data };
-          } catch (e) {
-            return { ticker: t, data: null };
-          }
-        }));
-        const newMap: Record<string, { annual: any[]; quarterly: any[] }> = {};
-        const sortFn = (a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime();
-        results.forEach(r => {
-          if (r.data && !r.data.error) {
-            if (Array.isArray(r.data.annual)) r.data.annual.sort(sortFn);
-            if (Array.isArray(r.data.quarterly)) r.data.quarterly.sort(sortFn);
-            newMap[r.ticker] = r.data;
-          }
-        });
-        setFinancialsMap(newMap);
+        const all = await fetchFinancialsForTickers(tickersToFetch);
+        setFinancialsMap(Object.fromEntries(tickersToFetch.filter((t) => all[t]).map((t) => [t, all[t]])));
       } catch (e) {
         console.error("Error fetching financials for simulator:", e);
       }
@@ -200,8 +180,7 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
     if (!jobs.length) return;
     jobs.forEach((j) => expRequested.current.add(`${j.kind}:${j.t}`));
     const run = async ({ t, kind }: { t: string; kind: "stock" | "points" }) => {
-      const url = kind === "stock" ? `/api/stock/${encodeURIComponent(t)}` : `/api/valuation/${encodeURIComponent(t)}`;
-      const j = await fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      const j = await (kind === "stock" ? getStock(t) : getValuation(t));
       setExpData((prev) => ({
         ...prev,
         [t]: kind === "stock" ? { ...prev[t], stock: j, stockDone: true } : { ...prev[t], points: Array.isArray(j?.points) ? j.points : [], pointsDone: true },
@@ -933,9 +912,7 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
   // respaldo). Devuelve null si Yahoo tampoco responde: así no se usan datos inventados.
   const fetchValuationFields = async (symbol: string): Promise<Partial<Position> | null> => {
     try {
-      const r = await fetch(`/api/stock/${encodeURIComponent(symbol)}`);
-      if (!r.ok) return null;
-      const d = await r.json();
+      const d = await getStock(symbol, 60_000);
       if (!d || d.isFallback || !(d.price > 0)) return null;
       registerTickerProfiles([{ ticker: symbol, sector: d.profile?.sector, industry: d.profile?.industry }]);
       const n = (v: any) => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -1589,34 +1566,34 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
 
   const t = {
     EN: {
-      portfolioProjection: "PORTFOLIO PROJECTION",
+      portfolioProjection: "Portfolio projection",
       monthlyAddition: "Monthly addition",
       cagr: "CAGR",
       current: "Current",
       projected: "Projected",
       onInvested: "on invested",
-      portfolioFutureValue: "PORTFOLIO FUTURE VALUE",
+      portfolioFutureValue: "Portfolio future value",
       high52wk: "52wk High Portfolio Value",
       avgTargetValue: "Analyst Avg Target Value",
       highTargetValue: "Analyst High Target Value",
-      projectionBreakdown: "PROJECTION BREAKDOWN",
+      projectionBreakdown: "Projection breakdown",
       principal: "Principal",
       interestGains: "Interest Gains",
       totalValue: "Total Value",
       additions: "Additions"
     },
     ES: {
-      portfolioProjection: "PROYECCIÓN DE PORTAFOLIO",
+      portfolioProjection: "Proyección de portafolio",
       monthlyAddition: "Aporte mensual",
       cagr: "CAGR",
       current: "Actual",
       projected: "Proyectado",
       onInvested: "sobre lo invertido",
-      portfolioFutureValue: "VALOR FUTURO DEL PORTAFOLIO",
+      portfolioFutureValue: "Valor futuro del portafolio",
       high52wk: "Valor Máximo 52 Semanas",
       avgTargetValue: "Valor Objetivo Promedio",
       highTargetValue: "Valor Objetivo Alto",
-      projectionBreakdown: "DESGLOSE DE PROYECCIÓN",
+      projectionBreakdown: "Desglose de proyección",
       principal: "Principal",
       interestGains: "Ganancias por Interés",
       totalValue: "Valor Total",
@@ -1835,7 +1812,7 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
           <div>
             <div className="flex flex-col sm:flex-row sm:items-center gap-2 sm:gap-3">
               <h2 className="text-sm font-display font-bold text-white tracking-wider uppercase">
-                {language === "EN" ? "SIMULATION PORTFOLIO" : "SIMULACIÓN DE PORTAFOLIO ACTIVO"}
+                {language === "EN" ? "Simulation portfolio" : "Simulación de portafolio activo"}
               </h2>
               <div className="flex items-center gap-2 flex-wrap">
                 <span className="text-xs font-mono font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded-lg" title={language === "EN" ? "Simulated Principal Value" : "Valor Principal Simulado"}>
@@ -1909,7 +1886,7 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-4 pb-4 border-b border-slate-800">
           <div>
             <h3 className="text-sm font-display font-bold text-white tracking-wider uppercase flex items-center gap-2">
-              {language === "EN" ? "SIMULATION POSITIONS" : "POSICIONES EN SIMULACIÓN"}
+              {language === "EN" ? "Simulation positions" : "Posiciones en simulación"}
             </h3>
             <p className="text-xs text-slate-400 mt-0.5">
               {language === "EN"
@@ -2002,7 +1979,7 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
           <div className="bg-[#0a0c14]/60 border border-slate-800 p-6 rounded-2xl flex flex-col xl:flex-row items-center gap-6 justify-between mb-6 shadow-xl">
             <div className="flex flex-col items-center xl:items-start gap-2 xl:w-1/3">
               <span className="text-xs text-slate-400 uppercase font-bold tracking-wider">
-                {language === "EN" ? "PORTFOLIO HEALTH" : "SALUD DEL PORTAFOLIO"}
+                {language === "EN" ? "Portfolio health" : "Salud del portafolio"}
               </span>
               <div className="flex items-center gap-4">
                 <div className={`flex items-center justify-center w-16 h-16 rounded-full ${getScoreBgClass(portfolioWeightedScore)} border-[3px]`}>
@@ -2010,7 +1987,7 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
                 </div>
                 <div className="flex flex-col">
                   <span className="text-[10px] text-slate-400 uppercase font-semibold mb-1">
-                    {language === "EN" ? "PORTFOLIO TYPE" : "TIPO DE PORTAFOLIO"}
+                    {language === "EN" ? "Portfolio type" : "Tipo de portafolio"}
                   </span>
                   <div className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold ${getTypeBadgeConfig(portfolioWeightedType).className}`}>
                     <span>{getTypeBadgeConfig(portfolioWeightedType).icon}</span>
@@ -2446,9 +2423,9 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
               <tfoot>
                 <tr className="border-t-2 border-slate-800 bg-[#0a0d18]/60 text-slate-100 font-bold text-xs md:text-sm">
                   <td className="py-3 px-2 font-display tracking-wider font-extrabold uppercase text-emerald-400">
-                    <div className="flex items-center gap-1.5">
+                    <div className="uppercase flex items-center gap-1.5">
                       <span>💼</span>
-                      <span>{language === "EN" ? "TOTAL PORTFOLIO" : "TOTAL GENERAL"}</span>
+                      <span>{language === "EN" ? "Total portfolio" : "Total general"}</span>
                     </div>
                   </td>
                   <td className="py-3 px-2 text-right font-mono text-slate-500">—</td>
@@ -2610,7 +2587,7 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
             <div>
               <div className="flex items-center gap-2">
                 <h3 className="text-sm font-display font-bold text-white tracking-wider uppercase">
-                  {language === "EN" ? "MARGIN POSITIONS" : "POSICIONES CON MARGEN"}
+                  {language === "EN" ? "Margin positions" : "Posiciones con margen"}
                 </h3>
                 <span className="text-[10px] bg-amber-500/10 border border-amber-500/20 text-amber-400 px-2 py-0.5 rounded font-mono font-bold">
                   {language === "EN" ? "LEVERAGE" : "APALANCAMIENTO"}
@@ -3099,9 +3076,9 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
                   <tfoot>
                     <tr className="border-t-2 border-slate-800 bg-[#0a0d18]/60 text-slate-100 font-bold text-xs md:text-sm">
                       <td className="py-3 px-2 font-display tracking-wider font-extrabold uppercase text-amber-400">
-                        <div className="flex items-center gap-1.5">
+                        <div className="uppercase flex items-center gap-1.5">
                           <span>⚡</span>
-                          <span>{language === "EN" ? "TOTAL MARGIN" : "TOTAL GENERAL"}</span>
+                          <span>{language === "EN" ? "Total margin" : "Total general"}</span>
                         </div>
                       </td>
                       <td className="py-3 px-2 text-right font-mono text-slate-500">—</td>
@@ -3302,8 +3279,8 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
                     {projectionTab === "portfolio" 
                       ? t.portfolioProjection 
                       : (projectionTab === "margin" 
-                        ? (language === "EN" ? "MARGIN PROJECTION" : "PROYECCIÓN DE MARGEN") 
-                        : (language === "EN" ? "TOTAL PROJECTION" : "PROYECCIÓN TOTAL")
+                        ? (language === "EN" ? "Margin projection" : "Proyección de margen") 
+                        : (language === "EN" ? "Total projection" : "Proyección total")
                       )
                     }
                   </h3>
@@ -3468,8 +3445,8 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
                   {projectionTab === "portfolio" 
                     ? t.portfolioFutureValue 
                     : (projectionTab === "margin"
-                      ? (language === "EN" ? "MARGIN FUTURE VALUE" : "VALOR FUTURO CON MARGEN")
-                      : (language === "EN" ? "COMBINED FUTURE VALUE" : "VALOR FUTURO COMBINADO")
+                      ? (language === "EN" ? "Margin future value" : "Valor futuro con margen")
+                      : (language === "EN" ? "Combined future value" : "Valor futuro combinado")
                     )
                   }
                 </h3>
@@ -3764,8 +3741,8 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
                 <div className="bg-[#121420]/60 border border-slate-900 rounded-2xl p-4 mt-2 space-y-3 animate-fade-in">
                   <span className={`text-[9px] ${projectionTab === "margin" ? "text-amber-400" : "text-indigo-400"} font-bold uppercase tracking-wider block font-mono`}>
                     {projectionTab === "margin"
-                      ? (language === "EN" ? "DEBT & MARGIN INTEREST ANALYSIS" : "ANÁLISIS DE DEUDA E INTERESES DE MARGEN")
-                      : (language === "EN" ? "COMBINED DEBT & INTEREST ANALYSIS" : "ANÁLISIS COMBINADO DE DEUDA E INTERESES")
+                      ? (language === "EN" ? "Debt & margin interest analysis" : "Análisis de deuda e intereses de margen")
+                      : (language === "EN" ? "Combined debt & interest analysis" : "Análisis combinado de deuda e intereses")
                     } ({years}Y · {language === "EN" ? "Rate 6.25%" : "Tasa 6.25%"})
                   </span>
                   
@@ -3845,10 +3822,10 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
                 <div>
                   <h3 className="font-display font-bold text-xs text-slate-400 tracking-wider uppercase">
                     {projectionTab === "portfolio"
-                      ? (language === "EN" ? "SECTOR DISTRIBUTION (PORTFOLIO)" : "DISTRIBUCIÓN POR SECTOR (PORTAFOLIO)")
+                      ? (language === "EN" ? "Sector distribution (portfolio)" : "Distribución por sector (portafolio)")
                       : projectionTab === "margin"
-                      ? (language === "EN" ? "SECTOR DISTRIBUTION (MARGIN)" : "DISTRIBUCIÓN POR SECTOR (MARGEN)")
-                      : (language === "EN" ? "SECTOR DISTRIBUTION (COMBINED)" : "DISTRIBUCIÓN POR SECTOR (COMBINADO)")
+                      ? (language === "EN" ? "Sector distribution (margin)" : "Distribución por sector (margen)")
+                      : (language === "EN" ? "Sector distribution (combined)" : "Distribución por sector (combinado)")
                     }
                   </h3>
                   <p className="text-[10px] text-slate-500">
@@ -3932,7 +3909,7 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
 
       {/* 4. SEARCH / ADD TICKER MODAL (HYPER-COMPACT) */}
       {searchModalOpen && (
-        <div className="fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fade-in">
+        <div className="m-sheet fixed inset-0 bg-black/75 backdrop-blur-sm flex items-center justify-center z-50 p-4 animate-fade-in">
           <div className="bg-slate-900 border border-slate-800 rounded-2xl w-full max-w-sm max-h-[500px] flex flex-col justify-between overflow-hidden shadow-2xl">
             
             {/* Compact Header */}
@@ -3942,7 +3919,7 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
                   {searchMode === "swap" ? (language === "ES" ? "Reemplazar posición" : "Swap position") : (language === "ES" ? "Añadir acción" : "Add stock")}
                 </h3>
                 <p className="text-[10px] text-slate-400 mt-0.5">
-                  Busca e integra cotizaciones de mercado en tiempo real.
+                  {language === "ES" ? "Busca por ticker o nombre de la empresa." : "Search by ticker or company name."}
                 </p>
               </div>
               <button
@@ -3961,7 +3938,7 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder="Ej: TSLA, AAPL, UBER, MSFT, Nvidia..."
+                  placeholder={language === "ES" ? "Ej.: TSLA, AAPL, Nvidia…" : "E.g. TSLA, AAPL, Nvidia…"}
                   className="w-full bg-slate-950 border border-slate-800 focus:border-emerald-500 rounded-lg py-1.5 pl-8 pr-4 text-xs text-white outline-none transition-all font-medium"
                   autoFocus
                 />
@@ -3975,11 +3952,11 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
                 {searchQuery.trim() === "" ? (
                   <div className="p-6 text-center text-[10px] text-slate-500 flex flex-col items-center justify-center gap-1.5">
                     <Search size={16} className="text-slate-600" />
-                    <span>Escribe el ticker o nombre para buscar</span>
+                    <span>{language === "ES" ? "Escribe el ticker o nombre para buscar" : "Type a ticker or name to search"}</span>
                   </div>
                 ) : searchResults.length === 0 && !searching ? (
                   <div className="p-6 text-center text-[10px] text-slate-500">
-                    No se encontraron resultados para "{searchQuery}"
+                    {language === "ES" ? "No se encontraron resultados para" : "No results for"} "{searchQuery}"
                   </div>
                 ) : (
                   searchResults.map((res, idx) => (
@@ -4014,7 +3991,7 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
                 onClick={() => setSearchModalOpen(false)}
                 className="bg-slate-800 hover:bg-slate-700 text-slate-200 hover:text-white px-3 py-1 rounded-lg text-[10px] font-bold uppercase cursor-pointer transition-colors"
               >
-                Cerrar
+                {language === "ES" ? "Cerrar" : "Close"}
               </button>
             </div>
 

@@ -224,7 +224,7 @@ export default function WelcomePlatformModal({
   return (
     <div 
       id="welcome-platform-modal-overlay" 
-      className="fixed inset-0 z-[9998] flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md animate-in fade-in duration-200"
+      className="m-sheet fixed inset-0 z-[9998] flex items-center justify-center p-3 sm:p-6 bg-black/85 backdrop-blur-md animate-in fade-in duration-200"
     >
       {/* STEP 1: WELCOME & CORE PILLARS */}
       <div 

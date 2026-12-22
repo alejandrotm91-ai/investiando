@@ -1,9 +1,13 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { fetchFinancialsForTickers } from "../utils/financialsCache";
 import { isUsQuoteWindow } from "../utils/market";
 import { Plus, Trash2, Search, TrendingUp, TrendingDown, Eye, AlertCircle, RefreshCw, DollarSign, Scale, BarChart3, HeartPulse, FileText } from "lucide-react";
 import { buildScores, getRawFeatures, overrideFeaturesWithFinancials } from "../utils/engine";
 import { getStockScore } from "../utils/stockScoresMatrix";
-import { getTickerSector, CompanyLogo, HealthMetricsTooltip } from "./HoldingsTable";
+import { getTickerSector, CompanyLogo, HealthMetricsTooltip, getDividendPerShare } from "./HoldingsTable";
+import { usePhone } from "../lib/useMediaQuery";
+import { typeLabel } from "../utils/i18nLabels";
+import { ScoreRing, StockRow, SwipeRow, money, pct, toneOf } from "./mobile/Lists";
 import { CompanyFinancials } from "./CompanyFinancials";
 import { SearchResult } from "../types";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Cell, ReferenceLine } from "recharts";
@@ -19,24 +23,9 @@ interface WatchlistItem {
   pe?: number | null;
   fwdPe?: number | null;
   peg?: number | null;
+  /** Dividendo anual por acción (Yahoo); null sin dato */
+  dividend?: number | null;
 }
-
-const STOCK_DATABASE: Record<string, { name: string; price: number; change: number; changePct: number }> = {
-  TSLA: { name: "Tesla, Inc.", price: 187.20, change: 4.12, changePct: 2.25 },
-  AAPL: { name: "Apple Inc.", price: 181.50, change: -1.25, changePct: -0.68 },
-  NFLX: { name: "Netflix, Inc.", price: 610.15, change: 12.80, changePct: 2.14 },
-  AMD: { name: "Advanced Micro Devices", price: 161.50, change: -2.10, changePct: -1.28 },
-  PYPL: { name: "PayPal Holdings, Inc.", price: 58.90, change: -0.45, changePct: -0.76 },
-  DIS: { name: "The Walt Disney Company", price: 112.10, change: 0.85, changePct: 0.76 },
-  NFLX2: { name: "Intel Corporation", price: 34.20, change: -0.80, changePct: -2.28 },
-  AMD2: { name: "Super Micro Computer", price: 895.00, change: 42.50, changePct: 4.98 },
-  COIN: { name: "Coinbase Global, Inc.", price: 224.80, change: 6.40, changePct: 2.93 },
-  MSFT: { name: "Microsoft Corporation", price: 420.22, change: 3.42, changePct: 0.82 },
-  NVDA: { name: "NVIDIA Corporation", price: 125.60, change: 5.12, changePct: 4.25 },
-  META: { name: "Meta Platforms, Inc.", price: 508.12, change: -8.45, changePct: -1.63 },
-  AMZN: { name: "Amazon.com, Inc.", price: 175.35, change: 1.95, changePct: 1.12 },
-  GOOGL: { name: "Alphabet Inc.", price: 172.50, change: 0.80, changePct: 0.47 },
-};
 
 const STORAGE_KEY = "investiando_watchlist";
 const DEFAULT_WATCHLIST = ["TSLA", "AAPL", "NFLX", "AMD", "COIN"];
@@ -44,11 +33,13 @@ const DEFAULT_WATCHLIST = ["TSLA", "AAPL", "NFLX", "AMD", "COIN"];
 export default function WatchlistDashboard({ 
   language, 
   portfolioPositions = [],
-  userEmail
+  userEmail,
+  onOpenTicker
 }: { 
   language: "EN" | "ES"; 
   portfolioPositions?: any[];
   userEmail?: string;
+  onOpenTicker?: (ticker: string) => void;
 }) {
   const [watchlist, setWatchlist] = useState<string[]>([]);
   const [items, setItems] = useState<WatchlistItem[]>([]);
@@ -57,6 +48,8 @@ export default function WatchlistDashboard({
   const [searching, setSearching] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
   const [loading, setLoading] = useState(false);
+  const phone = usePhone();
+  const [editing, setEditing] = useState(false);
   const [viewMode, setViewMode] = useState<"prices" | "valuation" | "health" | "financials">("prices");
   const [performanceTimeframe, setPerformanceTimeframe] = useState<"day" | "month" | "6m" | "ytd" | "1y" | "ath">("day");
   const [dynamicPerformance, setDynamicPerformance] = useState<Record<string, number>>({});
@@ -67,32 +60,7 @@ export default function WatchlistDashboard({
   useEffect(() => {
     const fetchWatchlistFinancials = async () => {
       if (watchlist.length === 0) return;
-      const results = await Promise.all(
-        watchlist.map(async (t) => {
-          const sym = t.toUpperCase();
-          try {
-            const res = await fetch("/api/portfolio/financials", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ ticker: sym }),
-            });
-            const data = await res.json();
-            return { ticker: sym, data };
-          } catch (e) {
-            return { ticker: sym, data: null };
-          }
-        })
-      );
-      const newMap: Record<string, { annual: any[]; quarterly: any[] }> = {};
-      const sortFn = (a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime();
-      results.forEach((r) => {
-        if (r.data && !r.data.error) {
-          if (Array.isArray(r.data.annual)) r.data.annual.sort(sortFn);
-          if (Array.isArray(r.data.quarterly)) r.data.quarterly.sort(sortFn);
-          newMap[r.ticker] = r.data;
-        }
-      });
-      setFinancialsMap(newMap);
+      setFinancialsMap(await fetchFinancialsForTickers(watchlist));
     };
 
     fetchWatchlistFinancials();
@@ -214,6 +182,7 @@ export default function WatchlistDashboard({
               pe: pos.pe,
               fwdPe: pos.fwdPe,
               peg: pos.peg,
+              dividend: getDividendPerShare(pos),
             };
           });
           setItems(list);
@@ -501,8 +470,8 @@ export default function WatchlistDashboard({
   return (
     <div className="space-y-6">
       {/* Header card */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#0a0c14]/40 border border-slate-900/40 p-6 rounded-2xl relative">
-        <div>
+      <div className="m-bare flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#0a0c14]/40 border border-slate-900/40 p-6 rounded-2xl relative">
+        <div className="max-lg:hidden">
           <h2 className="text-xl font-display font-bold text-white tracking-wide uppercase flex items-center gap-2">
             <Eye className="text-blue-400" size={20} />
             {t.title}
@@ -519,7 +488,10 @@ export default function WatchlistDashboard({
                 type="text"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder={t.placeholder}
+                enterKeyHint="search"
+                autoCapitalize="none"
+                autoCorrect="off"
+                placeholder={phone ? (language === "ES" ? "Añadir empresa o ticker" : "Add company or ticker") : t.placeholder}
                 className="w-full bg-transparent border border-slate-800 text-slate-100 rounded-xl py-2.5 pl-10 pr-10 text-xs font-mono placeholder-slate-600 focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500 transition-all"
               />
               {searching && (
@@ -575,7 +547,7 @@ export default function WatchlistDashboard({
       )}
 
       {/* Main Watchlist Table */}
-      <div className="bg-[#0f111a]/85 backdrop-blur-md border border-slate-900/60 rounded-2xl shadow-xl overflow-hidden">
+      <div id="watchlist-main" className="bg-[#0f111a]/85 backdrop-blur-md border border-slate-900/60 rounded-2xl shadow-xl overflow-hidden">
         {items.length === 0 ? (
           <div className="py-20 text-center text-slate-500 text-xs flex flex-col items-center justify-center gap-3">
             <Eye size={28} className="text-slate-700 animate-pulse" />
@@ -584,8 +556,8 @@ export default function WatchlistDashboard({
         ) : (
           <div>
             {/* Controls Row */}
-            <div className="flex items-center justify-between px-6 py-4 border-b border-slate-900/60 bg-transparent">
-              <span className="text-[11px] font-bold text-slate-400 uppercase tracking-wider">
+            <div id="watchlist-controls" className="flex items-center justify-between px-6 py-4 border-b border-slate-900/60 bg-transparent">
+              <span className="max-md:hidden text-[11px] font-bold text-slate-400 uppercase tracking-wider">
                 {viewMode === "prices" ? t.tabPrices : viewMode === "financials" ? t.tabFinancials : viewMode === "health" ? (language === "EN" ? "Health" : "Salud") : t.tabValuation}
               </span>
               <div data-toggle className="inline-flex bg-transparent border border-slate-900 rounded-full p-1 text-[11px] font-bold shadow-inner" id="watchlist-mode-toggle">
@@ -644,6 +616,43 @@ export default function WatchlistDashboard({
                   prefetchedData={financialsMap}
                 />
               </div>
+            ) : phone ? (
+              <section className="mw" aria-label={t.title}>
+                <div className="mp-bar">
+                  <span>{items.length} {language === "ES" ? (items.length === 1 ? "valor" : "valores") : items.length === 1 ? "stock" : "stocks"}</span>
+                  <button type="button" className="mc-group" aria-pressed={editing} onClick={() => setEditing(!editing)}>
+                    {editing ? (language === "ES" ? "Listo" : "Done") : language === "ES" ? "Editar" : "Edit"}
+                  </button>
+                </div>
+                <div className="mr-list">
+                  {items.map((item) => {
+                    const r = scoredRowsMap[item.symbol.toUpperCase()];
+                    const x = (v: number | null | undefined, d = 1) => (typeof v === "number" && v > 0 ? v.toFixed(d) : "—");
+                    const row = (
+                      <StockRow
+                        logo={<CompanyLogo ticker={item.symbol} name={item.name} size="lg" />}
+                        title={item.symbol}
+                        sub={viewMode === "valuation" ? `${language === "ES" ? "PER previsto" : "Fwd P/E"} ${x(item.fwdPe)} · PEG ${x(item.peg, 2)}` : viewMode === "health" ? typeLabel(r?.type, language) || item.name : item.name}
+                        value={viewMode === "prices" ? money(item.price, { cents: true }) : viewMode === "valuation" ? x(item.pe) : <ScoreRing score={r?.scores?.balanced} />}
+                        valueSub={viewMode === "valuation" ? (language === "ES" ? "PER" : "P/E") : undefined}
+                        pill={viewMode === "prices" ? pct(item.changePct) : undefined}
+                        tone={toneOf(item.changePct)}
+                        onClick={editing ? undefined : () => onOpenTicker?.(item.symbol)}
+                      />
+                    );
+                    return editing ? (
+                      <div key={item.symbol} className="mr-edit">
+                        <button type="button" onClick={() => handleRemoveTicker(item.symbol)} aria-label={`${language === "ES" ? "Quitar" : "Remove"} ${item.symbol}`}>
+                          <Trash2 size={18} />
+                        </button>
+                        {row}
+                      </div>
+                    ) : (
+                      <SwipeRow key={item.symbol} label={language === "ES" ? "Quitar" : "Remove"} onRemove={() => handleRemoveTicker(item.symbol)}>{row}</SwipeRow>
+                    );
+                  })}
+                </div>
+              </section>
             ) : (
               <div className="overflow-x-auto pb-32 min-h-[350px]">
                 <table className="w-full text-left border-collapse">
@@ -728,12 +737,7 @@ export default function WatchlistDashboard({
                               {peg !== undefined && peg !== null ? peg.toFixed(2) : "—"}
                             </td>
                             <td className="py-4 px-6 text-right font-bold text-emerald-400">
-                              {(() => {
-                                const known: Record<string, number> = { MSFT: 3.30, META: 2.00, NVDA: 0.40, AVGO: 21.20, GOOGL: 0.80, GOOG: 0.80, AAPL: 1.00, AMZN: 0, TSLA: 0, KO: 1.94, WMT: 0.83 };
-                                const rate = known[item.symbol.toUpperCase()];
-                                if (rate === undefined) return "—";
-                                return rate === 0 ? "$0.00" : `${rate.toFixed(2)}`;
-                              })()}
+                              {item.dividend == null ? "—" : `$${item.dividend.toFixed(2)}`}
                             </td>
                           </>
                         ) : (
@@ -866,7 +870,7 @@ export default function WatchlistDashboard({
             <div>
               <h3 className="text-sm font-display font-bold text-white tracking-wider uppercase flex items-center gap-2">
                 <BarChart3 className="text-blue-400" size={16} />
-                {language === "ES" ? "COMPARADOR DE RENDIMIENTO (SEGUIMIENTO)" : "TICKER PERFORMANCE COMPARER (WATCHLIST)"}
+                {language === "ES" ? "Comparador de rendimiento" : "Performance comparison"}
               </h3>
               <p className="text-xs text-slate-500 mt-1">
                 {language === "ES" 
@@ -878,11 +882,11 @@ export default function WatchlistDashboard({
             {/* Timeframe Selectors */}
             <div data-toggle className="flex bg-[#121420] p-1 rounded-xl border border-slate-800/60 text-[10px] font-bold">
               {[
-                { key: "day", label: "1d" },
+                { key: "day", label: "1D" },
                 { key: "month", label: "1M" },
                 { key: "6m", label: "6M" },
                 { key: "ytd", label: "YTD" },
-                { key: "1y", label: "1y" },
+                { key: "1y", label: "1Y" },
                 { key: "ath", label: "ATH" },
               ].map((tf) => (
                 <button aria-pressed={!!(performanceTimeframe === tf.key)}

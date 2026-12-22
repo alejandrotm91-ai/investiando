@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import { pollWhileVisible } from "../utils/market";
 
 export interface TickerItem {
   symbol: string;
@@ -31,10 +32,10 @@ export const TopTickersMarquee: React.FC = () => {
     };
 
     fetchTopTickers();
-    const interval = setInterval(fetchTopTickers, 60000);
+    const stop = pollWhileVisible(fetchTopTickers, 60_000);
     return () => {
       isMounted = false;
-      clearInterval(interval);
+      stop();
     };
   }, []);
 

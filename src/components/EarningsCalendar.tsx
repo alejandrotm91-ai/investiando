@@ -1,6 +1,9 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { ChevronLeft, ChevronRight, Search, Briefcase, ArrowDown, ArrowUp, Info, TrendingUp, TrendingDown } from "lucide-react";
 import { Position } from "../types";
+import { usePhone } from "../lib/useMediaQuery";
+import { CompanyLogo } from "./HoldingsTable";
+import { StockRow } from "./mobile/Lists";
 
 // Pestaña Earnings: calendario de resultados de todo el mercado de EE. UU. (GET /api/earnings/week,
 // src/worker/earningsCalendar.ts: Nasdaq + página del calendario de Yahoo) y métricas de la semana
@@ -119,6 +122,7 @@ const RESULT_COLOR: Record<Result, string> = { beat: "#10b981", inline: "#94a3b8
 
 export default function EarningsCalendar({ language, positions = [], onSelectTicker }: { language: Lang; positions?: Position[]; onSelectTicker?: (t: string) => void }) {
   const isES = language === "ES";
+  const phone = usePhone();
   const [tab, setTab] = useState<"calendar" | "metrics">("calendar");
   const [today, setToday] = useState(todayNY());
   const [start, setStart] = useState(() => weekStart(todayNY()));
@@ -210,18 +214,18 @@ export default function EarningsCalendar({ language, positions = [], onSelectTic
           <button
             onClick={() => setOnlyMine(!onlyMine)}
             aria-pressed={onlyMine}
-            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer ${
+            className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border text-xs font-bold cursor-pointer whitespace-nowrap max-md:h-10 max-md:rounded-xl ${
               onlyMine ? "border-emerald-500 text-emerald-500 bg-emerald-500/10" : "border-theme-border text-theme-text-muted hover:text-theme-text-bright"
             }`}
           >
             <Briefcase size={13} />
-            {isES ? "Solo mi cartera" : "My holdings only"}
+            {phone ? (isES ? "Mi cartera" : "My holdings") : isES ? "Solo mi cartera" : "My holdings only"}
           </button>
         )}
       </header>
 
       {/* Semana */}
-      <section className="flex items-stretch gap-2">
+      <section className="er-week flex items-stretch gap-2">
         <button onClick={() => goWeek(-1)} className="shrink-0 w-10 rounded-xl border border-theme-border bg-theme-card text-theme-text-bright hover:border-emerald-500/60 flex items-center justify-center cursor-pointer" aria-label={isES ? "Semana anterior" : "Previous week"}>
           <ChevronLeft size={18} />
         </button>
@@ -233,6 +237,8 @@ export default function EarningsCalendar({ language, positions = [], onSelectTic
             return (
               <button
                 key={d}
+                aria-pressed={active}
+                data-today={d === today || undefined}
                 onClick={() => {
                   setSelected(d);
                   if (tab === "metrics") setTab("calendar");
@@ -243,8 +249,8 @@ export default function EarningsCalendar({ language, positions = [], onSelectTic
               >
                 <div className={`font-mono text-[10px] sm:text-xs uppercase truncate ${active ? "text-theme-text-bright font-bold" : "text-theme-text-muted"}`}>
                   <span className="hidden sm:inline">{dayLabel(d, language)}</span>
-                  <span className="sm:hidden">{(isES ? DAYS_ES : DAYS_EN)[new Date(`${d}T00:00:00Z`).getUTCDay()].slice(0, 2)}<br />{new Date(`${d}T00:00:00Z`).getUTCDate()}</span>
-                  {d === today && <span className="ml-1 text-emerald-500">•</span>}
+                  <span className="er-day sm:hidden"><i>{(isES ? DAYS_ES : DAYS_EN)[new Date(`${d}T00:00:00Z`).getUTCDay()].slice(0, 2)}</i><b>{new Date(`${d}T00:00:00Z`).getUTCDate()}</b></span>
+                  {d === today && <span className="max-sm:hidden ml-1 text-emerald-500">•</span>}
                 </div>
                 <div className={`text-[10px] sm:text-xs mt-0.5 truncate ${n ? "text-theme-text-bright font-semibold" : "text-theme-text-muted"}`}>
                   {n == null ? "…" : (
@@ -274,9 +280,9 @@ export default function EarningsCalendar({ language, positions = [], onSelectTic
 
       {tab === "calendar" ? (
         <>
-          <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <section className="er-head flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <h2 className="font-mono font-bold text-lg text-theme-text-bright">
-              {isES ? "Calendario de resultados: " : "Earnings Calendar: "}
+              <span className="max-md:hidden">{isES ? "Calendario de resultados: " : "Earnings Calendar: "}</span>
               {dayLabel(selected, language)}
             </h2>
             {selected !== today && (
@@ -296,6 +302,32 @@ export default function EarningsCalendar({ language, positions = [], onSelectTic
             />
           </section>
 
+          {phone && days && rows.length > 0 ? (
+            <section className="mr-list" aria-label={dayLabel(selected, language)}>
+              {rows.slice(0, limit).map((r) => {
+                const res = resultOf(r);
+                return (
+                  <StockRow
+                    key={r.ticker}
+                    logo={<CompanyLogo ticker={r.ticker} name={r.name} size="lg" />}
+                    title={r.ticker}
+                    badge={mine.has(r.ticker) ? <i className="mr-tag">{isES ? "En cartera" : "Held"}</i> : undefined}
+                    sub={`${r.name} · ${capText(r.marketCap)}`}
+                    value={eps(r.epsAct ?? r.epsEst)}
+                    valueSub={r.epsAct == null ? (isES ? "BPA est." : "Est. EPS") : `${isES ? "est." : "est."} ${eps(r.epsEst)}`}
+                    pill={r.epsAct != null && r.surprisePct != null ? `${r.surprisePct > 0 ? "+" : ""}${r.surprisePct.toFixed(Math.abs(r.surprisePct) >= 100 ? 0 : 1)}%` : undefined}
+                    tone={res === "beat" ? "up" : res === "miss" ? "down" : "flat"}
+                    onClick={onSelectTicker ? () => onSelectTicker(r.ticker) : undefined}
+                  />
+                );
+              })}
+              {rows.length > limit && (
+                <button type="button" className="mr-more" onClick={() => setLimit(rows.length)}>
+                  {isES ? `Ver las ${rows.length} empresas` : `Show all ${rows.length} companies`}
+                </button>
+              )}
+            </section>
+          ) : (
           <section className="bg-theme-card border border-theme-border rounded-2xl overflow-hidden">
             <div className="overflow-x-auto">
               <table className="w-full text-sm">
@@ -370,6 +402,7 @@ export default function EarningsCalendar({ language, positions = [], onSelectTic
               </button>
             )}
           </section>
+          )}
           {day && (
             <p className="text-[11px] text-theme-text-muted flex items-start gap-1.5">
               <Info size={12} className="mt-0.5 shrink-0" />

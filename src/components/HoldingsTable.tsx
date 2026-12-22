@@ -10,10 +10,12 @@ import { useScoreBenchmarks } from "../utils/useScoreBenchmarks";
 import { fetchEtf, type EtfLookThrough } from "../utils/etf";
 import { dcfPerShare, epsFairValue, FV_RANGES, type DcfScenario, type FvRange } from "../utils/holdingsValuation";
 import { expectedAnnualReturn, type ExpectedReturn } from "../utils/expectedReturn";
-import { getCachedFinancials, getAllCachedFinancials, setCachedFinancials } from "../utils/financialsCache";
+import { fetchFinancialsForTickers, getAllCachedFinancials, getFinancials, getStock, getValuation } from "../utils/financialsCache";
 import { CompanyFinancials } from "./CompanyFinancials";
 import { Table, LayoutGrid, Edit, Plus, Trash2, Search, Loader2, Briefcase, PieChart, PieChart as PieChartIcon, TrendingUp, TrendingDown, Sparkles, Activity, Rocket, Target, ChevronDown, ChevronRight, Info, Award, BarChart3, FileText, Percent, Layers, BrainCircuit } from "lucide-react";
 import { ProBadge } from "./ProUpgrade";
+import { usePhone } from "../lib/useMediaQuery";
+import MobilePositions, { PositionSheet } from "./mobile/MobilePositions";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, LineChart, Line, ReferenceLine, ComposedChart, BarChart, Bar, Cell } from "recharts";
 
 import { TICKER_CLASSIFICATION, SECTOR_SUBSECTORS } from "../data/tickerClassification";
@@ -496,7 +498,7 @@ const getEPSData = (stock: StockInfo | null, language: "EN" | "ES") => {
     );
   };
 
-function StockDetailPanel({ position, language, onClose, financialsData }: { position: Position; language: "EN" | "ES"; onClose: () => void; financialsData?: { annual: any[]; quarterly: any[] } | null }) {
+function StockDetailPanel({ position, language, onClose, financialsData, embedded }: { position: Position; language: "EN" | "ES"; onClose: () => void; /** Solo el contenido, para la hoja del teléfono */ embedded?: boolean; financialsData?: { annual: any[]; quarterly: any[] } | null }) {
   const [activeQuarterIndex, setActiveQuarterIndex] = useState<number | null>(null);
   // Datos reales: cotización y resumen (/api/stock) y cierres mensuales de 10 años (/api/chart)
   const [stockInfo, setStockInfo] = useState<StockInfo | null>(null);
@@ -508,16 +510,10 @@ function StockDetailPanel({ position, language, onClose, financialsData }: { pos
     if (position.isCash) return;
     let active = true;
     const t = encodeURIComponent(position.ticker);
-    fetch(`/api/stock/${t}`)
-      .then((r) => (r.ok ? r.json() : null))
-      .then((d) => { if (active && d && !d.isFallback) setStockInfo(d); })
-      .catch(() => {});
+    getStock(position.ticker).then((d) => { if (active && d && !d.isFallback) setStockInfo(d); });
     // Estados de la SEC si la tabla no los ha pasado (no siempre están cargados para todas las posiciones)
     if (!hasFin)
-      fetch("/api/portfolio/financials", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ticker: position.ticker }) })
-        .then((r) => (r.ok ? r.json() : null))
-        .then((d) => { if (active && d && !d.error && Array.isArray(d.annual)) setFinLocal({ annual: d.annual, quarterly: d.quarterly || [] }); })
-        .catch(() => {});
+      getFinancials(position.ticker).then((d) => { if (active && d) setFinLocal({ annual: d.annual, quarterly: d.quarterly }); });
     fetch(`/api/chart/${t}?range=10Y`)
       .then((r) => (r.ok ? r.json() : []))
       .then((d) => { if (active && Array.isArray(d)) setPriceHistory(d.filter((x: any) => x?.date && typeof x.close === "number")); })
@@ -676,43 +672,8 @@ function StockDetailPanel({ position, language, onClose, financialsData }: { pos
 
   const isDailyPositive = position.chgPct >= 0;
 
-  return (
-    <div
-      className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 md:p-6 overflow-y-auto"
-      onClick={onClose}
-    >
-      <div
-        className="bg-[#0b0c16] border border-slate-800 rounded-2xl p-4 md:p-5 shadow-2xl relative text-left w-full max-w-4xl my-auto max-h-[92vh] overflow-y-auto select-text scrollbar-thin scrollbar-thumb-slate-800 scrollbar-track-transparent"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <button
-          onClick={onClose}
-          className="absolute top-4 right-4 text-slate-500 hover:text-slate-300 text-sm w-7 h-7 flex items-center justify-center rounded-full border border-slate-800 hover:border-slate-700 bg-slate-900/60 transition-all cursor-pointer z-10"
-        >
-          ✕
-        </button>
-
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-900 pb-2 mb-3">
-        <div className="flex items-center gap-3">
-          <CompanyLogo ticker={position.ticker} name={position.name} isCash={position.isCash} size="lg" />
-          <span className="text-lg md:text-xl font-display font-bold text-white tracking-wide">
-            {position.ticker}
-          </span>
-          <span className={`px-2 py-0.5 rounded-full text-[9px] md:text-[10px] font-bold bg-slate-900 border border-slate-800 ${getSectorTextClass(getTickerSector(position.ticker, position.isCash))}`}>
-            {language === "EN" ? getTickerSector(position.ticker, position.isCash) : getSectorSpanish(getTickerSector(position.ticker, position.isCash))}
-          </span>
-          <span className="text-xs md:text-sm text-slate-400 font-medium">
-            {position.name}
-          </span>
-        </div>
-
-        <div className="text-right sm:pr-12">
-          <div className="text-base md:text-lg font-display font-bold text-white">
-            {formatC(position.price)}
-          </div>
-        </div>
-      </div>
-
+  const body = (
+    <>
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         <div className="lg:col-span-5 space-y-4">
           <div className="flex items-center justify-between border-b border-slate-900/60 pb-1.5">
@@ -1006,6 +967,48 @@ function StockDetailPanel({ position, language, onClose, financialsData }: { pos
         </div>
 
       </div>
+    </>
+  );
+  if (embedded) return <div className="ps-more">{body}</div>;
+
+  return (
+    <div
+      className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 md:p-6 overflow-y-auto"
+      onClick={onClose}
+    >
+      <div
+        className="bg-[#0b0c16] border border-slate-800 rounded-2xl p-4 md:p-5 shadow-2xl relative text-left w-full max-w-4xl my-auto max-h-[92vh] overflow-y-auto select-text scrollbar-thin scrollbar-thumb-slate-800 scrollbar-track-transparent"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <button
+          onClick={onClose}
+          className="absolute top-4 right-4 text-slate-500 hover:text-slate-300 text-sm w-7 h-7 flex items-center justify-center rounded-full border border-slate-800 hover:border-slate-700 bg-slate-900/60 transition-all cursor-pointer z-10"
+        >
+          ✕
+        </button>
+
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-900 pb-2 mb-3">
+        <div className="flex items-center gap-3">
+          <CompanyLogo ticker={position.ticker} name={position.name} isCash={position.isCash} size="lg" />
+          <span className="text-lg md:text-xl font-display font-bold text-white tracking-wide">
+            {position.ticker}
+          </span>
+          <span className={`px-2 py-0.5 rounded-full text-[9px] md:text-[10px] font-bold bg-slate-900 border border-slate-800 ${getSectorTextClass(getTickerSector(position.ticker, position.isCash))}`}>
+            {language === "EN" ? getTickerSector(position.ticker, position.isCash) : getSectorSpanish(getTickerSector(position.ticker, position.isCash))}
+          </span>
+          <span className="text-xs md:text-sm text-slate-400 font-medium">
+            {position.name}
+          </span>
+        </div>
+
+        <div className="text-right sm:pr-12">
+          <div className="text-base md:text-lg font-display font-bold text-white">
+            {formatC(position.price)}
+          </div>
+        </div>
+      </div>
+
+      {body}
     </div>
   </div>
   );
@@ -1026,6 +1029,8 @@ interface HoldingsTableProps {
   // Superinversores: actividad del último 13F frente al anterior, por ticker (columna "13F" en Basis)
   activityByTicker?: Record<string, string>;
   activityTitle?: string;
+  // Teléfono: abre el valor en Stock Explorer desde su ficha
+  onOpenTicker?: (ticker: string) => void;
 }
 
 export const HealthMetricsTooltip = ({
@@ -1129,7 +1134,9 @@ export default function HoldingsTable({
   theme = "dark",
   activityByTicker,
   activityTitle,
+  onOpenTicker,
 }: HoldingsTableProps) {
+  const phone = usePhone();
   const showActivity = !!activityByTicker && Object.keys(activityByTicker).length > 0;
   const activityOfPos = (t: string) => activityByTicker?.[activityKey(t)];
   const [viewMode, setViewMode] = useState<"table" | "cards">(() => {
@@ -1240,31 +1247,7 @@ export default function HoldingsTable({
       const tickersToFetch = Array.from(new Set(positions.filter(p => !p.isCash && p.ticker && p.ticker.toUpperCase() !== "CASH" && p.ticker.toUpperCase() !== "USD").map(p => p.ticker)));
       if (tickersToFetch.length === 0) return;
 
-      const missing = tickersToFetch.filter(t => !getCachedFinancials(t));
-      if (missing.length > 0) {
-        const results = await Promise.all(missing.map(async t => {
-          try {
-            const res = await fetch("/api/portfolio/financials", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ ticker: t })
-            });
-            const data = await res.json();
-            return { ticker: t, data };
-          } catch (e) {
-            return { ticker: t, data: null };
-          }
-        }));
-        const sortFn = (a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime();
-        results.forEach(r => {
-          if (r.data && !r.data.error) {
-            if (Array.isArray(r.data.annual)) r.data.annual.sort(sortFn);
-            if (Array.isArray(r.data.quarterly)) r.data.quarterly.sort(sortFn);
-            setCachedFinancials(r.ticker, r.data);
-          }
-        });
-      }
-      setLocalFinancialsMap(getAllCachedFinancials());
+      setLocalFinancialsMap(await fetchFinancialsForTickers(tickersToFetch));
     };
     fetchAllFinancials();
   }, [tickersKey(positions)]); // solo al cambiar los valores, no con cada refresco de precios
@@ -1378,34 +1361,34 @@ export default function HoldingsTable({
 
   const t = {
     EN: {
-      portfolioProjection: "PORTFOLIO PROJECTION",
+      portfolioProjection: "Portfolio projection",
       monthlyAddition: "Monthly addition",
       cagr: "CAGR",
       current: "Current",
       projected: "Projected",
       onInvested: "on invested",
-      portfolioFutureValue: "PORTFOLIO FUTURE VALUE",
+      portfolioFutureValue: "Portfolio future value",
       high52wk: "52wk High Portfolio Value",
       avgTargetValue: "Analyst Avg Target Value",
       highTargetValue: "Analyst High Target Value",
-      projectionBreakdown: "PROJECTION BREAKDOWN",
+      projectionBreakdown: "Projection breakdown",
       principal: "Principal",
       interestGains: "Interest Gains",
       totalValue: "Total Value",
       additions: "Additions",
     },
     ES: {
-      portfolioProjection: "PROYECCIÓN DE PORTAFOLIO",
+      portfolioProjection: "Proyección de portafolio",
       monthlyAddition: "Aporte mensual",
       cagr: "CAGR",
       current: "Actual",
       projected: "Proyectado",
       onInvested: "sobre lo invertido",
-      portfolioFutureValue: "VALOR FUTURO DEL PORTAFOLIO",
+      portfolioFutureValue: "Valor futuro del portafolio",
       high52wk: "Valor Máximo 52 Semanas",
       avgTargetValue: "Valor Objetivo Promedio",
       highTargetValue: "Valor Objetivo Alto",
-      projectionBreakdown: "DESGLOSE DE PROYECCIÓN",
+      projectionBreakdown: "Desglose de proyección",
       principal: "Principal",
       interestGains: "Ganancias por Interés",
       totalValue: "Valor Total",
@@ -1966,8 +1949,7 @@ export default function HoldingsTable({
     if (!jobs.length) return;
     jobs.forEach((j) => valRequested.current.add(`${j.kind}:${j.t}`));
     const run = async ({ t, kind }: { t: string; kind: "stock" | "points" }) => {
-      const url = kind === "stock" ? `/api/stock/${encodeURIComponent(t)}` : `/api/valuation/${encodeURIComponent(t)}`;
-      const j = await fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+      const j = await (kind === "stock" ? getStock(t) : getValuation(t));
       setValData((prev) => ({
         ...prev,
         [t]: kind === "stock" ? { ...prev[t], stock: j, stockDone: true } : { ...prev[t], points: Array.isArray(j?.points) ? j.points : [], pointsDone: true },
@@ -2303,14 +2285,14 @@ export default function HoldingsTable({
   return (
     <div className="space-y-6" id="holdings-section">
       {/* 1. COMPONENT HEADER / CONTROL PANEL */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#0a0c14]/40 border border-slate-900/40 p-4 sm:p-6 rounded-2xl">
+      <div id="holdings-head" className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#0a0c14]/40 border border-slate-900/40 p-4 sm:p-6 rounded-2xl">
         <div className="flex items-center gap-3">
           <div className="w-8 h-8 rounded-full bg-gradient-to-tr from-emerald-500/20 to-teal-500/20 flex items-center justify-center border border-emerald-500/30 shrink-0">
             <Briefcase className="text-emerald-400" size={16} />
           </div>
           <div>
             <h2 className="text-xs sm:text-sm font-display font-bold text-white tracking-wider uppercase flex items-center gap-2">
-              {language === "EN" ? "PORTFOLIO POSITIONS" : "POSICIONES DE CARTERA"}
+              {language === "EN" ? "Portfolio positions" : "Posiciones de cartera"}
             </h2>
             <p className="text-[11px] sm:text-xs text-slate-500 mt-0.5 leading-none">
               {positions.filter(p => !p.isCash).length} {language === "EN" ? "active positions • Live market data" : "posiciones activas • Valores de mercado en tiempo real"}
@@ -2558,8 +2540,8 @@ export default function HoldingsTable({
                       {projectionTab === "portfolio"
                         ? t.portfolioProjection
                         : (projectionTab === "margin"
-                          ? (language === "EN" ? "MARGIN PROJECTION" : "PROYECCIÓN DE MARGEN")
-                          : (language === "EN" ? "TOTAL PROJECTION" : "PROYECCIÓN TOTAL")
+                          ? (language === "EN" ? "Margin projection" : "Proyección de margen")
+                          : (language === "EN" ? "Total projection" : "Proyección total")
                         )
                       }
                     </h3>
@@ -2748,8 +2730,8 @@ export default function HoldingsTable({
                     {projectionTab === "portfolio"
                       ? t.portfolioFutureValue
                       : (projectionTab === "margin"
-                        ? (language === "EN" ? "MARGIN FUTURE VALUE" : "VALOR FUTURO CON MARGEN")
-                        : (language === "EN" ? "COMBINED FUTURE VALUE" : "VALOR FUTURO COMBINADO")
+                        ? (language === "EN" ? "Margin future value" : "Valor futuro con margen")
+                        : (language === "EN" ? "Combined future value" : "Valor futuro combinado")
                       )
                     }
                   </h3>
@@ -3042,8 +3024,8 @@ export default function HoldingsTable({
                   <div className="bg-[#121420]/60 border border-slate-900 rounded-2xl p-4 mt-2 space-y-3 animate-fade-in">
                     <span className={`text-[9px] ${projectionTab === "margin" ? "text-amber-400" : "text-indigo-400"} font-bold uppercase tracking-wider block font-mono`}>
                       {projectionTab === "margin"
-                        ? (language === "EN" ? "DEBT & MARGIN INTEREST ANALYSIS" : "ANÁLISIS DE DEUDA E INTERESES DE MARGEN")
-                        : (language === "EN" ? "COMBINED DEBT & INTEREST ANALYSIS" : "ANÁLISIS COMBINADO DE DEUDA E INTERESES")
+                        ? (language === "EN" ? "Debt & margin interest analysis" : "Análisis de deuda e intereses de margen")
+                        : (language === "EN" ? "Combined debt & interest analysis" : "Análisis combinado de deuda e intereses")
                       } ({years}Y · {language === "EN" ? "Rate 6.25%" : "Tasa 6.25%"})
                     </span>
 
@@ -3121,10 +3103,10 @@ export default function HoldingsTable({
                   <div>
                     <h3 className="font-display font-bold text-xs text-slate-400 tracking-wider uppercase">
                       {projectionTab === "portfolio"
-                        ? (language === "EN" ? "SECTOR DISTRIBUTION (PORTFOLIO)" : "DISTRIBUCIÓN POR SECTOR (PORTAFOLIO)")
+                        ? (language === "EN" ? "Sector distribution (portfolio)" : "Distribución por sector (portafolio)")
                         : projectionTab === "margin"
-                        ? (language === "EN" ? "SECTOR DISTRIBUTION (MARGIN)" : "DISTRIBUCIÓN POR SECTOR (MARGEN)")
-                        : (language === "EN" ? "SECTOR DISTRIBUTION (COMBINED)" : "DISTRIBUCIÓN POR SECTOR (COMBINADO)")
+                        ? (language === "EN" ? "Sector distribution (margin)" : "Distribución por sector (margen)")
+                        : (language === "EN" ? "Sector distribution (combined)" : "Distribución por sector (combinado)")
                       }
                     </h3>
                     <p className="text-[10px] text-slate-500">
@@ -3217,7 +3199,7 @@ export default function HoldingsTable({
                 <span className="text-[10px] text-slate-400 uppercase font-semibold mb-1">{language === "EN" ? "Portfolio Type" : "Tipo de Portafolio"}</span>
                 <div className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold ${getTypeBadgeConfig(portfolioWeightedType).className}`}>
                   <span>{getTypeBadgeConfig(portfolioWeightedType).icon}</span>
-                  {portfolioWeightedType || "—"}
+                  {typeLabel(portfolioWeightedType, language) || "—"}
                 </div>
               </div>
             </div>
@@ -3262,6 +3244,24 @@ export default function HoldingsTable({
           prefetchedData={effectiveFinancialsMap}
           viewMode={financialsViewMode}
           onViewModeChange={setFinancialsViewMode}
+        />
+      ) : phone ? (
+        <MobilePositions
+          positions={sortedPositions}
+          mode={holdingsTabMode}
+          language={language}
+          scored={scoredRowsMap}
+          valuation={valuationByTicker}
+          valLoading={valLoading}
+          multiplesOf={multiplesOf}
+          dcfScenario={dcfScenario}
+          onDcfScenario={setDcfScenario}
+          fvRange={fvRange}
+          onFvRange={setFvRange}
+          activityOf={showActivity ? activityOfPos : undefined}
+          onOpen={setSelectedTicker}
+          onAIReport={onOpenAIReport}
+          onEdit={isReadOnly ? undefined : onEditHoldings}
         />
       ) : viewMode === "table" ? (
         <>
@@ -4279,12 +4279,12 @@ export default function HoldingsTable({
                 {/* Timeframe Selectors */}
                 <div data-toggle className="flex bg-[#121420] p-1 rounded-xl border border-slate-800/60 text-[10px] font-bold">
                   {[
-                    { key: "day", label: "1d" },
+                    { key: "day", label: "1D" },
                     { key: "week", label: "1W" },
                     { key: "month", label: "1M" },
                     { key: "6m", label: "6M" },
                     { key: "ytd", label: "YTD" },
-                    { key: "1y", label: "1y" },
+                    { key: "1y", label: "1Y" },
                     { key: "ath", label: "ATH" },
                   ].map((tf) => (
                     <button aria-pressed={!!(performanceTimeframe === tf.key)}
@@ -4355,6 +4355,20 @@ export default function HoldingsTable({
         (() => {
           const pos = sortedPositions.find(p => p.ticker === selectedTicker);
           if (!pos || pos.isCash) return null;
+          if (phone)
+            return (
+              <PositionSheet
+                pos={pos}
+                language={language}
+                onClose={() => setSelectedTicker(null)}
+                onOpenTicker={onOpenTicker}
+                scored={scoredRowsMap.get(pos.ticker.toUpperCase())}
+                valuation={valuationByTicker[pos.ticker.toUpperCase()]}
+                activity={showActivity ? activityOfPos(pos.ticker) : undefined}
+              >
+                <StockDetailPanel embedded position={pos} language={language} onClose={() => setSelectedTicker(null)} financialsData={effectiveFinancialsMap[pos.ticker.toUpperCase()]} />
+              </PositionSheet>
+            );
           return (
             <StockDetailPanel
               position={pos}

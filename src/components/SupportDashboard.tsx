@@ -65,7 +65,7 @@ export default function SupportDashboard({ language }: { language: "EN" | "ES" }
   return (
     <div className="space-y-6">
       {/* Title block */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#0a0c14]/40 border border-slate-900/40 p-6 rounded-2xl">
+      <div className="max-lg:hidden flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#0a0c14]/40 border border-slate-900/40 p-6 rounded-2xl">
         <div>
           <h2 className="text-xl font-display font-bold text-white tracking-wide uppercase flex items-center gap-2">
             <HelpCircle className="text-blue-400" size={20} />

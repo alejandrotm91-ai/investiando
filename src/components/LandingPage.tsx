@@ -928,7 +928,7 @@ export default function LandingPage({ onAuthSuccess, notice, language, theme = "
 
       {/* AUTHENTICATION POP-UP MODAL (For Mobile & Header button clicks) */}
       {isAuthModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 md:p-6 bg-black/85 backdrop-blur-md animate-in fade-in duration-200 overscroll-contain">
+        <div className="m-sheet fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-4 md:p-6 bg-black/85 backdrop-blur-md animate-in fade-in duration-200 overscroll-contain">
           <div className="w-full max-w-md bg-[#0f111a] border border-slate-800/90 rounded-2xl shadow-2xl overflow-hidden flex flex-col max-h-[92dvh] relative animate-in zoom-in-95 duration-200">
             
             {/* Modal Top Bar */}

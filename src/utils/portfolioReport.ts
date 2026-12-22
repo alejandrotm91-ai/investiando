@@ -10,7 +10,7 @@
 // Lo que no se puede calcular queda en null.
 
 import type { Position } from "../types";
-import { fetchFinancialsForTickers } from "./financialsCache";
+import { fetchFinancialsForTickers, getStock, getValuation } from "./financialsCache";
 import { loadScoreBenchmarks } from "./scoreBenchmarks";
 import { calculatePortfolioScoreFromMatrix, getFundScore } from "./stockScoresMatrix";
 import { computeScoreMetrics, gicsSector } from "./scoreMetrics";
@@ -254,8 +254,8 @@ export async function gatherReportData(positions: Position[], onProgress?: (done
     // Sin estados de la SEC puede ser un fondo: su cartera y métricas mirando a través (/api/etf)
     const maybeFund = !(finFor(fin, t)?.annual?.length > 0);
     const [stock, val, preview, etf] = await Promise.all([
-      getJson(`/api/stock/${enc(t)}`),
-      getJson(`/api/valuation/${enc(t)}`),
+      getStock(t),
+      getValuation(t),
       getJson(`/api/sec/preview/${enc(t)}`),
       maybeFund ? fetchEtf(t) : Promise.resolve(null),
     ]);

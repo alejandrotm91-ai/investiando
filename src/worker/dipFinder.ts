@@ -218,6 +218,20 @@ const UNIVERSE_RANK = new Map(SEC_UNIVERSE.map((u, i) => [u.ticker, i + 1]));
 
 export const dipRoutes = new Hono<AppEnv>();
 
+// Mayores posiciones guardadas de los ETF temáticos (las escribe /api/etf). Los que falten los pide el
+// navegador a /api/etf, que los guarda: una consulta ligera en lugar de una por fondo.
+dipRoutes.get("/etfs", async (c) => {
+  const list = [...new Set(String(c.req.query("t") || "").toUpperCase().split(",").filter((s) => /^[A-Z0-9-]{1,10}$/.test(s)))].slice(0, 20);
+  if (!list.length) return c.json({});
+  const rows = await c.env.DB.prepare(`SELECT ticker, data, updated_at FROM quote_cache WHERE ticker IN (${list.map(() => "?").join(",")})`)
+    .bind(...list.map((t) => `ETFTOP:${t}`))
+    .all<{ ticker: string; data: string; updated_at: string }>();
+  const out: Record<string, string[]> = {};
+  const limit = Date.now() - 3 * 24 * HOUR;
+  for (const r of rows.results) if (Date.parse(r.updated_at) > limit) out[r.ticker.slice(7)] = JSON.parse(r.data);
+  return c.json(out);
+});
+
 dipRoutes.get("/", async (c) => {
   const db = c.env.DB;
   const parse = (q: string | undefined) =>

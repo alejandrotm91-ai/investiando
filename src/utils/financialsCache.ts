@@ -1,87 +1,132 @@
-// Shared in-memory and persistent client-side cache for stock financials
+// Datos por empresa compartidos por todas las pantallas: estados financieros (GET
+// /api/portfolio/financials/:ticker) y ficha con la cotización (GET /api/stock/:ticker). Cada empresa se
+// descarga una vez: dos pantallas que la piden a la vez comparten la misma petición y cambiar de pestaña
+// no la repite. Toda pantalla nueva debe usar estas funciones y no pedirlo por su cuenta.
 
-const financialsGlobalCache: Record<string, { annual: any[]; quarterly: any[] }> = {};
+type Fin = { annual: any[]; quarterly: any[] } & Record<string, any>;
+
+const FIN_TTL = 30 * 60 * 1000;
+const MAX_PARALLEL = 6; // una cartera grande pediría cientos de empresas a la vez
+
+const financials: Record<string, Fin> = {};
+const loadedAt: Record<string, number> = {};
+const inFlight = new Map<string, Promise<Fin | null>>();
 
 /** Normalize ticker key to uppercase */
 export function normalizeFinancialKey(ticker: string): string {
   return (ticker || "").trim().toUpperCase();
 }
 
+const byDateDesc = (a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime();
+
+/** Rehace `annual` y `quarterly` a partir de las series completas (el servidor no las manda dos veces). */
+function expand(d: any): Fin {
+  const out: any = { ...d };
+  if (Array.isArray(d.annualAll)) {
+    out.annualAll = [...d.annualAll].sort(byDateDesc);
+    if (Array.isArray(d.annualPe)) {
+      const pe = new Map<string, any[]>(d.annualPe.map((x: any[]) => [x[0], x]));
+      out.annual = out.annualAll
+        .filter((a: any) => pe.has(a.date))
+        .map((a: any) => {
+          const [, yearClose, yearPe, isCurrentYear] = pe.get(a.date)!;
+          return { ...a, ...(yearClose !== null ? { yearClose } : {}), ...(yearPe !== null ? { yearPe } : {}), ...(isCurrentYear !== null ? { isCurrentYear } : {}) };
+        });
+      delete out.annualPe;
+    }
+  }
+  if (Array.isArray(d.quarterlyAll)) {
+    out.quarterlyAll = [...d.quarterlyAll].sort(byDateDesc);
+    if (typeof d.quarterlyN === "number") out.quarterly = out.quarterlyAll.slice(0, d.quarterlyN);
+    delete out.quarterlyN;
+  }
+  out.annual = [...(out.annual ?? [])].sort(byDateDesc);
+  out.quarterly = [...(out.quarterly ?? [])].sort(byDateDesc);
+  return out;
+}
+
 /** Retrieve cached financials for a ticker if available */
-export function getCachedFinancials(ticker: string): { annual: any[]; quarterly: any[] } | null {
-  const key = normalizeFinancialKey(ticker);
-  return financialsGlobalCache[key] || financialsGlobalCache[ticker] || null;
+export function getCachedFinancials(ticker: string): Fin | null {
+  return financials[normalizeFinancialKey(ticker)] || null;
 }
 
 /** Get snapshot of all currently cached financials */
-export function getAllCachedFinancials(): Record<string, { annual: any[]; quarterly: any[] }> {
-  return { ...financialsGlobalCache };
+export function getAllCachedFinancials(): Record<string, Fin> {
+  return { ...financials };
 }
 
-/** Store financials for a ticker in memory cache */
-export function setCachedFinancials(ticker: string, data: { annual: any[]; quarterly: any[] }) {
-  if (!data || (data as any).error) return;
+/** Estados de una empresa: de memoria, de la petición en curso o del servidor. null si falla. */
+export function getFinancials(ticker: string): Promise<Fin | null> {
   const key = normalizeFinancialKey(ticker);
-  financialsGlobalCache[key] = data;
-  financialsGlobalCache[ticker] = data;
+  if (!key || key === "CASH" || key === "USD") return Promise.resolve(null);
+  const have = financials[key];
+  if (have && Date.now() - loadedAt[key] < FIN_TTL) return Promise.resolve(have);
+  const running = inFlight.get(key);
+  if (running) return running;
+  const p = fetch(`/api/portfolio/financials/${encodeURIComponent(key)}`)
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null)
+    .then((d) => {
+      if (!d || d.error) return have ?? null;
+      const fin = expand(d);
+      financials[key] = fin;
+      if (ticker.trim() !== key) financials[ticker.trim()] = fin;
+      loadedAt[key] = Date.now();
+      return fin;
+    })
+    .finally(() => inFlight.delete(key));
+  inFlight.set(key, p);
+  return p;
 }
 
-/** Batch store financials into memory cache */
-export function setBatchCachedFinancials(map: Record<string, { annual: any[]; quarterly: any[] }>) {
-  if (!map) return;
-  Object.entries(map).forEach(([key, val]) => {
-    if (val && !(val as any).error) {
-      setCachedFinancials(key, val);
-    }
-  });
+/** Estados de varias empresas, de seis en seis. Devuelve todo lo que hay en memoria. */
+export async function fetchFinancialsForTickers(tickers: string[]): Promise<Record<string, Fin>> {
+  const queue = Array.from(new Set(tickers.map(normalizeFinancialKey))).filter((t) => t && t !== "CASH" && t !== "USD");
+  await Promise.all(
+    Array.from({ length: Math.min(MAX_PARALLEL, queue.length) }, async () => {
+      for (let t = queue.shift(); t; t = queue.shift()) await getFinancials(t);
+    })
+  );
+  return getAllCachedFinancials();
 }
+
+// ---------------------------------------------------------------- ficha de la acción
+
+const stocks = new Map<string, { at: number; data: Promise<any | null> }>();
 
 /**
- * Fetch financials for multiple tickers efficiently, using cache where possible
+ * Ficha de /api/stock (precio, objetivos, beta, perfil…), o null si falla. `maxAgeMs`: antigüedad que
+ * admite la pantalla; los cálculos de valoración admiten 10 minutos, el precio en vivo pide 0.
  */
-export async function fetchFinancialsForTickers(
-  tickers: string[]
-): Promise<Record<string, { annual: any[]; quarterly: any[] }>> {
-  const uniqueTickers = Array.from(
-    new Set(
-      tickers
-        .filter((t) => t && t.toUpperCase() !== "CASH" && t.toUpperCase() !== "USD")
-        .map((t) => t.trim())
-    )
-  );
-
-  const missingTickers = uniqueTickers.filter((t) => !getCachedFinancials(t));
-
-  if (missingTickers.length > 0) {
-    // De seis en seis: una cartera grande pediría cientos de empresas a la vez
-    const queue = [...missingTickers];
-    const results: { ticker: string; data: any }[] = [];
-    const load = async (t: string) => {
-        try {
-          const res = await fetch("/api/portfolio/financials", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ ticker: t }),
-          });
-          const data = res.ok ? await res.json() : null;
-          return { ticker: t, data };
-        } catch (e) {
-          return { ticker: t, data: null };
-        }
-    };
-    await Promise.all(Array.from({ length: Math.min(6, queue.length) }, async () => {
-      for (let t = queue.shift(); t; t = queue.shift()) results.push(await load(t));
-    }));
-
-    const sortFn = (a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime();
-    results.forEach((r) => {
-      if (r.data && !r.data.error) {
-        if (Array.isArray(r.data.annual)) r.data.annual.sort(sortFn);
-        if (Array.isArray(r.data.quarterly)) r.data.quarterly.sort(sortFn);
-        setCachedFinancials(r.ticker, r.data);
-      }
+export function getStock(ticker: string, maxAgeMs = 10 * 60 * 1000): Promise<any | null> {
+  const key = normalizeFinancialKey(ticker);
+  const hit = stocks.get(key);
+  if (hit && Date.now() - hit.at < Math.max(maxAgeMs, 5000)) return hit.data;
+  const data = fetch(`/api/stock/${encodeURIComponent(key)}`)
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null)
+    .then((d) => {
+      if (!d) stocks.delete(key); // un fallo no se recuerda
+      return d;
     });
-  }
+  stocks.set(key, { at: Date.now(), data });
+  return data;
+}
 
-  return getAllCachedFinancials();
+const valuations = new Map<string, { at: number; data: Promise<any | null> }>();
+
+/** Serie de múltiplos de /api/valuation (15 minutos en memoria), o null si falla. */
+export function getValuation(ticker: string): Promise<any | null> {
+  const key = normalizeFinancialKey(ticker);
+  const hit = valuations.get(key);
+  if (hit && Date.now() - hit.at < 15 * 60 * 1000) return hit.data;
+  const data = fetch(`/api/valuation/${encodeURIComponent(key)}`)
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null)
+    .then((d) => {
+      if (!d) valuations.delete(key);
+      return d;
+    });
+  valuations.set(key, { at: Date.now(), data });
+  return data;
 }

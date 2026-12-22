@@ -3,6 +3,9 @@ import { Loader2, Search, Info, ChevronDown, ChevronUp, X, Plus, ArrowUpRight, T
 import { fetchEtf } from "../utils/etf";
 import EarningsPriceScatter, { type ScatterPoint } from "./EarningsPriceScatter";
 import { CompanyLogo } from "./HoldingsTable";
+import { usePhone } from "../lib/useMediaQuery";
+import Sheet from "./mobile/Sheet";
+import { SortSelect, StockRow } from "./mobile/Lists";
 
 // Dip Finder (Stock Explorer): acciones del S&P 500 que cotizan por debajo de su propia valoración
 // habitual sin que el negocio se haya roto. Datos: GET /api/dipfinder (src/worker/dipFinder.ts, cálculo en
@@ -316,19 +319,30 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
   const [howOpen, setHowOpen] = useState(false);
   const [addInput, setAddInput] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
+  const phone = usePhone();
   // Posiciones de cada ETF temático por peso (null mientras carga, [] si no hay datos)
   const [etfLists, setEtfLists] = useState<Record<string, string[] | null>>({});
 
   useEffect(() => {
     let alive = true;
-    for (const g of ETF_GROUPS)
-      fetchEtf(g.id)
+    // Primero las listas ya guardadas (una consulta ligera para todos); solo los que falten, del fondo entero
+    const load = (id: string) =>
+      fetchEtf(id)
         .then((d) => {
           const nport = (d?.nport?.holdings ?? []).filter((h) => h.ticker && (h.pct ?? 0) > 0).sort((a, b) => (b.pct ?? 0) - (a.pct ?? 0));
           const list = nport.length ? nport.map((h) => etfKey(h.ticker!)) : (d?.yahoo?.top ?? []).map((h: any) => etfKey(String(h.symbol || ""))).filter(Boolean);
-          if (alive) setEtfLists((m) => ({ ...m, [g.id]: list }));
+          if (alive) setEtfLists((m) => ({ ...m, [id]: list }));
         })
-        .catch(() => alive && setEtfLists((m) => ({ ...m, [g.id]: [] })));
+        .catch(() => alive && setEtfLists((m) => ({ ...m, [id]: [] })));
+    fetch(`/api/dipfinder/etfs?t=${ETF_GROUPS.map((g) => g.id).join(",")}`)
+      .then((r) => (r.ok ? r.json() : {}))
+      .catch(() => ({}))
+      .then((saved: Record<string, string[]>) => {
+        if (!alive) return;
+        const have = ETF_GROUPS.filter((g) => saved[g.id]?.length);
+        setEtfLists((m) => ({ ...m, ...Object.fromEntries(have.map((g) => [g.id, saved[g.id].map(etfKey)])) }));
+        ETF_GROUPS.filter((g) => !saved[g.id]?.length).forEach((g) => load(g.id));
+      });
     return () => {
       alive = false;
     };
@@ -405,6 +419,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
       : -(r.live.dd52 ?? 0);
     return list.sort((a, b) => key(b) - key(a));
   }, [universeRows, onlyDips, noTraps, sector, q, sortKey]);
+  const picked = phone && expanded ? filtered.find((r) => r.t === expanded) ?? null : null;
 
   const extraRows = useMemo(() => rows.filter((r) => r.extra), [rows]);
 
@@ -552,16 +567,16 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
 
   return (
     <div className="space-y-6">
-      <section className={card}>
+      <section id="dip-intro" className={`${card} m-bare`}>
         <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
           <div className="min-w-0">
-            <h2 className="text-lg sm:text-xl font-black tracking-tight text-theme-text-bright flex items-center gap-2">
+            <h2 className="max-lg:hidden text-lg sm:text-xl font-black tracking-tight text-theme-text-bright flex items-center gap-2">
               <TrendingDown size={20} className="text-emerald-500" /> {T.title}
             </h2>
-            <p className="text-sm text-theme-text-muted mt-1 max-w-2xl">{T.subtitle}</p>
+            <p className="text-sm text-theme-text-muted mt-1 max-w-2xl">{T.subtitle}{phone && <button type="button" className="ml-1 font-semibold text-emerald-600 dark:text-emerald-400" onClick={() => setHowOpen((v) => !v)}>{howOpen ? (es ? "Ocultar" : "Hide") : T.how}</button>}</p>
             {data && <p className="text-[11px] text-theme-text-muted mt-2">{T.analyzed(data.analyzed, data.universe, mins)}</p>}
           </div>
-          <button type="button" onClick={() => setHowOpen((v) => !v)} className="self-start inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg border border-theme-border text-theme-text-bright hover:bg-theme-input cursor-pointer">
+          <button type="button" onClick={() => setHowOpen((v) => !v)} className="max-md:hidden self-start inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg border border-theme-border text-theme-text-bright hover:bg-theme-input cursor-pointer">
             <Info size={13} /> {T.how} {howOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
           </button>
         </div>
@@ -606,7 +621,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
       ) : (
         <>
           {/* Mapa de la selección */}
-          <section className={card}>
+          <section id="dip-map" className={card}>
             <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 mb-4">
               <div className="flex flex-wrap items-center gap-2">
                 <label className="relative flex items-center bg-theme-input border border-theme-border rounded-xl pl-3 pr-8 py-1.5 cursor-pointer">
@@ -648,7 +663,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
                 >
                   <input value={addInput} onChange={(e) => setAddInput(e.target.value)} placeholder={T.addPh} className="bg-transparent px-3 py-1.5 text-xs text-theme-text-bright outline-none w-36" />
                   <button type="submit" className="px-2.5 py-1.5 text-xs font-bold text-emerald-500 hover:text-emerald-400 cursor-pointer inline-flex items-center gap-1">
-                    <Plus size={13} /> {T.add}
+                    <Plus size={13} /> <span className="max-md:sr-only">{T.add}</span>
                   </button>
                 </form>
                 <button type="button" onClick={() => setSelection([])} className="px-3 py-1.5 rounded-xl text-xs font-bold border border-theme-border text-theme-text-muted hover:text-theme-text-bright cursor-pointer">
@@ -668,7 +683,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
               onPick={setSelection}
             />
             {selection.length > 0 && (
-              <div className="flex flex-wrap gap-1.5 mb-3">
+              <div className="m-hscroll flex flex-wrap gap-1.5 mb-3">
                 {selection.map((t) => (
                   <span key={t} className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-lg bg-theme-input border border-theme-border text-[11px] font-bold text-theme-text-bright">
                     {t}
@@ -712,7 +727,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
           </section>
 
           {/* Resultados */}
-          <section className={card}>
+          <section id="dip-results" className={phone ? `${card} m-bare` : card}>
             <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 mb-4">
               <div className="flex flex-wrap items-center gap-2">
                 <div data-toggle className="flex bg-theme-input border border-theme-border rounded-xl p-0.5">
@@ -731,11 +746,11 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
                     <option key={s} value={s}>{es ? SECTOR_BY_KEY.get(s)?.es ?? s : s}</option>
                   ))}
                 </select>
-                <select value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} className="bg-theme-input border border-theme-border rounded-xl px-2.5 py-1.5 text-xs text-theme-text-bright outline-none cursor-pointer" aria-label={T.sort}>
+                {phone ? <SortSelect value={sortKey} onChange={setSortKey} options={(Object.keys(T.sorts) as SortKey[]).map((k) => ({ id: k, label: T.sorts[k] }))} label={T.sort} /> : <select value={sortKey} onChange={(e) => setSortKey(e.target.value as SortKey)} className="bg-theme-input border border-theme-border rounded-xl px-2.5 py-1.5 text-xs text-theme-text-bright outline-none cursor-pointer" aria-label={T.sort}>
                   {(Object.keys(T.sorts) as SortKey[]).map((k) => (
                     <option key={k} value={k}>{T.sort}: {T.sorts[k]}</option>
                   ))}
-                </select>
+                </select>}
                 <div className="flex items-center bg-theme-input border border-theme-border rounded-xl px-2.5">
                   <Search size={13} className="text-theme-text-muted" />
                   <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={T.search} className="bg-transparent px-2 py-1.5 text-xs text-theme-text-bright outline-none w-28" />
@@ -747,6 +762,43 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
               <p className="text-center text-sm text-theme-text-muted py-12">{T.nothing}</p>
             ) : (
               <>
+                {/* Lista del teléfono: el detalle se abre en una hoja */}
+                {phone && (
+                  <div className="mr-list">
+                    {filtered.slice(0, limit).map((r) => {
+                      const ty = TYPE_LABEL[r.type];
+                      return (
+                        <StockRow
+                          key={r.t}
+                          logo={<CompanyLogo ticker={r.t} name={r.name || r.t} size="md" />}
+                          title={r.t}
+                          badge={ty.ES ? <span className="mr-tag" style={chip(ty.tone === "good" ? true : ty.tone === "bad" ? false : ty.tone)}>{es ? ty.ES : ty.EN}</span> : undefined}
+                          sub={`${es ? "PER" : "P/E"} ${fx(r.pe.v)} · ${es ? "mediana" : "median"} ${fx(r.pe.med5)}`}
+                          value={<span style={{ color: scoreColor(r.score) }}>{r.score}</span>}
+                          valueSub={pct(r.peDisc)}
+                          onClick={() => setExpanded(r.t)}
+                        />
+                      );
+                    })}
+                  </div>
+                )}
+                {picked && (
+                  <Sheet
+                    onClose={() => setExpanded(null)}
+                    label={picked.t}
+                    title={<span className="flex items-center gap-2.5"><CompanyLogo ticker={picked.t} name={picked.name || picked.t} size="md" />{picked.t}<span style={{ color: scoreColor(picked.score) }}>{picked.score}</span></span>}
+                  >
+                    <div className="space-y-4 pt-1">
+                      <Signals r={picked} max={20} />
+                      <Detail r={picked} />
+                      <div>
+                        <button type="button" className="ms-cta" onClick={() => { onOpenTicker(picked.t); setExpanded(null); }}>{es ? "Ver análisis completo" : "See full analysis"}</button>
+                        <button type="button" className="ms-cta ms-cta2" onClick={() => toggle(picked.t)}>{selection.includes(picked.t) ? (es ? "Quitar del mapa" : "Remove from map") : es ? "Ver en el mapa" : "Show on map"}</button>
+                      </div>
+                    </div>
+                  </Sheet>
+                )}
+
                 {/* Tabla (≥ 1024 px) */}
                 <div className="hidden lg:block">
                   <table className="w-full text-xs">
@@ -843,7 +895,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
                 </div>
 
                 {/* Tarjetas (< 1024 px) */}
-                <div className="lg:hidden space-y-3">
+                <div className="max-md:hidden lg:hidden space-y-3">
                   {filtered.slice(0, limit).map((r) => {
                     const ty = TYPE_LABEL[r.type];
                     const open = expanded === r.t;
@@ -960,11 +1012,11 @@ function GroupPicker({
   ];
 
   return (
-    <section className="mb-4 rounded-2xl p-2.5 sm:p-3" style={{ background: panelBg, border: `1px solid ${panelBorder}` }} aria-label={es ? "Grupos" : "Groups"}>
+    <section id="dip-groups" className="mb-4 rounded-2xl p-2.5 sm:p-3" style={{ background: panelBg, border: `1px solid ${panelBorder}` }} aria-label={es ? "Grupos" : "Groups"}>
       <div className="flex flex-col gap-2.5">
         <div>
           <div className="mb-1.5 px-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-theme-text-muted">{es ? "Destacados y ETF temáticos" : "Featured & thematic ETFs"}</div>
-          <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-1.5">
+          <div className="m-hscroll grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-1.5">
           {featured.map((g) => {
             const on = g.tickers.length > 0 && sameSet(selection, g.tickers);
             const Icon = g.icon;
@@ -1020,7 +1072,7 @@ function GroupPicker({
               {es ? "nº en dip" : "# in dip"}
             </span>
           </div>
-          <div className="flex flex-wrap gap-1.5">
+          <div className="m-hscroll flex flex-wrap gap-1.5">
             {sectors.map((g) => {
               const on = sameSet(selection, g.tickers);
               const hue = light ? g.light : g.dark;

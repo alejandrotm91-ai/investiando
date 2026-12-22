@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useCallback } from "react";
+import { usePhone } from "../lib/useMediaQuery";
 import {
   TrendingUp,
   TrendingDown,
@@ -25,7 +26,7 @@ import {
   Gauge,
   Clock
 } from "lucide-react";
-import { getMarketStatus } from "../utils/market";
+import { getMarketStatus, pollWhileVisible } from "../utils/market";
 import { PortfolioData, Holding } from "../types";
 import { SECTOR_TOP_HOLDINGS, SectorHoldingsConfig, SectorTopHolding } from "../data/sp500SectorHoldings";
 import StockHeatmap from "./StockHeatmap";
@@ -299,6 +300,7 @@ export default function MarketDashboard({
   onOpenGetStarted,
   onSelectTicker
 }: MarketDashboardProps) {
+  const phone = usePhone();
   const [refreshing, setRefreshing] = useState(false);
   const [marketState, setMarketState] = useState<"OPEN" | "CLOSED">(
     getMarketStatus().isOpen ? "OPEN" : "CLOSED"
@@ -365,8 +367,7 @@ export default function MarketDashboard({
 
   useEffect(() => {
     fetchSectorMap();
-    const id = setInterval(fetchSectorMap, 3 * 60 * 1000);
-    return () => clearInterval(id);
+    return pollWhileVisible(fetchSectorMap, 3 * 60 * 1000);
   }, [fetchSectorMap]);
 
   const [sectors, setSectors] = useState<SectorItem[]>([
@@ -531,15 +532,15 @@ export default function MarketDashboard({
     const stateInterval = setInterval(updateMarketState, 30000);
 
     // Auto-refresh market indices, commodities & crypto, and sector health periodically
-    const dataInterval = setInterval(() => {
+    const stopData = pollWhileVisible(() => {
       fetchIndices();
       fetchMarketData();
       fetchSectors();
-    }, 25000);
+    }, 60_000);
 
     return () => {
       clearInterval(stateInterval);
-      clearInterval(dataInterval);
+      stopData();
     };
   }, []);
 
@@ -583,10 +584,19 @@ export default function MarketDashboard({
     setRefreshing(false);
   };
 
+  // "Actualizar" de la cabecera móvil
+  const refreshRef = React.useRef(handleRefresh);
+  refreshRef.current = handleRefresh;
+  React.useEffect(() => {
+    const on = () => void refreshRef.current();
+    window.addEventListener("investiando:refresh", on);
+    return () => window.removeEventListener("investiando:refresh", on);
+  }, []);
+
   return (
     <div id="market-dashboard-view" className="space-y-6">
       {/* Title block */}
-      <div id="market-header-card" className="market-header-card flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-slate-900 border border-slate-800 p-6 rounded-3xl shadow-2xl">
+      <div id="market-header-card" className="market-header-card max-lg:hidden flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-slate-900 border border-slate-800 p-6 rounded-3xl shadow-2xl">
         <div>
           <h2 className="text-lg font-display font-semibold text-white tracking-wide uppercase flex items-center gap-2">
             <Activity className="text-blue-500 animate-pulse" size={20} />
@@ -622,11 +632,11 @@ export default function MarketDashboard({
 
       {/* Grid of indices & portfolio in a responsive layout */}
       <div>
-        <h3 className="text-xs font-bold text-slate-400 uppercase tracking-widest mb-4 flex items-center gap-2">
+        <h3 className="max-md:hidden text-xs font-bold text-slate-400 uppercase tracking-widest mb-4 flex items-center gap-2">
           <Globe size={13} className="text-slate-500" />
           {t.indexes}
         </h3>
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+        <div id="market-indices" className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
           <PortfolioIndexCard
             portfolioData={portfolioData}
             holdings={holdings}
@@ -657,7 +667,7 @@ export default function MarketDashboard({
         <div id="sector-health-panel" className="market-panel-card bg-slate-900 border border-slate-800 p-5 sm:p-6 rounded-3xl shadow-2xl flex flex-col justify-between">
           <div>
             {/* Header with Title, Timeframe selector and View mode buttons */}
-            <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5 pb-4 border-b border-slate-800/60">
+            <div className="m-panel-head flex flex-col md:flex-row md:items-center justify-between gap-3.5 pb-4 border-b border-slate-800/60">
               <div className="flex items-center gap-3">
                 <div className="w-10 h-10 rounded-2xl bg-amber-500/10 flex items-center justify-center border border-amber-500/20 shadow-inner flex-shrink-0">
                   <Zap className="text-amber-400" size={20} />
@@ -665,7 +675,7 @@ export default function MarketDashboard({
                 <div>
                   <div className="flex items-center gap-2 flex-wrap">
                     <h3 className="font-display font-bold text-sm sm:text-base text-white tracking-wide uppercase">
-                      {language === "ES" ? "Rendimiento Sectorial & Salud de Mercado" : "Sector Performance & Market Breadth"}
+                      {phone ? (language === "ES" ? "Sectores del S&P 500" : "S&P 500 sectors") : language === "ES" ? "Rendimiento Sectorial & Salud de Mercado" : "Sector Performance & Market Breadth"}
                     </h3>
                     <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-slate-800 border border-slate-700 text-slate-300">
                       S&P 500 ETFs
@@ -716,7 +726,7 @@ export default function MarketDashboard({
               const avg = sectors.reduce((acc, s) => acc + getSectorPct(s), 0) / (sectors.length || 1);
 
               return (
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 py-3.5 my-3.5 px-3 bg-slate-950/60 border border-slate-800/70 rounded-2xl">
+                <div className="m-strip grid grid-cols-2 sm:grid-cols-4 gap-2.5 py-3.5 my-3.5 px-3 bg-slate-950/60 border border-slate-800/70 rounded-2xl">
                   {/* Top Gainer */}
                   <div className="flex flex-col">
                     <span className="text-[9px] font-mono uppercase tracking-wider text-slate-500 flex items-center gap-1">
@@ -798,7 +808,7 @@ export default function MarketDashboard({
 
         {/* Commodities & Crypto: mapa de calor como el de Sector Performance */}
         <div id="commodities-panel" className="market-panel-card bg-slate-900 border border-slate-800 p-5 sm:p-6 rounded-3xl shadow-2xl flex flex-col">
-          <div className="flex flex-col md:flex-row md:items-center justify-between gap-3.5 pb-4 border-b border-slate-800/60">
+          <div className="m-panel-head flex flex-col md:flex-row md:items-center justify-between gap-3.5 pb-4 border-b border-slate-800/60">
             <div className="flex items-center gap-3">
               <div className="w-10 h-10 rounded-2xl bg-amber-500/10 flex items-center justify-center border border-amber-500/20 shadow-inner flex-shrink-0">
                 <Coins className="text-amber-400" size={20} />
@@ -872,7 +882,7 @@ export default function MarketDashboard({
             const fmt = (v: number) => `${v >= 0 ? "+" : ""}${v.toFixed(2)}%`;
             return (
               <>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5 py-3.5 my-3.5 px-3 bg-slate-950/60 border border-slate-800/70 rounded-2xl">
+                <div className="m-strip grid grid-cols-2 sm:grid-cols-4 gap-2.5 py-3.5 my-3.5 px-3 bg-slate-950/60 border border-slate-800/70 rounded-2xl">
                   <div className="flex flex-col min-w-0">
                     <span className="text-[9px] font-mono uppercase tracking-wider text-slate-500 flex items-center gap-1">
                       <Flame size={10} className="text-emerald-400" />
