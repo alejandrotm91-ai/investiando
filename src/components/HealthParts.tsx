@@ -1,10 +1,23 @@
 import React from "react";
 import { AlertTriangle } from "lucide-react";
 import { DEBT_CAP, type DebtBrake, type Factor } from "../utils/engine";
+import { scoreBand, scoreStyle } from "../utils/scoreScale";
 
 // Piezas del score de salud que comparten Holdings, Watchlist, Simulation y Stock Explorer.
 
 type Lang = "EN" | "ES" | string;
+
+export const factorName = (f: Factor, language: Lang): string =>
+  ({ quality: ["Calidad", "Quality"], stability: ["Estabilidad", "Stability"], growth: ["Crecimiento", "Growth"], valuation: ["Valoración", "Valuation"] })[f][language === "ES" ? 0 : 1];
+
+/** La nota de un factor en una palabra (la valoración habla de precio, no de salud). */
+export function factorWord(f: Factor | "health", v: number | null | undefined, language: Lang): string {
+  if (typeof v !== "number") return "—";
+  const es = language === "ES";
+  if (f !== "valuation") return scoreStyle(v)[es ? "ES" : "EN"];
+  return { strong: es ? "Barata" : "Cheap", solid: es ? "Razonable" : "Fair", watch: es ? "Exigente" : "Pricey", weak: es ? "Cara" : "Expensive" }[scoreBand(v)];
+}
+
 interface MetricLabel { key: string; label: string; suffix?: string }
 
 /** Métricas de cada factor, en el orden de su peso. En bancos y aseguradoras algunas cambian de significado. */

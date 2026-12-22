@@ -625,3 +625,66 @@ html.dark .sh-follow[aria-pressed="true"] { color: var(--m-ink); }
   .ms-panel, .ms-root[data-closing] .ms-panel { transition-duration: 1ms; }
   .mt-item:active .mt-ico { transform: none; }
 }
+
+/* ---------- "¿Por qué esta nota?" (ScoreExplain.tsx), en todos los tamaños ---------- */
+#stock-score-why { display: inline-flex; align-items: center; gap: 1px; margin-top: 3px; padding: 3px 0; font: 600 13px/1.3 "Inter", sans-serif; color: var(--m-accent); cursor: pointer; }
+.stock-factor { transition: transform 120ms var(--m-press); }
+.stock-factor:active { transform: scale(0.98); }
+@media (max-width: 359px) { .stock-factor { flex-direction: column; align-items: flex-start; gap: 6px; } .stock-factor > div:last-of-type { width: 100%; } }
+.ps-modal.sx-modal { max-width: 560px; }
+.sx-modal > .ps-head { justify-content: space-between; }
+.sx-modal > .ps-head > h2:first-child { flex: 1; width: auto; height: auto; }
+.sx { font-family: "Inter", sans-serif; color: var(--m-ink); font-variant-numeric: tabular-nums; }
+.sx :is(p, ul, ol, h3) { margin: 0; padding: 0; list-style: none; }
+.sx h3 { margin: 24px 0 9px; font: 650 17px/1.25 "Inter", sans-serif; letter-spacing: -0.015em; }
+.sx-nav { display: grid; grid-template-columns: repeat(5, auto); gap: 2px; margin: 4px 0 18px; }
+.sx-nav button { min-width: 0; padding: 8px 2px 9px; border-radius: 13px; text-align: center; color: var(--m-soft); cursor: pointer; transition: background-color 140ms ease; }
+.sx-nav b { display: block; font-size: 17px; line-height: 1.25; font-weight: 650; color: var(--t); }
+.sx-nav span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: clamp(10.5px, 3vw, 13px); line-height: 1.3; }
+.sx-nav button[aria-pressed="true"] { background: var(--ts); }
+.sx-nav button[aria-pressed="true"] span { font-weight: 600; color: var(--m-ink); }
+.sx-big { display: flex; align-items: baseline; gap: 10px; }
+.sx-big b { font-size: 46px; line-height: 1; font-weight: 650; letter-spacing: -0.04em; }
+.sx-big span { font-size: 18px; font-weight: 600; color: var(--t); }
+.sx .sx-say { margin-top: 8px; font-size: 17px; line-height: 1.4; font-weight: 550; }
+.sx .sx-why { margin-top: 5px; font-size: 14.5px; line-height: 1.45; color: var(--m-soft); }
+.sx-scale { position: relative; margin-top: 20px; }
+.sx-scale > i { position: absolute; z-index: 1; top: -4px; width: 4px; height: 16px; margin-left: -2px; border-radius: 2px; background: var(--m-ink); box-shadow: 0 0 0 2px var(--m-ground); }
+.sx-scale ol { display: flex; gap: 3px; }
+.sx-scale li { flex: 1 1 0; min-width: 0; padding-top: 14px; background: linear-gradient(var(--t), var(--t)) 0 0 / 100% 8px no-repeat; border-radius: 3px 3px 0 0; font-size: 12px; line-height: 1.35; color: var(--m-soft); }
+.sx-scale li:not([aria-current]) { background-image: linear-gradient(color-mix(in srgb, var(--t) 32%, var(--m-ground)), color-mix(in srgb, var(--t) 32%, var(--m-ground))); }
+.sx-scale li[aria-current] span { font-weight: 650; color: var(--t); }
+.sx-scale :is(span, small) { display: block; font-size: inherit; }
+.sx-scale small { font-size: 11.5px; }
+.sx-list { overflow: hidden; border: 1px solid var(--m-line); border-radius: 18px; background: var(--m-surface); }
+.sx-list > li + li { border-top: 1px solid var(--m-line); }
+.sx-metric { padding: 13px 16px 12px; }
+.sx-line { display: flex; justify-content: space-between; gap: 14px; font-size: 13px; line-height: 1.4; color: var(--m-soft); }
+.sx-line > b { font-size: 15.5px; font-weight: 600; color: var(--m-ink); }
+.sx-line > :last-child:not(:first-child) { flex: none; text-align: right; }
+.sx-bar { position: relative; height: 7px; margin: 9px 0 6px; border-radius: 4px; background: var(--m-fill); }
+.sx-bar i { position: absolute; inset: 0 auto 0 0; min-width: 7px; border-radius: 4px; background: var(--t); }
+.sx-bar::after { content: ""; position: absolute; left: 50%; top: -3px; bottom: -3px; width: 2px; margin-left: -1px; background: var(--m-soft); opacity: 0.55; }
+.sx-rank { font-size: 12.5px; }
+.sx-rank > span:first-child { color: var(--t); font-weight: 550; }
+.sx-stack { display: flex; gap: 3px; height: 14px; margin-bottom: 12px; }
+.sx-stack span { flex: 1 1 0; overflow: hidden; border-radius: 4px; background: var(--m-fill); }
+.sx-stack i { display: block; height: 100%; background: var(--t); }
+.sx-factor { width: 100%; display: flex; align-items: center; gap: 10px; min-height: 56px; padding: 8px 12px 8px 16px; text-align: left; cursor: pointer; }
+.sx-factor:active { background: var(--m-fill); }
+.sx-factor > span:first-child { flex: 1; min-width: 0; }
+.sx-factor b { display: block; font-size: 15.5px; font-weight: 600; }
+.sx-factor small { font-size: 13px; color: var(--m-soft); }
+.sx-factor > span:first-child small { color: var(--t); font-weight: 550; }
+.sx-factor svg { flex: none; color: var(--m-soft); }
+.sx-num { display: flex; align-items: baseline; gap: 12px; }
+.sx-num b { min-width: 36px; text-align: right; }
+.sx-total { display: flex; justify-content: space-between; padding: 12px 38px 12px 16px; font-size: 15.5px; font-weight: 650; }
+.sx .sx-note { margin: 12px 0 0; font-size: 13.5px; line-height: 1.45; color: var(--m-soft); }
+.sx .sx-note[data-tone] { color: var(--t); }
+.sx-foot { margin-top: 18px; font-size: 12.5px; line-height: 1.5; color: var(--m-soft); }
+.sx .sx-foot p + p { margin-top: 6px; }
+@media (hover: hover) and (pointer: fine) {
+  #stock-score-why:hover { text-decoration: underline; text-underline-offset: 3px; }
+  .sx-nav button:not([aria-pressed="true"]):hover, .sx-factor:hover { background: var(--m-fill); }
+}

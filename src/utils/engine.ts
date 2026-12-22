@@ -184,6 +184,73 @@ export function buildScores(rows: RawFeatures[]): ScoredRow[] {
   });
 }
 
+// ---------- explicación del score ---------------------------------------------
+export interface MetricExplanation {
+  metric: Metric;
+  value: number | null;
+  /** Sin cifra porque hay pérdidas: cuenta como la peor del grupo. */
+  loss: boolean;
+  /** 0-100 dentro del grupo; null = no cuenta. */
+  score: number | null;
+  /** Peso real en el factor (0-1), repartido el de las métricas sin dato. */
+  weight: number;
+  /** Mediana de las comparables (null si es una pérdida o no hay dato). */
+  median: number | null;
+  /** Comparables con dato, a cuántas supera y con cuántas empata. */
+  of: number; beats: number; ties: number;
+}
+export interface ScoreExplanation {
+  /** Sector GICS, "Financials (balance)" o null si se compara con todo el mercado. */
+  group: string | null;
+  peers: number;
+  factors: Record<Factor, MetricExplanation[]>;
+  /** Salud antes del freno por deuda. */
+  uncapped: number | null;
+}
+
+/** De dónde sale cada nota de `row`, con las mismas comparables que buildScores. */
+export function explainScore(row: ScoredRow): ScoreExplanation {
+  const r = row.raw;
+  const bench = getAllBenchmarks().filter((b) => b.peer !== false);
+  const g = peerGroup(row.sector, r.balanceSheetFin);
+  const same = bench.filter((b) => peerGroup(b.sector, b.flags?.balanceSheetFin) === g);
+  const own = same.length >= MIN_SECTOR_N;
+  const others = (own ? same : bench)
+    .filter((b) => b.symbol.toUpperCase() !== r.symbol.toUpperCase())
+    .map((b) => ({ symbol: b.symbol, name: b.symbol, sector: b.sector || g, ...b.metrics, ...(b.flags || {}) }) as RawFeatures);
+
+  const factors = {} as ScoreExplanation["factors"];
+  for (const f of Object.keys(FACTOR_METRICS) as Factor[]) {
+    const entries = Object.entries(FACTOR_METRICS[f]) as [Metric, number][];
+    const total = entries.reduce((a, [m, w]) => a + (isNum(row.sub[m]) ? w : 0), 0);
+    factors[f] = entries.map(([m, w]) => {
+      const score = isNum(row.sub[m]) ? row.sub[m] : null;
+      const v = rankValue(r, m);
+      const xs = others.map((o) => rankValue(o, m)).filter((x): x is number => x !== null).sort((a, b) => a - b);
+      const k = Math.floor(xs.length / 2);
+      const mid = !xs.length ? null : xs.length % 2 ? xs[k] : (xs[k - 1] + xs[k]) / 2;
+      return {
+        metric: m,
+        value: isNum(r[m]) ? (r[m] as number) : null,
+        loss: !!r.worst?.includes(m),
+        score,
+        weight: score !== null && total > 0 ? w / total : 0,
+        median: isNum(mid) ? mid : null,
+        of: xs.length,
+        beats: v === null ? 0 : xs.filter((x) => (METRICS[m] === "up" ? x < v : x > v)).length,
+        ties: v === null ? 0 : xs.filter((x) => x === v).length,
+      };
+    }).sort((a, b) => b.weight - a.weight);
+  }
+
+  let num = 0, den = 0;
+  for (const [f, w] of Object.entries(HEALTH_WEIGHTS) as [Factor, number][]) {
+    const v = row.factors[f];
+    if (w > 0 && isNum(v)) { num += v * w; den += w; }
+  }
+  return { group: own ? g : null, peers: others.length, factors, uncapped: den > 0 ? num / den : null };
+}
+
 // ---------- tipificacion ------------------------------------------------------
 export function typify(
   G: number | null, Q: number | null, S: number | null, V: number | null,

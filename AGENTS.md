@@ -592,6 +592,7 @@ Mide si el negocio es bueno, estable y crece, comparado con las empresas de su s
 | Valuation (aparte) | PER (0,25), PER previsto (0,25), EV/EBITDA (0,30), rentabilidad del flujo libre (0,20) | Más alto = más barata |
 
 - Cada métrica se pasa a 0-100 con su **percentil** dentro del grupo (rango medio en los empates); la empresa del medio sale en 50.
+- El desglose que ve el usuario ("¿Por qué esta nota?", `explainScore`) usa las mismas comparables y pesos: a cuántas empresas supera cada cifra, la mediana del grupo y lo que cuenta.
 - **Pérdidas** (BPA, flujo libre, EBITDA o PER negativos): la métrica no tiene cifra pero cuenta como la peor del grupo (`flags.worst`).
 - **Freno por deuda** (`debtBrakeOf`): el score no pasa de 49 si la deuda neta supera 5× el EBITDA o el EBIT cubre los intereses menos de 2×. Utilities: 7,5× y 1,5×. Real Estate: 8× y sin límite de cobertura (la amortización de los edificios hunde el EBIT). No se aplica a los que prestan o aseguran; la cobertura no cuenta con caja neta.
 - **Deuda**: `totalDebt` o, si falta, `debtOther` (pagarés, bonos sénior, convertibles, líneas de crédito…). Sin ninguna de las dos es cero solo si el pasivo es < 50 % del activo y apenas hay intereses; si no, desconocida, y quedan vacíos ROIC, EV/EBITDA y deuda neta (GM, Ford).

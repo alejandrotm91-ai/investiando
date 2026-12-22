@@ -1,5 +1,6 @@
-import { debtBrakeText, HealthMetricsTooltip } from "./HealthParts";
-import { scoreBand, scoreHex, scoreStyle, scoreTextClass } from "../utils/scoreScale";
+import { debtBrakeText, factorName, factorWord, HealthMetricsTooltip } from "./HealthParts";
+import ScoreExplain, { type ExplainTarget } from "./ScoreExplain";
+import { scoreHex, scoreTextClass } from "../utils/scoreScale";
 import { typeLabel, typeTitle, recommendationLabel, countryLabel } from "../utils/i18nLabels";
 import { getFinancials, getStock } from "../utils/financialsCache";
 import { ProGate, ProBadge } from "./ProUpgrade";
@@ -36,6 +37,7 @@ import {
   ArrowUpRight,
   ArrowDownRight,
   ChevronDown,
+  ChevronRight,
   ChevronUp,
   X,
   Scale,
@@ -623,6 +625,10 @@ export default function StockSearchExplorer({
       };
     }
   }, [selectedTicker]);
+
+  // Explicación del score abierta (la nota total o un factor)
+  const [explain, setExplain] = useState<ExplainTarget | null>(null);
+  useEffect(() => setExplain(null), [selectedTicker]);
 
   // Compute Sector-Normalized Fundamental Score matching holdings and simulator implementation
   const scoreV = useScoreBenchmarks();
@@ -1838,6 +1844,10 @@ export default function StockSearchExplorer({
                                   </span>
                                 )}
                               </div>
+                              <button id="stock-score-why" type="button" onClick={() => setExplain("health")}>
+                                {language === "EN" ? `Why ${scoredRow.scores.balanced.toFixed(0)}?` : `¿Por qué ${scoredRow.scores.balanced.toFixed(0)}?`}
+                                <ChevronRight size={14} aria-hidden />
+                              </button>
                             </div>
                           </div>
 
@@ -1873,13 +1883,16 @@ export default function StockSearchExplorer({
                             const v = scoredRow.factors[f];
                             const es = language === "ES";
                             const weight = HEALTH_WEIGHTS[f];
-                            const name = { quality: es ? "Calidad" : "Quality", stability: es ? "Estabilidad" : "Stability", growth: es ? "Crecimiento" : "Growth", valuation: es ? "Valoración" : "Valuation" }[f];
-                            const word =
-                              v === null ? "—"
-                              : f !== "valuation" ? scoreStyle(v)[es ? "ES" : "EN"]
-                              : { strong: es ? "Barata" : "Cheap", solid: es ? "Razonable" : "Fair", watch: es ? "Exigente" : "Pricey", weak: es ? "Cara" : "Expensive" }[scoreBand(v)];
+                            const name = factorName(f, language);
+                            const word = factorWord(f, v, language);
                             return (
-                              <div key={f} className="group relative cursor-help bg-theme-card/70 p-2.5 rounded-xl border border-theme-border/50 flex items-center gap-2.5">
+                              <button
+                                key={f}
+                                type="button"
+                                onClick={() => setExplain(f)}
+                                aria-label={`${name}: ${v !== null ? v.toFixed(0) : "—"}, ${word}. ${es ? "Ver por qué" : "See why"}`}
+                                className="stock-factor group relative cursor-pointer text-left bg-theme-card/70 p-2.5 rounded-xl border border-theme-border/50 flex items-center gap-2.5"
+                              >
                                 <HealthMetricsTooltip title={name} factor={f} raw={scoredRow.type === FUND_TYPE ? null : scoredRow.raw} language={language} />
                                 <div className="relative w-9 h-9 flex items-center justify-center shrink-0">
                                   <svg viewBox="0 0 36 36" className="w-full h-full transform -rotate-90" aria-hidden>
@@ -1895,11 +1908,16 @@ export default function StockSearchExplorer({
                                     {weight > 0 ? es ? `Peso ${Math.round(weight * 100)} %` : `Weight ${Math.round(weight * 100)}%` : es ? "Nota aparte" : "Separate"}
                                   </span>
                                 </div>
-                              </div>
+                                <ChevronRight size={14} className="absolute right-1.5 top-1/2 -translate-y-1/2 text-theme-text-muted" aria-hidden />
+                              </button>
                             );
                           })}
                         </div>
                       </div>
+                    )}
+
+                    {explain && scoredRow && (
+                      <ScoreExplain row={scoredRow} target={explain} onTarget={setExplain} onClose={() => setExplain(null)} language={language} />
                     )}
 
                     {/* Price Targets Sub-section */}
