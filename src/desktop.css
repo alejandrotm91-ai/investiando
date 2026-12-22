@@ -209,6 +209,20 @@ button[aria-selected="true"] > .dk-cmd-go { opacity: 1; }
   main .m-strip { margin: 0 0 14px !important; padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: none !important; }
 }
 
+@media (min-width: 768px) and (max-width: 1023px) {
+  /* Posiciones en tableta: los modos ocupan el ancho, centrados; debajo, el resto de botones */
+  #holdings-head { padding: 0 !important; border: 0 !important; background: none !important; }
+  #holdings-head > div:first-child { display: none !important; }
+  #holdings-head > div:last-child { width: 100% !important; }
+  main #holdings-mode-toggle { order: -1 !important; display: flex !important; flex: 1 0 100% !important; }
+  #holdings-mode-toggle > button { flex: 1 1 0 !important; justify-content: center !important; }
+  #holdings-ai-report { height: 38px !important; padding: 0 14px !important; border: 1px solid var(--m-line) !important; border-radius: 11px !important; background: var(--m-surface) !important; box-shadow: none !important; font: 600 13.5px/1 "Inter", sans-serif !important; color: var(--m-ink) !important; }
+  #holdings-ai-report > svg { color: var(--m-accent) !important; }
+  #holdings-view-toggle { order: 2 !important; margin-left: auto !important; }
+  #holdings-view-toggle > button { min-height: 32px !important; }
+  #holdings-head > div:last-child > button:not(#holdings-ai-report) { height: 38px !important; border-radius: 11px !important; box-shadow: none !important; }
+}
+
 @media (min-width: 1024px) {
   main { padding: 14px 32px 40px !important; }
   main .m-tabs { top: var(--dk-top) !important; }

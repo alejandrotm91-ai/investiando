@@ -516,17 +516,19 @@ html.dark .sh-follow[aria-pressed="true"] { color: var(--m-ink); }
   #holdings-section > * { margin: 0 !important; }
 
   #holdings-section > #mobile-positions { order: -1; }
-  #holdings-section > #holdings-head { order: -2; padding: 0; border: 0; background: none; }
+  #holdings-section > #holdings-head { order: -2; padding: 0; border: 0; border-radius: 0; background: none !important; }
   #holdings-head > div:first-child, #holdings-ai-report, #holdings-head > div:last-child > button, #holdings-valuation-controls, #holdings-head:not(:has(#holdings-tab-financials[aria-pressed="true"])) #holdings-view-toggle { display: none !important; }
 
-  /* Modos dentro de una pestaña: texto subrayado, para no apilar dos controles iguales */
-  html main :is(#holdings-mode-toggle, #watchlist-mode-toggle, #simulator-mode-toggle):not(#_t):not(#_t):not(#_t):not(#_t):not(#_t) { display: flex; gap: 20px; width: 100%; padding: 0 !important; border: 0 !important; border-bottom: 1px solid var(--m-line) !important; border-radius: 0 !important; background: none !important; box-shadow: none; overflow-x: auto; scrollbar-width: none; }
-  html main :is(#holdings-mode-toggle, #watchlist-mode-toggle, #simulator-mode-toggle):not(#_t):not(#_t):not(#_t):not(#_t):not(#_t) > button { flex: none; min-height: 40px; padding: 0 0 2px !important; border: 0 !important; border-radius: 0 !important; background: none !important; box-shadow: inset 0 0 0 transparent !important; color: var(--m-soft) !important; font: 600 15px/1 "Inter", sans-serif !important; letter-spacing: -0.01em; }
+  /* Modos dentro de una pestaña: texto subrayado, para no apilar dos controles iguales. Las opciones
+     se reparten todo el ancho, con el texto centrado en la suya */
+  :has(> #simulator-mode-toggle), :has(> #watchlist-mode-toggle) { width: 100%; }
+  html main :is(#holdings-mode-toggle, #watchlist-mode-toggle, #simulator-mode-toggle):not(#_t):not(#_t):not(#_t):not(#_t):not(#_t) { display: flex; gap: 8px; width: 100%; padding: 0 !important; border: 0 !important; border-bottom: 1px solid var(--m-line) !important; border-radius: 0 !important; background: none !important; box-shadow: none !important; overflow-x: auto; scrollbar-width: none; }
+  html main :is(#holdings-mode-toggle, #watchlist-mode-toggle, #simulator-mode-toggle):not(#_t):not(#_t):not(#_t):not(#_t):not(#_t) > button { flex: 1 1 auto; justify-content: center; min-height: 40px; padding: 0 0 2px !important; border: 0 !important; border-radius: 0 !important; background: none !important; box-shadow: inset 0 0 0 transparent !important; color: var(--m-soft) !important; font: 600 clamp(13px, 3.85vw, 15px)/1 "Inter", sans-serif !important; letter-spacing: -0.01em; }
   html main :is(#holdings-mode-toggle, #watchlist-mode-toggle, #simulator-mode-toggle):not(#_t):not(#_t):not(#_t):not(#_t):not(#_t) > button[aria-pressed="true"] { color: var(--m-ink) !important; box-shadow: inset 0 -2px 0 var(--m-accent) !important; }
   html main :is(#holdings-mode-toggle, #watchlist-mode-toggle, #simulator-mode-toggle):not(#_t):not(#_t):not(#_t):not(#_t):not(#_t) svg { display: none; }
 
   /* Seguimiento */
-  #watchlist-main { overflow: visible; border: 0; background: none; box-shadow: none; backdrop-filter: none; }
+  #watchlist-main { overflow: visible; border: 0 !important; background: none !important; box-shadow: none !important; backdrop-filter: none; }
   #watchlist-controls { padding: 0; border: 0; }
   #watchlist-main .mw > .mp-bar { margin: 8px 0 6px; }
 
