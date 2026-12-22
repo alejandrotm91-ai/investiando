@@ -7,6 +7,8 @@ import { loadFundScores } from "./utils/etf";
 import { DesktopNav, DesktopTopBar, PageHead, PortfolioTitle } from "./components/desktop/DesktopShell";
 import CommandPalette, { type Command } from "./components/desktop/CommandPalette";
 import { money, pct, toneOf } from "./components/mobile/Lists";
+import PullToRefresh from "./components/mobile/PullToRefresh";
+import { refreshApp, useAppRefresh } from "./lib/appRefresh";
 import { MobileHeader, MobileTabBar, MoreSheet, PortfolioSheet } from "./components/mobile/MobileShell";
 import { useAppShell } from "./lib/useMediaQuery";
 import { placeFromHash, useAppHistory, type AppPlace } from "./lib/appNav";
@@ -1019,13 +1021,21 @@ export default function App() {
     setShowEditModal(true);
   };
 
-  const triggerManualRefresh = () => {
-    window.dispatchEvent(new Event("investiando:refresh")); // Market recarga lo suyo
+  // "Actualizar" (botón o gesto): cada pantalla recarga lo suyo y aquí, los precios de la cartera. Si falla
+  // se quedan los últimos precios, salvo que aún no hubiera ninguno.
+  useAppRefresh(async () => {
     const activeHoldings = getActiveHoldings();
-    if (activeHoldings.length > 0) {
-      fetchQuotesAndCalculations(activeHoldings, true);
+    if (activeHoldings.length === 0) return;
+    const before = lastQuotesAtRef.current;
+    setRefreshing(true);
+    try {
+      await fetchQuotesAndCalculations(activeHoldings, true, !!portfolioData);
+    } finally {
+      setRefreshing(false);
     }
-  };
+    return lastQuotesAtRef.current > before;
+  });
+  const triggerManualRefresh = () => void refreshApp();
 
   const handleAuthSuccess = (authUser: SessionUserInfo) => {
     markSignedIn();
@@ -1355,6 +1365,7 @@ export default function App() {
             language={language}
           />
         )}
+        {appShell && <PullToRefresh language={language} />}
 
         {!appShell && (
           <DesktopTopBar

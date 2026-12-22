@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo } from "react";
+import { onAppRefresh } from "../lib/appRefresh";
 import { fetchFinancialsForTickers } from "../utils/financialsCache";
 import { isUsQuoteWindow } from "../utils/market";
 import { Plus, Trash2, Search, Eye, AlertCircle, RefreshCw, DollarSign, Scale, BarChart3, HeartPulse, FileText } from "lucide-react";
@@ -200,9 +201,11 @@ export default function WatchlistDashboard({
     const id = setInterval(() => {
       if (document.visibilityState === "visible" && isUsQuoteWindow()) fetchWatchlistQuotes(true);
     }, 60_000);
+    const off = onAppRefresh(() => fetchWatchlistQuotes(true));
 
     return () => {
       isMounted = false;
+      off();
       clearInterval(id);
     };
   }, [watchlist]);

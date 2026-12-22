@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useAppRefresh } from "../lib/appRefresh";
 import { ChevronLeft, ChevronRight, Search, Briefcase, ArrowDown, ArrowUp, Info, TrendingUp, TrendingDown } from "lucide-react";
 import { Position } from "../types";
 import { usePhone } from "../lib/useMediaQuery";
@@ -149,6 +150,15 @@ export default function EarningsCalendar({ language, positions = [], onSelectTic
       })
       .catch(() => id === reqId.current && setError(true));
   }, [start]);
+  useAppRefresh(() => {
+    const id = ++reqId.current;
+    return fetchWeek(start, true).then((d) => {
+      if (id !== reqId.current) return;
+      setDays(d.days);
+      setError(false);
+      if (d.today) setToday(d.today);
+    });
+  });
 
   useEffect(() => setLimit(50), [selected, search, onlyMine]);
 

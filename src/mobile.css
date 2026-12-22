@@ -36,8 +36,10 @@ html.dark {
 html {
   -webkit-tap-highlight-color: transparent;
   -webkit-text-size-adjust: 100%;
-  overscroll-behavior-y: none;
 }
+/* Dentro de la app, el gesto de deslizar para actualizar es propio (PullToRefresh.tsx); en la página de
+   inicio sigue el del navegador */
+html:has(#main-content-scroll-container) { overscroll-behavior-y: none; }
 button, a, [role="button"], label, summary { touch-action: manipulation; }
 button, [role="button"], [role="tab"] {
   -webkit-user-select: none;
@@ -77,6 +79,36 @@ button, [role="button"], [role="tab"] {
   .mh-icon { display: grid; place-items: center; width: 44px; height: 44px; border-radius: 22px; color: var(--m-soft); cursor: pointer; }
   .mh-back { margin-left: -14px; color: var(--m-ink); }
 }
+/* ---------- deslizar para actualizar: sale de debajo de la cabecera ---------- */
+.ptr {
+  position: fixed;
+  z-index: 39;
+  top: calc(env(safe-area-inset-top, 0px) + var(--m-head) - 40px);
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  height: 40px;
+  min-width: 40px;
+  justify-content: center;
+  border: 1px solid var(--m-line);
+  border-radius: 20px;
+  background: var(--m-surface);
+  color: var(--m-soft);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.14);
+  transform: translate(-50%, 0);
+  opacity: 0;
+  pointer-events: none;
+  transition: transform 220ms var(--m-press), opacity 180ms ease, color 120ms ease;
+}
+.ptr[data-armed], .ptr[data-state="busy"] { color: var(--m-accent); }
+.ptr-icon { display: grid; place-items: center; }
+.ptr[data-state="busy"] .ptr-icon svg { animation: ptr-spin 700ms linear infinite; }
+.ptr[data-state="offline"] { padding: 0 14px 0 12px; color: var(--m-down); }
+.ptr[data-state="offline"] .ptr-icon { transform: none !important; }
+.ptr-text { font: 600 13px/1 "Inter", sans-serif; white-space: nowrap; color: var(--m-ink); }
+@keyframes ptr-spin { to { transform: rotate(360deg); } }
+
 .mh-avatar { display: grid; place-items: center; flex: none; width: 34px; height: 34px; margin: 5px; border-radius: 20px; background: var(--m-accent); color: #fff; font: 600 12.5px/1 "Inter", sans-serif; letter-spacing: 0.02em; cursor: pointer; position: relative; }
 .mh-avatar::after { content: ""; position: absolute; inset: -5px; } /* zona de toque de 44 px */
 html.dark .mh-avatar { background: #065f46; color: #d1fae5; }

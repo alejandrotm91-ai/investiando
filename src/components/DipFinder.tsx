@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import { useAppRefresh } from "../lib/appRefresh";
 import { Loader2, Search, Info, ChevronDown, ChevronUp, X, Plus, ArrowUpRight, TrendingDown, ShieldAlert, Sparkles, Users, Cpu, Radio, ShoppingBag, ShoppingCart, HeartPulse, Landmark, Factory, Flame, Pickaxe, Zap, Building2, Code2, HandCoins, LineChart, Rocket, Castle, Sprout, type LucideIcon } from "lucide-react";
 import { fetchEtf } from "../utils/etf";
 import EarningsPriceScatter, { type ScatterPoint } from "./EarningsPriceScatter";
@@ -348,25 +349,37 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
     };
   }, []);
 
+  const [reload, setReload] = useState(0);
+  const reloaded = useRef<(() => void) | null>(null);
+  useAppRefresh(() => new Promise<void>((done) => {
+    reloaded.current = done;
+    setReload((n) => n + 1);
+  }));
   useEffect(() => {
     let alive = true;
-    setLoading(true);
+    // Al actualizar se sigue viendo la tabla mientras llegan los datos nuevos, también si fallan
+    const silent = !!reloaded.current;
+    if (!silent) setLoading(true);
     fetch(`/api/dipfinder${extras.length ? `?extra=${encodeURIComponent(extras.join(","))}` : ""}`)
       .then(async (r) => {
         const j = await r.json().catch(() => null);
         if (!alive) return;
-        if (!r.ok || !j?.rows) setError(j?.error || (es ? "No se pudo cargar el Dip Finder." : "Could not load the Dip Finder."));
+        if (!r.ok || !j?.rows) { if (!silent) setError(j?.error || (es ? "No se pudo cargar el Dip Finder." : "Could not load the Dip Finder.")); }
         else {
           setError(null);
           setData(j);
         }
       })
-      .catch(() => alive && setError(es ? "No se pudo cargar el Dip Finder." : "Could not load the Dip Finder."))
-      .finally(() => alive && setLoading(false));
+      .catch(() => alive && !silent && setError(es ? "No se pudo cargar el Dip Finder." : "Could not load the Dip Finder."))
+      .finally(() => {
+        reloaded.current?.();
+        reloaded.current = null;
+        if (alive) setLoading(false);
+      });
     return () => {
       alive = false;
     };
-  }, [extras.join(",")]);
+  }, [extras.join(","), reload]);
 
   const rows = useMemo(() => (data?.rows ?? []).map((r) => ({ ...r, name: niceName(r.name) })), [data]);
   const byT = useMemo(() => new Map(rows.map((r) => [r.t, r])), [rows]);

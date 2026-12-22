@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useCallback } from "react";
+import { useAppRefresh } from "../lib/appRefresh";
 import { usePhone } from "../lib/useMediaQuery";
 import {
   TrendingDown,
@@ -570,19 +571,12 @@ export default function MarketDashboard({
     setRefreshing(false);
   };
 
-  // "Actualizar" de la cabecera móvil
-  const refreshRef = React.useRef(handleRefresh);
-  refreshRef.current = handleRefresh;
-  React.useEffect(() => {
-    const on = () => void refreshRef.current();
-    window.addEventListener("investiando:refresh", on);
-    return () => window.removeEventListener("investiando:refresh", on);
-  }, []);
+  useAppRefresh(handleRefresh);
 
   return (
     <div id="market-dashboard-view" className="space-y-6">
       {refreshing && (
-        <div className="text-xs font-mono text-center text-blue-400 animate-pulse bg-blue-500/5 py-2 rounded-xl border border-blue-500/10">
+        <div className="hidden lg:block text-xs font-mono text-center text-blue-400 animate-pulse bg-blue-500/5 py-2 rounded-xl border border-blue-500/10">
           {t.refresh}
         </div>
       )}

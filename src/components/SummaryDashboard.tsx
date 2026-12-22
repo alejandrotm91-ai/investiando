@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from "react";
+import { onAppRefresh } from "../lib/appRefresh";
 import { tickersKey } from "../utils/market";
 import { PortfolioData, ChartDataPoint } from "../types";
 import {
@@ -442,8 +443,8 @@ export default function SummaryDashboard({
   // Fetch chart data when timeframe or symbol changes
   useEffect(() => {
     let active = true;
-    const fetchChart = async () => {
-      setLoadingChart(true);
+    const fetchChart = async (silent = false) => {
+      if (!silent) setLoadingChart(true);
       try {
         const response = await fetch("/api/portfolio/chart", {
           method: "POST",
@@ -463,15 +464,17 @@ export default function SummaryDashboard({
           setChartData(Array.isArray(data) ? data : []);
         }
       } catch (err) {
-        if (active) setChartData([]);
+        if (active && !silent) setChartData([]);
       } finally {
-        if (active) setLoadingChart(false);
+        if (active && !silent) setLoadingChart(false);
       }
     };
 
     fetchChart();
+    const off = onAppRefresh(() => fetchChart(true));
     return () => {
       active = false;
+      off();
     };
   }, [chartSymbol, timeframe, positionsWeightKey]);
 

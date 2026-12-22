@@ -4,6 +4,7 @@ import { ProGate, ProBadge } from "./ProUpgrade";
 import { usePhone } from "../lib/useMediaQuery";
 import StockHead from "./mobile/StockHead";
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import { onAppRefresh } from "../lib/appRefresh";
 import { 
   Search, 
   TrendingUp, 
@@ -470,9 +471,9 @@ export default function StockSearchExplorer({
   };
 
   // Fetch chart data
-  const fetchChartData = async (ticker: string, range: string) => {
+  const fetchChartData = async (ticker: string, range: string, silent = false) => {
     if (!ticker) return;
-    setLoadingChart(true);
+    if (!silent) setLoadingChart(true);
     try {
       const cleanTicker = ticker.trim().toUpperCase();
       const res = await fetch(`/api/chart/${encodeURIComponent(cleanTicker)}?range=${range}`);
@@ -482,9 +483,9 @@ export default function StockSearchExplorer({
       }
     } catch (err) {
       console.error("Error loading chart data:", err);
-      setChartData([]);
+      if (!silent) setChartData([]);
     } finally {
-      setLoadingChart(false);
+      if (!silent) setLoadingChart(false);
     }
   };
 
@@ -580,6 +581,9 @@ export default function StockSearchExplorer({
     fetchBenchmarkCharts();
   }, [compareSP500, compareNasdaq, chartRange]);
 
+  const refreshChart = useRef<() => Promise<void>>(async () => {});
+  refreshChart.current = () => fetchChartData(selectedTicker, chartRange, true);
+
   // Precio en vivo: cada 60 s con la pestaña visible se vuelve a pedir la cotización y se actualizan solo
   // los campos de precio (antes el precio quedaba fijo desde que se abría la acción).
   useEffect(() => {
@@ -610,7 +614,9 @@ export default function StockSearchExplorer({
     const id = window.setInterval(refresh, 60_000);
     const onVis = () => document.visibilityState === "visible" && refresh();
     document.addEventListener("visibilitychange", onVis);
+    const off = onAppRefresh(() => Promise.all([refresh(), refreshChart.current()]));
     return () => {
+      off();
       window.clearInterval(id);
       document.removeEventListener("visibilitychange", onVis);
     };
