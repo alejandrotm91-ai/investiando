@@ -14,6 +14,8 @@ import { fetchFinancialsForTickers, getStock, getValuation } from "./financialsC
 import { loadScoreBenchmarks } from "./scoreBenchmarks";
 import { calculatePortfolioScoreFromMatrix, getFundScore } from "./stockScoresMatrix";
 import { computeScoreMetrics, gicsSector } from "./scoreMetrics";
+import { completeFeatures, debtBrakeOf, getRawFeatures, subsectorOf } from "./engine";
+import { debtBrakeText } from "../components/HealthParts";
 import { dcfPerShare, epsFairValue, multipleStats } from "./holdingsValuation";
 import { expectedAnnualReturn } from "./expectedReturn";
 import { getAnalystData } from "./analystData";
@@ -74,7 +76,7 @@ export interface PositionFacts {
   gainAmount: number;
   dayPct: number | null;
   beta: number | null;
-  health: { score: number; grade: string; label: string; growth: number; quality: number; stability: number; valuation: number } | null;
+  health: { score: number; grade: string; label: string; growth: number; quality: number; stability: number; valuation: number; debtLimit: string | null } | null;
   piotroski: number | null;
   fundamentals: {
     revenueGrowth3yPct: number | null;
@@ -334,7 +336,8 @@ export function buildReportFacts(positions: Position[], data: GatheredData, lang
     if (!isFund || getFundScore(t)) {
       const s = calculatePortfolioScoreFromMatrix([{ ...p, weight: 1 }], fin ? { [t]: fin } : null);
       if (s.drivers.length) {
-        health = { score: s.score, grade: s.grade, label: language === "EN" ? s.labelEN : s.labelES, ...s.factors };
+        const brake = isFund ? null : debtBrakeOf(completeFeatures(getRawFeatures(t, p.name, sectorLabel), fin, p));
+        health = { score: s.score, grade: s.grade, label: language === "EN" ? s.labelEN : s.labelES, ...s.factors, debtLimit: brake ? debtBrakeText(brake, language) : null };
       }
     }
 
@@ -347,9 +350,10 @@ export function buildReportFacts(positions: Position[], data: GatheredData, lang
         forwardPE: num(stock?.forwardPE),
         beta: num(stock?.beta),
         sector: sectorLabel,
+        subsector: subsectorOf(t),
       });
       // Bancos y aseguradoras: el flujo de caja libre no tiene sentido (los depósitos y préstamos son su negocio)
-      const fin_ = sectorLabel === "Financials";
+      const fin_ = !!flags.balanceSheetFin;
       fundamentals = {
         revenueGrowth3yPct: r1(m.revenue_cagr),
         epsGrowth3yPct: r1(m.eps_cagr),

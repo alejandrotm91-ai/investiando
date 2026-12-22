@@ -12,7 +12,7 @@ import { TICKER_CLASSIFICATION } from "../data/tickerClassification";
 // frente al SPY. El navegador compara cada empresa con las de su sector (engine.ts).
 
 const TTL = 6 * 60 * 60 * 1000;
-const KEY = "SCOREBENCH";
+const KEY = "SCOREBENCH2"; // cambiarla al cambiar las métricas: la guardada tendría las antiguas
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 const SKIP = new Set(["GOOG", "BRK-A"]); // misma empresa que GOOGL / BRK-B
 
@@ -20,10 +20,11 @@ const SKIP = new Set(["GOOG", "BRK-A"]); // misma empresa que GOOGL / BRK-B
 const FIELDS = [
   "date", "totalRevenue", "grossProfit", "operatingIncome", "netIncome", "netIncomeCommonStockholders", "dilutedEPS", "basicEPS",
   "freeCashFlow", "operatingCashFlow", "capitalExpenditure", "EBITDA", "reconciledDepreciation", "interestExpense", "taxProvision",
-  "pretaxIncome", "stockholdersEquity", "totalDebt", "cashAndCashEquivalents", "dilutedAverageShares", "basicAverageShares",
+  "pretaxIncome", "stockholdersEquity", "totalDebt", "debtOther", "cashAndCashEquivalents", "shortTermInvestments",
+  "totalAssets", "totalLiabilitiesNetMinorityInterest", "interestExpenseOther", "interestPaid", "interestIncomeNet", "dilutedAverageShares", "basicAverageShares",
 ];
 const obj = FIELDS.map((f) => `'${f}', json_extract(value, '$.${f}')`).join(", ");
-const SQL = `SELECT ticker,
+const SQL = `SELECT ticker, in_universe AS u,
   (SELECT json_group_array(json_object(${obj})) FROM json_each(annual)) AS a,
   (SELECT json_group_array(json_object(${obj})) FROM json_each(quarterly) WHERE CAST(key AS INTEGER) < 8) AS q
   FROM sec_companies WHERE quarterly IS NOT NULL AND annual IS NOT NULL`;
@@ -97,7 +98,7 @@ async function betas(tickers: string[]): Promise<Record<string, number>> {
 }
 
 async function build(db: D1Database): Promise<void> {
-  const res = await db.prepare(SQL).all<{ ticker: string; a: string; q: string }>();
+  const res = await db.prepare(SQL).all<{ ticker: string; u: number; a: string; q: string }>();
   const comp = (res.results ?? []).filter((r) => !SKIP.has(r.ticker));
   const tickers = comp.map((r) => r.ticker);
 
@@ -121,6 +122,7 @@ async function build(db: D1Database): Promise<void> {
     const cls = TICKER_CLASSIFICATION[r.ticker] || TICKER_CLASSIFICATION[r.ticker.replace("-", ".")];
     const market: ScoreMarket = {
       sector: cls?.sector ?? null,
+      subsector: cls?.subsector ?? null,
       price: q?.regularMarketPrice ?? null,
       marketCap: q?.marketCap ?? null,
       trailingPE: q?.trailingPE ?? null,
@@ -132,6 +134,7 @@ async function build(db: D1Database): Promise<void> {
     return {
       symbol: r.ticker,
       sector: gicsSector(cls?.sector) ?? null,
+      peer: !!r.u,
       metrics,
       flags,
       quote: { name: q?.longName || q?.shortName || null, price: q?.regularMarketPrice ?? null, marketCap: q?.marketCap ?? null, divYield },

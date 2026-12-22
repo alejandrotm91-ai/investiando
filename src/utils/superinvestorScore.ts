@@ -1,10 +1,11 @@
+import type { ScoreGrade } from "./scoreScale";
 import { SuperinvestorMeta, SUPERINVESTORS, getSuperinvestorDataVersion } from "../superinvestors";
 import { calculatePortfolioScoreFromMatrix, getStockScore, UnifiedStockScore } from "./stockScoresMatrix";
 import { getScoreBenchmarkVersion } from "./scoreBenchmarks";
 
 export interface SuperinvestorScoreInfo {
   score: number; // 0 to 100
-  grade: "A+" | "A" | "B+" | "B" | "C" | "D";
+  grade: ScoreGrade;
   labelEN: string;
   labelES: string;
   badgeBg: string;
@@ -21,8 +22,8 @@ export function calculateFundScore(si: SuperinvestorMeta): SuperinvestorScoreInf
     return {
       score: 50,
       grade: "B",
-      labelEN: "Balanced",
-      labelES: "Equilibrado",
+      labelEN: "Solid",
+      labelES: "Bien",
       badgeBg: "bg-slate-500/10",
       badgeBorder: "border-slate-500/30",
       badgeText: "text-slate-400",
@@ -35,7 +36,7 @@ export function calculateFundScore(si: SuperinvestorMeta): SuperinvestorScoreInf
   const result = calculatePortfolioScoreFromMatrix(stockHoldings);
 
   return {
-    score: Math.ceil(result.score),
+    score: Math.round(result.score),
     grade: result.grade,
     labelEN: result.labelEN,
     labelES: result.labelES,

@@ -1,49 +1,55 @@
 /**
  * engine.ts — Sector-relative factor scoring (Growth/Quality/Stability/Valuation)
- * PURE: sin dependencias, corre en browser, node, deno o edge. No hace fetch.
- * Es el port directo de sp500_engine.py (capas 3, 4 y 5).
+ * Puro: corre igual en el navegador y en el Worker, sin red. Metodología en AGENTS.md §13.
  */
 
-import { computeScoreMetrics, gicsSector } from "./scoreMetrics";
+import { TICKER_CLASSIFICATION } from "../data/tickerClassification";
+import { computeScoreMetrics, gicsSector, type ScoreFlags, type ScoreMetric } from "./scoreMetrics";
 import { getAllBenchmarks, getBenchmark } from "./scoreBenchmarks";
 
-export type Metric =
-  | "revenue_cagr" | "eps_cagr" | "fcf_cagr"
-  | "roic" | "gross_margin" | "operating_margin" | "fcf_conversion"
-  | "beta" | "rev_growth_vol" | "margin_vol" | "interest_cov"
-  | "trailing_pe" | "forward_pe" | "ev_ebitda" | "fcf_yield";
+export type Metric = ScoreMetric;
 
 export type Factor = "growth" | "quality" | "stability" | "valuation";
-export type StrategyId = "balanced" | "garp" | "quality_def" | "deep_value";
-export type Mode = "percentile" | "zscore";
+/** Solo queda la salud; "balanced" es su nombre histórico en las vistas. */
+export type StrategyId = "balanced";
 
 /** direction: "up" => raw alto mejor ; "down" => raw bajo mejor (multiplos) */
 export const METRICS: Record<Metric, "up" | "down"> = {
   revenue_cagr: "up", eps_cagr: "up", fcf_cagr: "up",
-  roic: "up", gross_margin: "up", operating_margin: "up", fcf_conversion: "up",
-  beta: "down", rev_growth_vol: "down", margin_vol: "down", interest_cov: "up",
+  roic: "up", gross_margin: "up", operating_margin: "up", fcf_margin: "up",
+  beta: "down", rev_downside: "down", margin_downside: "down", interest_cov: "up",
   trailing_pe: "down", forward_pe: "down", ev_ebitda: "down", fcf_yield: "up",
 };
 
 export const FACTOR_METRICS: Record<Factor, Partial<Record<Metric, number>>> = {
   growth:    { revenue_cagr: 0.35, eps_cagr: 0.40, fcf_cagr: 0.25 },
-  quality:   { roic: 0.40, gross_margin: 0.20, operating_margin: 0.30, fcf_conversion: 0.10 },
-  stability: { beta: 0.30, rev_growth_vol: 0.25, margin_vol: 0.25, interest_cov: 0.20 },
+  quality:   { roic: 0.40, gross_margin: 0.10, operating_margin: 0.30, fcf_margin: 0.20 },
+  stability: { beta: 0.30, rev_downside: 0.25, margin_downside: 0.25, interest_cov: 0.20 },
   valuation: { trailing_pe: 0.25, forward_pe: 0.25, ev_ebitda: 0.30, fcf_yield: 0.20 },
 };
 
-export const STRATEGIES: Record<StrategyId, Record<Factor, number>> = {
-  balanced:    { growth: 0.25, quality: 0.25, stability: 0.25, valuation: 0.25 },
-  garp:        { growth: 0.30, quality: 0.25, stability: 0.10, valuation: 0.35 },
-  quality_def: { growth: 0.15, quality: 0.35, stability: 0.30, valuation: 0.20 },
-  deep_value:  { growth: 0.10, quality: 0.20, stability: 0.20, valuation: 0.50 },
+/**
+ * Peso de cada factor en la salud. La valoración es una nota aparte (peso 0): una acción barata no es
+ * una empresa sana. De 2019 a 2025, las del quintil más barato vieron caer su beneficio operativo más
+ * del 30 % en los 12 meses siguientes unas tres veces más a menudo que las del más caro.
+ */
+export const HEALTH_WEIGHTS: Record<Factor, number> = { growth: 0.2, quality: 0.4, stability: 0.4, valuation: 0 };
+
+/** Freno por deuda: score máximo si la deuda neta o la cobertura de intereses pasan del límite. */
+export const DEBT_CAP = 49;
+const DEBT_LIMITS: Record<string, { leverage: number; coverage: number | null }> = {
+  default: { leverage: 5, coverage: 2 },
+  // Ingresos regulados o alquileres a largo plazo: trabajan con más deuda
+  Utilities: { leverage: 7.5, coverage: 1.5 },
+  // Sin cobertura: la amortización de los edificios hunde el EBIT de un REIT solvente (Realty Income)
+  "Real Estate": { leverage: 8, coverage: null },
 };
 
 export const MIN_SECTOR_N = 6;
 const HI = 65, LO = 40, VHI = 75; // umbrales de tipificacion (tunables)
 
 export type RawFeatures = { symbol: string; name: string; sector: string }
-  & Partial<Record<Metric, number | null>> & Record<string, any>;
+  & Partial<Record<Metric, number | null>> & ScoreFlags & Record<string, any>;
 
 export interface ScoredRow {
   symbol: string; name: string; sector: string;
@@ -55,60 +61,39 @@ export interface ScoredRow {
   type: string;
   valuationMethod: string;
   note: string;
+  /** Límite de deuda que supera (el score no puede pasar de DEBT_CAP), o null. */
+  debtBrake: DebtBrake | null;
 }
+
+/** Solo lleva las cifras que pasan su límite. */
+export interface DebtBrake { netDebtEbitda: number | null; interestCov: number | null; limits: { leverage: number; coverage: number | null } }
 
 // ---------- helpers de normalizacion -----------------------------------------
 const isNum = (x: unknown): x is number => typeof x === "number" && isFinite(x);
 
-function quantile(sorted: number[], q: number): number {
-  if (sorted.length === 1) return sorted[0];
-  const pos = (sorted.length - 1) * q, base = Math.floor(pos), rest = pos - base;
-  return sorted[base + 1] !== undefined
-    ? sorted[base] + rest * (sorted[base + 1] - sorted[base]) : sorted[base];
-}
-function normalCdf(z: number): number {
-  // Abramowitz-Stegun 7.1.26
-  const t = 1 / (1 + 0.2316419 * Math.abs(z));
-  const d = 0.3989423 * Math.exp(-z * z / 2);
-  let p = d * t * (0.3193815 + t * (-0.3565638 + t * (1.781478 + t * (-1.821256 + t * 1.330274))));
-  return z > 0 ? 1 - p : p;
-}
+/** Valor de una métrica para ordenar: las de `worst` (pérdidas) entran como el peor posible. */
+const rankValue = (r: RawFeatures, m: Metric): number | null =>
+  r.worst?.includes(m) ? (METRICS[m] === "up" ? -Infinity : Infinity) : isNum(r[m]) ? (r[m] as number) : null;
 
-/** rank 0..100 de un grupo. winsoriza, luego percentil o zscore. direction-aware. */
-function groupSubscores(
-  pairs: { symbol: string; value: number | null }[],
-  direction: "up" | "down", mode: Mode,
-  winsor: [number, number] = [0.05, 0.95],
-): Map<string, number | null> {
-  const out = new Map<string, number | null>();
-  pairs.forEach(p => out.set(p.symbol, null));
-  const valid = pairs.filter(p => isNum(p.value)) as { symbol: string; value: number }[];
-  if (valid.length < 3) return out;
-
-  const sortedVals = valid.map(v => v.value).sort((a, b) => a - b);
-  const lo = quantile(sortedVals, winsor[0]), hi = quantile(sortedVals, winsor[1]);
-  const w = valid.map(v => ({ symbol: v.symbol, value: Math.min(Math.max(v.value, lo), hi) }));
-
-  if (mode === "zscore") {
-    const mean = w.reduce((s, v) => s + v.value, 0) / w.length;
-    const sd = Math.sqrt(w.reduce((s, v) => s + (v.value - mean) ** 2, 0) / w.length) || 1;
-    w.forEach(v => {
-      let z = (v.value - mean) / sd;
-      if (direction === "down") z = -z;
-      // Return raw z-score for aggregation
-      out.set(v.symbol, z);
-    });
-  } else {
-    const n = w.length;
-    w.forEach(v => {
-      const below = w.filter(o => o.value < v.value).length;
-      const equal = w.filter(o => o.value === v.value).length;
-      let pr = ((below + (equal - 1) / 2 + 0.5) / n) * 100; // rango medio
-      if (direction === "down") pr = 100 - pr;
-      out.set(v.symbol, pr); // 0-100
-    });
+/**
+ * Percentil 0..100 (rango medio en los empates) de una empresa entre sus comparables, según la dirección
+ * de la métrica. Percentil y no z-score: varias métricas son muy asimétricas (PER, cobertura) y con la
+ * media la empresa del medio no salía en 50.
+ */
+function percentile(r: RawFeatures, peers: RawFeatures[], m: Metric): number | null {
+  const v = rankValue(r, m);
+  if (v === null) return null;
+  let n = 1, below = 0, equal = 1;
+  for (const p of peers) {
+    const x = rankValue(p, m);
+    if (x === null) continue;
+    n++;
+    if (x < v) below++;
+    else if (x === v) equal++;
   }
-  return out;
+  if (n < 3) return null;
+  const pr = ((below + equal / 2) / n) * 100;
+  return METRICS[m] === "down" ? 100 - pr : pr;
 }
 
 /** Sector GICS de un nombre de sector o subindustria; "Unknown" si no se reconoce (se compara con todo el mercado). */
@@ -116,128 +101,86 @@ export function normalizeSectorName(sector: string): string {
   return gicsSector(sector) ?? "Unknown";
 }
 
-// ---------- buildScores: sector-relativo estricto S&P 500 ---------------------
-export function buildScores(
-  rows: RawFeatures[],
-  mode: Mode = "zscore",
-  financialsMap?: Record<string, any>
-): ScoredRow[] {
-  if (!rows || rows.length === 0) return [];
+/** Grupo con el que se compara: el sector GICS y, en Financials, los que prestan o aseguran aparte del resto. */
+const peerGroup = (sector: string | null | undefined, balanceSheetFin?: boolean): string => {
+  const s = normalizeSectorName(sector || "");
+  return s === "Financials" && balanceSheetFin ? "Financials (balance)" : s;
+};
 
-  // Group input rows by normalized sector
-  const inputBySector = new Map<string, RawFeatures[]>();
-  rows.forEach(r => {
-    const normSector = normalizeSectorName(r.sector);
-    if (!inputBySector.has(normSector)) {
-      inputBySector.set(normSector, []);
-    }
-    inputBySector.get(normSector)!.push(r);
+/** Límite de deuda superado, o null. No se aplica a bancos y aseguradoras ni sin datos. */
+export function debtBrakeOf(r: RawFeatures): DebtBrake | null {
+  if (r.balanceSheetFin) return null;
+  const lim = DEBT_LIMITS[normalizeSectorName(r.sector)] ?? DEBT_LIMITS.default;
+  const lev = isNum(r.netDebtEbitda) && r.netDebtEbitda > lim.leverage ? r.netDebtEbitda : null;
+  const cov = lim.coverage !== null && isNum(r.interest_cov) && r.interest_cov < lim.coverage && !r.netCash ? r.interest_cov : null;
+  return lev === null && cov === null ? null : { netDebtEbitda: lev, interestCov: cov, limits: lim };
+}
+
+// ---------- buildScores: percentiles dentro del sector -------------------------
+export function buildScores(rows: RawFeatures[]): ScoredRow[] {
+  if (!rows || rows.length === 0) return [];
+  const groups = new Map<string, RawFeatures[]>();
+  rows.forEach((r) => {
+    const g = peerGroup(r.sector, r.balanceSheetFin);
+    groups.set(g, [...(groups.get(g) ?? []), r]);
   });
 
-  const subByMetric: Record<Metric, Map<string, number | null>> =
-    Object.fromEntries((Object.keys(METRICS) as Metric[]).map(m => [m, new Map()])) as any;
+  const subs = new Map<Metric, Map<string, number | null>>();
+  (Object.keys(METRICS) as Metric[]).forEach((m) => subs.set(m, new Map()));
 
-  // Compute metric scores sector by sector using full S&P 500 benchmark universe
-  for (const normSector of inputBySector.keys()) {
-    const inputGroup = inputBySector.get(normSector)!;
+  // Solo las empresas del universo sirven de comparables: las que alguien consulta suelta (empresas
+  // pequeñas, extranjeras) no deben mover el score de las demás
+  const bench = getAllBenchmarks().filter((b) => b.peer !== false);
+  const benchGroups = new Map<string, typeof bench>();
+  bench.forEach((b) => {
+    const g = peerGroup(b.sector, b.flags?.balanceSheetFin);
+    benchGroups.set(g, [...(benchGroups.get(g) ?? []), b]);
+  });
 
-    // Empresas de referencia con datos reales (scoreBenchmarks) del mismo sector; si hay menos de
-    // MIN_SECTOR_N, todo el mercado
-    const allBench = getAllBenchmarks();
-    const sameSector = allBench.filter((b) => normalizeSectorName(b.sector || "") === normSector);
-    const peers = sameSector.length >= MIN_SECTOR_N ? sameSector : allBench;
-    const benchmarkMap = new Map<string, RawFeatures>();
-    peers.forEach((b) => {
-      benchmarkMap.set(b.symbol.toUpperCase(), { symbol: b.symbol, name: b.symbol, sector: b.sector || normSector, ...b.metrics });
-    });
-
-    // Merge or override input rows for this sector
-    inputGroup.forEach(r => {
-      const symUpper = r.symbol.toUpperCase();
-      if (!benchmarkMap.has(symUpper)) {
-        benchmarkMap.set(symUpper, r);
-      } else {
-        benchmarkMap.set(symUpper, { ...benchmarkMap.get(symUpper)!, ...r });
-      }
-    });
-
-    const fullSectorUniverse = Array.from(benchmarkMap.values());
-
-    for (const m of Object.keys(METRICS) as Metric[]) {
-      const dir = METRICS[m];
-      const acc = subByMetric[m];
-
-      const pairs = fullSectorUniverse.map(r => ({
-        symbol: r.symbol.toUpperCase(),
-        value: (r[m] ?? null) as number | null
-      }));
-
-      const sectorSubscores = groupSubscores(pairs, dir, mode);
-
-      inputGroup.forEach(r => {
-        acc.set(r.symbol, sectorSubscores.get(r.symbol.toUpperCase()) ?? null);
-      });
+  for (const [g, group] of groups) {
+    // Con menos de MIN_SECTOR_N comparables, todo el mercado
+    const same = benchGroups.get(g) ?? [];
+    const peers = same.length >= MIN_SECTOR_N ? same : bench;
+    const universe: RawFeatures[] = peers.map((b) => ({ symbol: b.symbol.toUpperCase(), name: b.symbol, sector: b.sector || g, ...b.metrics, ...(b.flags || {}) }));
+    // Cada empresa se mide frente a los comparables, no frente a las demás de la lista
+    for (const r of group) {
+      const sym = r.symbol.toUpperCase();
+      const others = universe.filter((u) => u.symbol !== sym);
+      for (const [m, acc] of subs) acc.set(r.symbol, percentile(r, others, m));
     }
   }
 
-  // Fallback for unmapped rows if any
-  for (const m of Object.keys(METRICS) as Metric[]) {
-    const dir = METRICS[m];
-    const acc = subByMetric[m];
-    const need = rows.filter(r => acc.get(r.symbol) == null && isNum(r[m] as number));
-    if (need.length) {
-      const uni = groupSubscores(
-        rows.map(r => ({ symbol: r.symbol, value: (r[m] ?? null) as number | null })), dir, mode);
-      need.forEach(r => acc.set(r.symbol, uni.get(r.symbol) ?? null));
-    }
-  }
-
-  // agregacion factores + estrategias + tipificacion
-  return rows.map(r => {
-    // sub holds 0-100 mapped scores for UI display
+  return rows.map((r) => {
     const sub = {} as Record<Metric, number | null>;
-    // rawSub holds raw z-scores (or percentiles) for accurate factor aggregation
-    const rawSub = {} as Record<Metric, number | null>;
-
-    for (const m of Object.keys(METRICS) as Metric[]) {
-      const val = subByMetric[m].get(r.symbol) ?? null;
-      rawSub[m] = val;
-      if (val !== null) {
-        sub[m] = mode === "zscore" ? +(normalCdf(val) * 100).toFixed(1) : +(val).toFixed(1);
-      } else {
-        sub[m] = null;
-      }
+    for (const [m, acc] of subs) {
+      const v = acc.get(r.symbol) ?? null;
+      sub[m] = v === null ? null : +v.toFixed(1);
     }
 
     const factors = {} as Record<Factor, number | null>;
     for (const f of Object.keys(FACTOR_METRICS) as Factor[]) {
       let num = 0, den = 0;
       for (const [m, w] of Object.entries(FACTOR_METRICS[f]) as [Metric, number][]) {
-        const v = rawSub[m]; if (isNum(v)) { num += v * w; den += w; }
+        const v = sub[m];
+        if (isNum(v)) { num += v * w; den += w; }
       }
-      if (den > 0) {
-        const aggRaw = num / den;
-        // Si usamos z-score, el agregado de z-scores se vuelve a mapear a 0-100 (distribución normal)
-        factors[f] = mode === "zscore" ? +(normalCdf(aggRaw) * 100).toFixed(1) : +(aggRaw).toFixed(1);
-      } else {
-        factors[f] = null;
-      }
+      factors[f] = den > 0 ? +(num / den).toFixed(1) : null;
     }
 
-    const scores = {} as Record<StrategyId, number | null>;
-    for (const s of Object.keys(STRATEGIES) as StrategyId[]) {
-      let num = 0, den = 0;
-      for (const [f, w] of Object.entries(STRATEGIES[s]) as [Factor, number][]) {
-        // Here we aggregate the 0-100 scores because factors are already mapped to 0-100, 
-        // or we could aggregate raw factor Z-scores. Averaging 0-100 is typical for final strategy scores.
-        const v = factors[f]; if (isNum(v)) { num += v * w; den += w; }
-      }
-      scores[s] = den ? +(num / den).toFixed(1) : null;
+    // Salud: con un solo factor no hay nota
+    let num = 0, den = 0, n = 0;
+    for (const [f, w] of Object.entries(HEALTH_WEIGHTS) as [Factor, number][]) {
+      const v = factors[f];
+      if (w > 0 && isNum(v)) { num += v * w; den += w; n++; }
     }
+    const debtBrake = debtBrakeOf(r);
+    let health = n >= 2 ? num / den : null;
+    if (health !== null && debtBrake) health = Math.min(health, DEBT_CAP);
+    const scores = { balanced: health === null ? null : +health.toFixed(1) } as Record<StrategyId, number | null>;
 
     const { archetype, note } = typify(factors.growth, factors.quality, factors.stability, factors.valuation);
     const { type, valuationMethod } = determineType(r, factors);
-    return { symbol: r.symbol, name: r.name, sector: r.sector, sub, raw: r, factors, scores, archetype, note, type, valuationMethod };
+    return { symbol: r.symbol, name: r.name, sector: r.sector, sub, raw: r, factors, scores, archetype, note, type, valuationMethod, debtBrake };
   });
 }
 
@@ -261,40 +204,45 @@ export function typify(
   return { archetype: "Solid but Unremarkable", type: "Promedio", valuationMethod: "P/E Relativo", note: "perfil promedio sin un factor dominante" };
 }
 
-// ---------- utilidades de consulta -------------------------------------------
-export function rankInSector(rows: ScoredRow[], symbol: string, strat: StrategyId = "balanced") {
-  const r = rows.find(x => x.symbol === symbol);
-  if (!r) return null;
-  const peers = rows.filter(x => x.sector === r.sector)
-    .sort((a, b) => (b.scores[strat] ?? 0) - (a.scores[strat] ?? 0));
-  return { rank: peers.findIndex(x => x.symbol === symbol) + 1, total: peers.length };
-}
+/** Subindustria de la clasificación fija (o null). */
+export const subsectorOf = (symbol: string): string | null => {
+  const t = symbol.toUpperCase();
+  return (TICKER_CLASSIFICATION[t] || TICKER_CLASSIFICATION[t.replace("-", ".")])?.subsector ?? null;
+};
 
 // ---------- métricas reales ---------------------------------------------------
 /**
- * Completa las métricas que falten con los estados financieros de la empresa (misma definición que la
- * referencia del servidor, scoreMetrics.ts). Las que ya vienen de la referencia no se tocan, para que
- * la empresa y sus comparables se midan igual.
+ * Métricas de una empresa que no está en la referencia, con sus estados financieros (misma definición
+ * que la del servidor, scoreMetrics.ts) y los múltiplos de su cotización. Las de la referencia no se
+ * tocan: lo que allí falta es a propósito (deuda desconocida, bancos) y así el score es el mismo en
+ * todas las vistas.
  */
-export function overrideFeaturesWithFinancials(raw: RawFeatures, fin: { annual: any[]; quarterly: any[]; [key: string]: any } | null): RawFeatures {
-  if (!fin) return raw;
-  const annual = Array.isArray(fin.annualAll) && fin.annualAll.length ? fin.annualAll : fin.annual;
-  const quarterly = Array.isArray(fin.quarterlyAll) && fin.quarterlyAll.length ? fin.quarterlyAll : fin.quarterly;
-  const { metrics, flags } = computeScoreMetrics(annual, quarterly, {
-    trailingPE: fin.trailingPE ?? fin.stockData?.trailingPE ?? null,
-    forwardPE: fin.forwardPE ?? fin.stockData?.forwardPE ?? null,
-    price: fin.currentPrice ?? fin.stockData?.price ?? null,
-    marketCap: fin.marketCap ?? fin.stockData?.marketCap ?? null,
-    beta: fin.beta ?? fin.stockData?.beta ?? null,
-    sector: raw.sector || null,
-  });
-  for (const [k, v] of Object.entries(metrics)) {
-    if ((raw[k] === null || raw[k] === undefined) && v !== null && v !== undefined) raw[k] = v;
+export function completeFeatures(
+  raw: RawFeatures,
+  fin?: { annual?: any[]; quarterly?: any[]; [key: string]: any } | null,
+  quote?: { pe?: number | null; fwdPe?: number | null; evEbitda?: number | null } | null
+): RawFeatures {
+  if (getBenchmark(raw.symbol)) return raw;
+  const out: RawFeatures = { ...raw };
+  if (fin) {
+    const annual = Array.isArray(fin.annualAll) && fin.annualAll.length ? fin.annualAll : fin.annual;
+    const quarterly = Array.isArray(fin.quarterlyAll) && fin.quarterlyAll.length ? fin.quarterlyAll : fin.quarterly;
+    const { metrics, flags } = computeScoreMetrics(annual, quarterly, {
+      trailingPE: fin.trailingPE ?? fin.stockData?.trailingPE ?? null,
+      forwardPE: fin.forwardPE ?? fin.stockData?.forwardPE ?? null,
+      price: fin.currentPrice ?? fin.stockData?.price ?? null,
+      marketCap: fin.marketCap ?? fin.stockData?.marketCap ?? null,
+      beta: fin.beta ?? fin.stockData?.beta ?? null,
+      sector: raw.sector || null,
+      subsector: subsectorOf(raw.symbol),
+    });
+    Object.assign(out, metrics, flags);
   }
-  for (const [k, v] of Object.entries(flags)) {
-    if (raw[k] === undefined && v !== undefined) raw[k] = v;
-  }
-  return raw;
+  const pos = (v: number | null | undefined) => (isNum(v) && v > 0 ? v : null);
+  out.trailing_pe ??= pos(quote?.pe);
+  out.forward_pe ??= pos(quote?.fwdPe);
+  if (!out.balanceSheetFin) out.ev_ebitda ??= pos(quote?.evEbitda);
+  return out;
 }
 
 /** Métricas de la empresa en la referencia (datos reales) o vacías. Nunca valores inventados. */

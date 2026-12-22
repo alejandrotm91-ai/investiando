@@ -1,3 +1,6 @@
+import { getFundScore } from "../utils/stockScoresMatrix";
+import { DebtBrakeMark, HealthMetricsTooltip } from "./HealthParts";
+import { scoreBadgeClass, scoreHex, scoreTextClass } from "../utils/scoreScale";
 import { typeLabel, typeTitle, recommendationLabel, countryLabel } from "../utils/i18nLabels";
 import { fetchFinancialsForTickers, getStock, getValuation } from "../utils/financialsCache";
 import { tickersKey } from "../utils/market";
@@ -30,17 +33,39 @@ import {
   Table
 } from "lucide-react";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid } from "recharts";
-import { getTickerSector, getSectorSpanish, getSectorColor, getTickerSubsector, CompanyLogo, HealthMetricsTooltip, registerTickerProfiles } from "./HoldingsTable";
+import { getTickerSector, getSectorSpanish, getSectorColor, getTickerSubsector, CompanyLogo, registerTickerProfiles } from "./HoldingsTable";
 import { CompanyFinancials } from "./CompanyFinancials";
 import { saveUserCloudData, subscribeUserCloudData } from "../lib/cloudData";
-import { getRawFeatures, buildScores, overrideFeaturesWithFinancials } from "../utils/engine";
+import { getRawFeatures, buildScores, completeFeatures } from "../utils/engine";
 import { useScoreBenchmarks } from "../utils/useScoreBenchmarks";
 import { expectedAnnualReturn, type ExpectedReturn } from "../utils/expectedReturn";
 
 // Fixed analyst target data to match the screenshot precisely for the default holdings
 
+/** Media de un score ponderada por valor de mercado; las posiciones sin dato no cuentan. */
+function weightedScore(positions: { ticker: string; isCash?: boolean; mktValue: number }[], get: (row: any) => number | null | undefined, rows: Map<string, any>): number {
+  let sum = 0;
+  let w = 0;
+  for (const p of positions) {
+    if (p.isCash || !p.ticker || p.ticker.toUpperCase() === "MARGIN_PAID") continue;
+    const row = rows.get(p.ticker.toUpperCase());
+    const v = row ? get(row) : null;
+    if (typeof v === "number" && p.mktValue > 0) {
+      sum += v * p.mktValue;
+      w += p.mktValue;
+    }
+  }
+  return w > 0 ? sum / w : 0;
+}
+const weightedFactors = (positions: Parameters<typeof weightedScore>[0], rows: Map<string, any>) => ({
+  growth: weightedScore(positions, (r) => r.factors?.growth, rows),
+  quality: weightedScore(positions, (r) => r.factors?.quality, rows),
+  stability: weightedScore(positions, (r) => r.factors?.stability, rows),
+  valuation: weightedScore(positions, (r) => r.factors?.valuation, rows),
+});
+
 const ScoreDonut = ({ score, label, colorClass }: { score: number; label: string; colorClass: string }) => {
-  const displayScore = Math.ceil(score || 0);
+  const displayScore = Math.round(score || 0);
   const radius = 24;
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = circumference - (Math.max(0, Math.min(100, displayScore)) / 100) * circumference;
@@ -230,53 +255,21 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
 
     const rawFeaturesList = stockPositions.map((pos) => {
       const sector = getTickerSector(pos.ticker, pos.isCash);
-      let raw = { ...getRawFeatures(pos.ticker, pos.name, sector) };
-      if (raw.trailing_pe == null && pos.pe != null && pos.pe > 0) raw.trailing_pe = pos.pe;
-      if (raw.forward_pe == null && pos.fwdPe != null && pos.fwdPe > 0) raw.forward_pe = pos.fwdPe;
-      if (raw.ev_ebitda == null && pos.evEbitda != null && pos.evEbitda > 0) raw.ev_ebitda = pos.evEbitda;
-      const finData = financialsMap[pos.ticker] || financialsMap[pos.ticker.toUpperCase()];
-      if (finData) {
-        raw = overrideFeaturesWithFinancials(raw, finData);
-      }
-      return raw;
+      return completeFeatures(getRawFeatures(pos.ticker, pos.name, sector), financialsMap[pos.ticker] || financialsMap[pos.ticker.toUpperCase()], pos);
     });
-    const scored = buildScores(rawFeaturesList, "zscore", financialsMap);
+    const scored = buildScores(rawFeaturesList);
     scored.forEach((row) => {
-      map.set(row.symbol.toUpperCase(), row);
+      // ETF y fondos: el de sus empresas, mirando a través (como en Holdings)
+      const fund = getFundScore(row.symbol);
+      map.set(row.symbol.toUpperCase(), fund ? { ...row, factors: fund.factors, scores: fund.strategyScores, type: fund.type, debtBrake: null } : row);
     });
     return map;
   }, [simPositions, marginPositions, financialsMap, scoreV]);
 
-  const getScoreColorClass = (score: number | null) => {
-    if (score === null) return "text-slate-500";
-    if (score >= 75) return "text-emerald-400";
-    if (score >= 50) return "text-blue-400";
-    if (score >= 35) return "text-amber-400";
-    return "text-rose-400";
-  };
-
-  const getScoreBgClass = (score: number | null) => {
-    if (score === null) return "bg-slate-900 text-slate-500 border-slate-800";
-    if (score >= 75) return "bg-emerald-500/10 text-emerald-400 border-emerald-500/20";
-    if (score >= 50) return "bg-blue-500/10 text-blue-400 border-blue-500/20";
-    if (score >= 35) return "bg-amber-500/10 text-amber-400 border-amber-500/20";
-    return "bg-rose-500/10 text-rose-400 border-rose-500/20";
-  };
-
-  const portfolioWeightedScore = useMemo(() => {
-    const stockPositions = simPositions.filter((p) => !p.isCash);
-    const totalVal = stockPositions.reduce((sum, p) => sum + p.mktValue, 0);
-    if (totalVal === 0) return 0;
-
-    let sumScore = 0;
-    stockPositions.forEach((pos) => {
-      const row = scoredRowsMap.get(pos.ticker.toUpperCase());
-      if (row) {
-        sumScore += (row.scores?.balanced || 50) * pos.mktValue;
-      }
-    });
-    return sumScore / totalVal;
-  }, [simPositions, scoredRowsMap]);
+  const portfolioWeightedScore = useMemo(
+    () => weightedScore(simPositions, (r) => r.scores?.balanced, scoredRowsMap),
+    [simPositions, scoredRowsMap]
+  );
 
   const portfolioWeightedType = useMemo(() => {
     const stockPositions = simPositions.filter((p) => !p.isCash);
@@ -303,28 +296,7 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
     return dominantType;
   }, [simPositions, scoredRowsMap]);
 
-  const portfolioWeightedFactors = useMemo(() => {
-    const stockPositions = simPositions.filter((p) => !p.isCash);
-    const totalVal = stockPositions.reduce((sum, p) => sum + p.mktValue, 0);
-    const result = { growth: 0, quality: 0, stability: 0, valuation: 0 };
-    if (totalVal === 0) return result;
-
-    stockPositions.forEach((pos) => {
-      const row = scoredRowsMap.get(pos.ticker.toUpperCase());
-      if (row && row.factors) {
-        result.growth += (row.factors.growth || 50) * pos.mktValue;
-        result.quality += (row.factors.quality || 50) * pos.mktValue;
-        result.stability += (row.factors.stability || 50) * pos.mktValue;
-        result.valuation += (row.factors.valuation || 50) * pos.mktValue;
-      }
-    });
-
-    result.growth /= totalVal;
-    result.quality /= totalVal;
-    result.stability /= totalVal;
-    result.valuation /= totalVal;
-    return result;
-  }, [simPositions, scoredRowsMap]);
+  const portfolioWeightedFactors = useMemo(() => weightedFactors(simPositions, scoredRowsMap), [simPositions, scoredRowsMap]);
 
   const handleSaveMarginPositions = () => {
     try {
@@ -1447,43 +1419,11 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
     return (sum / scored.length).toFixed(1);
   }, [processedMarginPositions]);
 
-  const marginWeightedScore = useMemo(() => {
-    const stockPositions = processedMarginPositions.filter((p) => !p.isCash && p.ticker && p.ticker.toUpperCase() !== "MARGIN_PAID");
-    const totalVal = stockPositions.reduce((sum, p) => sum + p.mktValue, 0);
-    if (totalVal === 0) return 0;
-
-    let sumScore = 0;
-    stockPositions.forEach((pos) => {
-      const row = scoredRowsMap.get(pos.ticker.toUpperCase());
-      if (row) {
-        sumScore += (row.scores?.balanced || 50) * pos.mktValue;
-      }
-    });
-    return sumScore / totalVal;
-  }, [processedMarginPositions, scoredRowsMap]);
-
-  const marginWeightedFactors = useMemo(() => {
-    const stockPositions = processedMarginPositions.filter((p) => !p.isCash && p.ticker && p.ticker.toUpperCase() !== "MARGIN_PAID");
-    const totalVal = stockPositions.reduce((sum, p) => sum + p.mktValue, 0);
-    const result = { growth: 0, quality: 0, stability: 0, valuation: 0 };
-    if (totalVal === 0) return result;
-
-    stockPositions.forEach((pos) => {
-      const row = scoredRowsMap.get(pos.ticker.toUpperCase());
-      if (row && row.factors) {
-        result.growth += (row.factors.growth || 50) * pos.mktValue;
-        result.quality += (row.factors.quality || 50) * pos.mktValue;
-        result.stability += (row.factors.stability || 50) * pos.mktValue;
-        result.valuation += (row.factors.valuation || 50) * pos.mktValue;
-      }
-    });
-
-    result.growth /= totalVal;
-    result.quality /= totalVal;
-    result.stability /= totalVal;
-    result.valuation /= totalVal;
-    return result;
-  }, [processedMarginPositions, scoredRowsMap]);
+  const marginWeightedScore = useMemo(
+    () => weightedScore(processedMarginPositions, (r) => r.scores?.balanced, scoredRowsMap),
+    [processedMarginPositions, scoredRowsMap]
+  );
+  const marginWeightedFactors = useMemo(() => weightedFactors(processedMarginPositions, scoredRowsMap), [processedMarginPositions, scoredRowsMap]);
 
   // --- SIMULATED POSITIONS TOTAL ROW SUMMARY METRICS ---
   const simTotalCostBasis = useMemo(() => {
@@ -1982,7 +1922,7 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
                 {language === "EN" ? "Portfolio health" : "Salud del portafolio"}
               </span>
               <div className="flex items-center gap-4">
-                <div className={`flex items-center justify-center w-16 h-16 rounded-full ${getScoreBgClass(portfolioWeightedScore)} border-[3px]`}>
+                <div className={`flex items-center justify-center w-16 h-16 rounded-full ${scoreBadgeClass(portfolioWeightedScore)} border-[3px]`}>
                   <span className="text-2xl font-black">{portfolioWeightedScore.toFixed(0)}</span>
                 </div>
                 <div className="flex flex-col">
@@ -1998,10 +1938,10 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
             </div>
 
             <div className="flex items-center justify-center gap-4 sm:gap-8 md:gap-12 flex-1">
-              <ScoreDonut score={portfolioWeightedFactors.growth} label={language === "EN" ? "Growth" : "Crecimiento"} colorClass={getScoreColorClass(portfolioWeightedFactors.growth)} />
-              <ScoreDonut score={portfolioWeightedFactors.quality} label={language === "EN" ? "QUALITY" : "CALIDAD"} colorClass={getScoreColorClass(portfolioWeightedFactors.quality)} />
-              <ScoreDonut score={portfolioWeightedFactors.stability} label={language === "EN" ? "Stability" : "Estabilidad"} colorClass={getScoreColorClass(portfolioWeightedFactors.stability)} />
-              <ScoreDonut score={portfolioWeightedFactors.valuation} label={language === "EN" ? "Valuation" : "Valoración"} colorClass={getScoreColorClass(portfolioWeightedFactors.valuation)} />
+              <ScoreDonut score={portfolioWeightedFactors.growth} label={language === "EN" ? "Growth" : "Crecimiento"} colorClass={scoreTextClass(portfolioWeightedFactors.growth)} />
+              <ScoreDonut score={portfolioWeightedFactors.quality} label={language === "EN" ? "Quality" : "Calidad"} colorClass={scoreTextClass(portfolioWeightedFactors.quality)} />
+              <ScoreDonut score={portfolioWeightedFactors.stability} label={language === "EN" ? "Stability" : "Estabilidad"} colorClass={scoreTextClass(portfolioWeightedFactors.stability)} />
+              <ScoreDonut score={portfolioWeightedFactors.valuation} label={language === "EN" ? "Valuation (separate)" : "Valoración (aparte)"} colorClass={scoreTextClass(portfolioWeightedFactors.valuation)} />
             </div>
           </div>
         )}
@@ -2073,11 +2013,14 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
                 {simTabMode === "health" && (
                   <>
                     <th className="py-2.5 px-2 text-center">PIOTROSKI</th>
-                    <th className="py-2.5 px-2 text-center">SCORE</th>
+                    <th className="py-2.5 px-2 text-center">{language === "EN" ? "Health" : "Salud"}</th>
                     <th className="py-2.5 px-2 text-center">{language === "EN" ? "Growth" : "Crecimiento"}</th>
-                    <th className="py-2.5 px-2 text-center">{language === "EN" ? "QUALITY" : "CALIDAD"}</th>
+                    <th className="py-2.5 px-2 text-center">{language === "EN" ? "Quality" : "Calidad"}</th>
                     <th className="py-2.5 px-2 text-center">{language === "EN" ? "Stability" : "Estabilidad"}</th>
-                    <th className="py-2.5 px-2 text-center">{language === "EN" ? "Valuation" : "Valoración"}</th>
+                    <th className="py-2.5 px-2 text-center col-note">
+                      {language === "EN" ? "Valuation" : "Valoración"}
+                      <small>{language === "ES" ? "nota aparte" : "separate"}</small>
+                    </th>
                   </>
                 )}
 
@@ -2297,94 +2240,76 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
                           )}
                         </td>
                         <td className="py-3 px-2 text-center font-mono">
-                          <span className={`inline-block px-2 py-1 rounded text-xs font-black ${getScoreBgClass(scoredRow?.scores?.balanced ?? null)}`}>
+                          <span className={`inline-block px-2 py-1 rounded text-xs font-black ${scoreBadgeClass(scoredRow?.scores?.balanced ?? null)}`}>
                             {typeof scoredRow?.scores?.balanced === "number" ? scoredRow.scores.balanced.toFixed(0) : "—"}
                           </span>
+                          <DebtBrakeMark brake={scoredRow?.debtBrake} language={language} />
                         </td>
                         <td className="py-3 px-2 text-center font-mono group relative cursor-help">
                           <HealthMetricsTooltip 
                             title={language === "ES" ? "Crecimiento" : "Growth"}
-                            metrics={[
-                              {key: "revenue_cagr", label: "Revenue CAGR", suffix: "%"},
-                              {key: "eps_cagr", label: "EPS CAGR", suffix: "%"},
-                              {key: "fcf_cagr", label: "Operating Cash Flow CAGR", suffix: "%"},
-                            ]}
+                            factor="growth"
                             raw={scoredRow?.raw}
                             language={language}
                             placement={tooltipPlacement}
                           />
                           <div className="flex flex-col items-center">
-                            <span className={`text-xs font-bold ${getScoreColorClass(scoredRow?.factors?.growth ?? null)}`}>
+                            <span className={`text-xs font-bold ${scoreTextClass(scoredRow?.factors?.growth ?? null)}`}>
                               {typeof scoredRow?.factors?.growth === "number" ? scoredRow.factors.growth.toFixed(0) : "—"}
                             </span>
                             <div className="w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
-                              <div className="bg-emerald-500 h-full rounded-full" style={{ width: `${scoredRow?.factors?.growth ?? 0}%` }} />
+                              <div className="h-full rounded-full" style={{ width: `${scoredRow?.factors?.growth ?? 0}%`, backgroundColor: scoreHex(scoredRow?.factors?.growth) }} />
                             </div>
                           </div>
                         </td>
                         <td className="py-3 px-2 text-center font-mono group relative cursor-help">
                           <HealthMetricsTooltip 
                             title={language === "ES" ? "Calidad" : "Quality"}
-                            metrics={[
-                              {key: "roic", label: "ROIC", suffix: "%"},
-                              {key: "gross_margin", label: "Gross Margin", suffix: "%"},
-                              {key: "operating_margin", label: "Oper. Margin", suffix: "%"},
-                              {key: "fcf_conversion", label: "FCF Conversion", suffix: "%"},
-                            ]}
+                            factor="quality"
                             raw={scoredRow?.raw}
                             language={language}
                             placement={tooltipPlacement}
                           />
                           <div className="flex flex-col items-center">
-                            <span className={`text-xs font-bold ${getScoreColorClass(scoredRow?.factors?.quality ?? null)}`}>
+                            <span className={`text-xs font-bold ${scoreTextClass(scoredRow?.factors?.quality ?? null)}`}>
                               {typeof scoredRow?.factors?.quality === "number" ? scoredRow.factors.quality.toFixed(0) : "—"}
                             </span>
                             <div className="w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
-                              <div className="bg-blue-500 h-full rounded-full" style={{ width: `${scoredRow?.factors?.quality ?? 0}%` }} />
+                              <div className="h-full rounded-full" style={{ width: `${scoredRow?.factors?.quality ?? 0}%`, backgroundColor: scoreHex(scoredRow?.factors?.quality) }} />
                             </div>
                           </div>
                         </td>
                         <td className="py-3 px-2 text-center font-mono group relative cursor-help">
                           <HealthMetricsTooltip 
                             title={language === "ES" ? "Estabilidad" : "Stability"}
-                            metrics={[
-                              {key: "beta", label: "Beta"},
-                              {key: "rev_growth_vol", label: "Rev Volatility", suffix: "%"},
-                              {key: "margin_vol", label: "Margin Volatility", suffix: "%"},
-                              {key: "interest_cov", label: "Interest Cov.", suffix: "x"},
-                            ]}
+                            factor="stability"
                             raw={scoredRow?.raw}
                             language={language}
                             placement={tooltipPlacement}
                           />
                           <div className="flex flex-col items-center">
-                            <span className={`text-xs font-bold ${getScoreColorClass(scoredRow?.factors?.stability ?? null)}`}>
+                            <span className={`text-xs font-bold ${scoreTextClass(scoredRow?.factors?.stability ?? null)}`}>
                               {typeof scoredRow?.factors?.stability === "number" ? scoredRow.factors.stability.toFixed(0) : "—"}
                             </span>
                             <div className="w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
-                              <div className="bg-amber-500 h-full rounded-full" style={{ width: `${scoredRow?.factors?.stability ?? 0}%` }} />
+                              <div className="h-full rounded-full" style={{ width: `${scoredRow?.factors?.stability ?? 0}%`, backgroundColor: scoreHex(scoredRow?.factors?.stability) }} />
                             </div>
                           </div>
                         </td>
-                        <td className="py-3 px-2 text-center font-mono group relative cursor-help">
+                        <td className="py-3 px-2 text-center font-mono group relative cursor-help col-note">
                           <HealthMetricsTooltip 
                             title={language === "ES" ? "Valoración" : "Valuation"}
-                            metrics={[
-                              {key: "trailing_pe", label: "Trailing P/E", suffix: "x"},
-                              {key: "forward_pe", label: "Forward P/E", suffix: "x"},
-                              {key: "ev_ebitda", label: "EV/EBITDA", suffix: "x"},
-                              {key: "fcf_yield", label: "FCF Yield", suffix: "%"},
-                            ]}
+                            factor="valuation"
                             raw={scoredRow?.raw}
                             language={language}
                             placement={tooltipPlacement}
                           />
                           <div className="flex flex-col items-center">
-                            <span className={`text-xs font-bold ${getScoreColorClass(scoredRow?.factors?.valuation ?? null)}`}>
+                            <span className={`text-xs font-bold ${scoreTextClass(scoredRow?.factors?.valuation ?? null)}`}>
                               {typeof scoredRow?.factors?.valuation === "number" ? scoredRow.factors.valuation.toFixed(0) : "—"}
                             </span>
                             <div className="w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
-                              <div className="bg-rose-500 h-full rounded-full" style={{ width: `${scoredRow?.factors?.valuation ?? 0}%` }} />
+                              <div className="h-full rounded-full" style={{ width: `${scoredRow?.factors?.valuation ?? 0}%`, backgroundColor: scoreHex(scoredRow?.factors?.valuation) }} />
                             </div>
                           </div>
                         </td>
@@ -2513,47 +2438,47 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
                         </span>
                       </td>
                       <td className="py-3 px-2 text-center font-mono">
-                        <span className={`inline-block px-2 py-1 rounded text-xs font-black ${getScoreBgClass(portfolioWeightedScore)}`}>
+                        <span className={`inline-block px-2 py-1 rounded text-xs font-black ${scoreBadgeClass(portfolioWeightedScore)}`}>
                           {portfolioWeightedScore.toFixed(0)}
                         </span>
                       </td>
                       <td className="py-3 px-2 text-center font-mono">
                         <div className="flex flex-col items-center">
-                          <span className={`text-xs font-bold ${getScoreColorClass(portfolioWeightedFactors.growth)}`}>
+                          <span className={`text-xs font-bold ${scoreTextClass(portfolioWeightedFactors.growth)}`}>
                             {portfolioWeightedFactors.growth.toFixed(0)}
                           </span>
                           <div className="w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
-                            <div className="bg-emerald-500 h-full rounded-full" style={{ width: `${portfolioWeightedFactors.growth}%` }} />
+                            <div className="h-full rounded-full" style={{ width: `${portfolioWeightedFactors.growth}%`, backgroundColor: scoreHex(portfolioWeightedFactors.growth) }} />
                           </div>
                         </div>
                       </td>
                       <td className="py-3 px-2 text-center font-mono">
                         <div className="flex flex-col items-center">
-                          <span className={`text-xs font-bold ${getScoreColorClass(portfolioWeightedFactors.quality)}`}>
+                          <span className={`text-xs font-bold ${scoreTextClass(portfolioWeightedFactors.quality)}`}>
                             {portfolioWeightedFactors.quality.toFixed(0)}
                           </span>
                           <div className="w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
-                            <div className="bg-blue-500 h-full rounded-full" style={{ width: `${portfolioWeightedFactors.quality}%` }} />
+                            <div className="h-full rounded-full" style={{ width: `${portfolioWeightedFactors.quality}%`, backgroundColor: scoreHex(portfolioWeightedFactors.quality) }} />
                           </div>
                         </div>
                       </td>
                       <td className="py-3 px-2 text-center font-mono">
                         <div className="flex flex-col items-center">
-                          <span className={`text-xs font-bold ${getScoreColorClass(portfolioWeightedFactors.stability)}`}>
+                          <span className={`text-xs font-bold ${scoreTextClass(portfolioWeightedFactors.stability)}`}>
                             {portfolioWeightedFactors.stability.toFixed(0)}
                           </span>
                           <div className="w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
-                            <div className="bg-amber-500 h-full rounded-full" style={{ width: `${portfolioWeightedFactors.stability}%` }} />
+                            <div className="h-full rounded-full" style={{ width: `${portfolioWeightedFactors.stability}%`, backgroundColor: scoreHex(portfolioWeightedFactors.stability) }} />
                           </div>
                         </div>
                       </td>
                       <td className="py-3 px-2 text-center font-mono">
                         <div className="flex flex-col items-center">
-                          <span className={`text-xs font-bold ${getScoreColorClass(portfolioWeightedFactors.valuation)}`}>
+                          <span className={`text-xs font-bold ${scoreTextClass(portfolioWeightedFactors.valuation)}`}>
                             {portfolioWeightedFactors.valuation.toFixed(0)}
                           </span>
                           <div className="w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
-                            <div className="bg-rose-500 h-full rounded-full" style={{ width: `${portfolioWeightedFactors.valuation}%` }} />
+                            <div className="h-full rounded-full" style={{ width: `${portfolioWeightedFactors.valuation}%`, backgroundColor: scoreHex(portfolioWeightedFactors.valuation) }} />
                           </div>
                         </div>
                       </td>
@@ -2743,11 +2668,14 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
                     {simTabMode === "health" && (
                       <>
                         <th className="py-2.5 px-2 text-center">PIOTROSKI</th>
-                        <th className="py-2.5 px-2 text-center">SCORE</th>
+                        <th className="py-2.5 px-2 text-center">{language === "EN" ? "Health" : "Salud"}</th>
                         <th className="py-2.5 px-2 text-center">{language === "EN" ? "Growth" : "Crecimiento"}</th>
-                        <th className="py-2.5 px-2 text-center">{language === "EN" ? "QUALITY" : "CALIDAD"}</th>
+                        <th className="py-2.5 px-2 text-center">{language === "EN" ? "Quality" : "Calidad"}</th>
                         <th className="py-2.5 px-2 text-center">{language === "EN" ? "Stability" : "Estabilidad"}</th>
-                        <th className="py-2.5 px-2 text-center">{language === "EN" ? "Valuation" : "Valoración"}</th>
+                        <th className="py-2.5 px-2 text-center col-note">
+                      {language === "EN" ? "Valuation" : "Valoración"}
+                      <small>{language === "ES" ? "nota aparte" : "separate"}</small>
+                    </th>
                       </>
                     )}
 
@@ -2963,94 +2891,76 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
                               )}
                             </td>
                             <td className="py-3 px-2 text-center font-mono">
-                              <span className={`inline-block px-2 py-1 rounded text-xs font-black ${getScoreBgClass(scoredRow?.scores?.balanced ?? null)}`}>
+                              <span className={`inline-block px-2 py-1 rounded text-xs font-black ${scoreBadgeClass(scoredRow?.scores?.balanced ?? null)}`}>
                                 {typeof scoredRow?.scores?.balanced === "number" ? scoredRow.scores.balanced.toFixed(0) : "—"}
                               </span>
+                              <DebtBrakeMark brake={scoredRow?.debtBrake} language={language} />
                             </td>
                             <td className="py-3 px-2 text-center font-mono group relative cursor-help">
                               <HealthMetricsTooltip 
                                 title={language === "ES" ? "Crecimiento" : "Growth"}
-                                metrics={[
-                                  {key: "revenue_cagr", label: "Revenue CAGR", suffix: "%"},
-                                  {key: "eps_cagr", label: "EPS CAGR", suffix: "%"},
-                                  {key: "fcf_cagr", label: "Operating Cash Flow CAGR", suffix: "%"},
-                                ]}
+                                factor="growth"
                                 raw={scoredRow?.raw}
                                 language={language}
                                 placement={marginTooltipPlacement}
                               />
                               <div className="flex flex-col items-center">
-                                <span className={`text-xs font-bold ${getScoreColorClass(scoredRow?.factors?.growth ?? null)}`}>
+                                <span className={`text-xs font-bold ${scoreTextClass(scoredRow?.factors?.growth ?? null)}`}>
                                   {typeof scoredRow?.factors?.growth === "number" ? scoredRow.factors.growth.toFixed(0) : "—"}
                                 </span>
                                 <div className="w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
-                                  <div className="bg-emerald-500 h-full rounded-full" style={{ width: `${scoredRow?.factors?.growth ?? 0}%` }} />
+                                  <div className="h-full rounded-full" style={{ width: `${scoredRow?.factors?.growth ?? 0}%`, backgroundColor: scoreHex(scoredRow?.factors?.growth) }} />
                                 </div>
                               </div>
                             </td>
                             <td className="py-3 px-2 text-center font-mono group relative cursor-help">
                               <HealthMetricsTooltip 
                                 title={language === "ES" ? "Calidad" : "Quality"}
-                                metrics={[
-                                  {key: "roic", label: "ROIC", suffix: "%"},
-                                  {key: "gross_margin", label: "Gross Margin", suffix: "%"},
-                                  {key: "operating_margin", label: "Oper. Margin", suffix: "%"},
-                                  {key: "fcf_conversion", label: "FCF Conversion", suffix: "%"},
-                                ]}
+                                factor="quality"
                                 raw={scoredRow?.raw}
                                 language={language}
                                 placement={marginTooltipPlacement}
                               />
                               <div className="flex flex-col items-center">
-                                <span className={`text-xs font-bold ${getScoreColorClass(scoredRow?.factors?.quality ?? null)}`}>
+                                <span className={`text-xs font-bold ${scoreTextClass(scoredRow?.factors?.quality ?? null)}`}>
                                   {typeof scoredRow?.factors?.quality === "number" ? scoredRow.factors.quality.toFixed(0) : "—"}
                                 </span>
                                 <div className="w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
-                                  <div className="bg-blue-500 h-full rounded-full" style={{ width: `${scoredRow?.factors?.quality ?? 0}%` }} />
+                                  <div className="h-full rounded-full" style={{ width: `${scoredRow?.factors?.quality ?? 0}%`, backgroundColor: scoreHex(scoredRow?.factors?.quality) }} />
                                 </div>
                               </div>
                             </td>
                             <td className="py-3 px-2 text-center font-mono group relative cursor-help">
                               <HealthMetricsTooltip 
                                 title={language === "ES" ? "Estabilidad" : "Stability"}
-                                metrics={[
-                                  {key: "beta", label: "Beta"},
-                                  {key: "rev_growth_vol", label: "Rev Volatility", suffix: "%"},
-                                  {key: "margin_vol", label: "Margin Volatility", suffix: "%"},
-                                  {key: "interest_cov", label: "Interest Cov.", suffix: "x"},
-                                ]}
+                                factor="stability"
                                 raw={scoredRow?.raw}
                                 language={language}
                                 placement={marginTooltipPlacement}
                               />
                               <div className="flex flex-col items-center">
-                                <span className={`text-xs font-bold ${getScoreColorClass(scoredRow?.factors?.stability ?? null)}`}>
+                                <span className={`text-xs font-bold ${scoreTextClass(scoredRow?.factors?.stability ?? null)}`}>
                                   {typeof scoredRow?.factors?.stability === "number" ? scoredRow.factors.stability.toFixed(0) : "—"}
                                 </span>
                                 <div className="w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
-                                  <div className="bg-amber-500 h-full rounded-full" style={{ width: `${scoredRow?.factors?.stability ?? 0}%` }} />
+                                  <div className="h-full rounded-full" style={{ width: `${scoredRow?.factors?.stability ?? 0}%`, backgroundColor: scoreHex(scoredRow?.factors?.stability) }} />
                                 </div>
                               </div>
                             </td>
-                            <td className="py-3 px-2 text-center font-mono group relative cursor-help">
+                            <td className="py-3 px-2 text-center font-mono group relative cursor-help col-note">
                               <HealthMetricsTooltip 
                                 title={language === "ES" ? "Valoración" : "Valuation"}
-                                metrics={[
-                                  {key: "trailing_pe", label: "Trailing P/E", suffix: "x"},
-                                  {key: "forward_pe", label: "Forward P/E", suffix: "x"},
-                                  {key: "ev_ebitda", label: "EV/EBITDA", suffix: "x"},
-                                  {key: "fcf_yield", label: "FCF Yield", suffix: "%"},
-                                ]}
+                                factor="valuation"
                                 raw={scoredRow?.raw}
                                 language={language}
                                 placement={marginTooltipPlacement}
                               />
                               <div className="flex flex-col items-center">
-                                <span className={`text-xs font-bold ${getScoreColorClass(scoredRow?.factors?.valuation ?? null)}`}>
+                                <span className={`text-xs font-bold ${scoreTextClass(scoredRow?.factors?.valuation ?? null)}`}>
                                   {typeof scoredRow?.factors?.valuation === "number" ? scoredRow.factors.valuation.toFixed(0) : "—"}
                                 </span>
                                 <div className="w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
-                                  <div className="bg-rose-500 h-full rounded-full" style={{ width: `${scoredRow?.factors?.valuation ?? 0}%` }} />
+                                  <div className="h-full rounded-full" style={{ width: `${scoredRow?.factors?.valuation ?? 0}%`, backgroundColor: scoreHex(scoredRow?.factors?.valuation) }} />
                                 </div>
                               </div>
                             </td>
@@ -3166,45 +3076,45 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
                             </span>
                           </td>
                           <td className="py-3 px-2 text-center font-mono">
-                            <span className={`inline-block px-2 py-1 rounded text-xs font-black ${getScoreBgClass(marginWeightedScore)}`}>
+                            <span className={`inline-block px-2 py-1 rounded text-xs font-black ${scoreBadgeClass(marginWeightedScore)}`}>
                               {marginWeightedScore.toFixed(0)}
                             </span>
                           </td>
                           <td className="py-3 px-2 text-center font-mono">
                             <div className="flex flex-col items-center">
-                              <span className={`text-xs font-bold ${getScoreColorClass(marginWeightedFactors.growth)}`}>
+                              <span className={`text-xs font-bold ${scoreTextClass(marginWeightedFactors.growth)}`}>
                                 {marginWeightedFactors.growth.toFixed(0)}
                               </span>
                               <div className="w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
-                                <div className="bg-emerald-500 h-full rounded-full" style={{ width: `${marginWeightedFactors.growth}%` }} />
+                                <div className="h-full rounded-full" style={{ width: `${marginWeightedFactors.growth}%`, backgroundColor: scoreHex(marginWeightedFactors.growth) }} />
                               </div>
                             </div>
                           </td>
                           <td className="py-3 px-2 text-center font-mono">
                             <div className="flex flex-col items-center">
-                              <span className={`text-xs font-bold ${getScoreColorClass(marginWeightedFactors.quality)}`}>
+                              <span className={`text-xs font-bold ${scoreTextClass(marginWeightedFactors.quality)}`}>
                                 {marginWeightedFactors.quality.toFixed(0)}
                               </span>
-                              <div className="w-12 h-1 bg-blue-500 h-full rounded-full" style={{ width: `${marginWeightedFactors.quality}%` }} />
+                              <div className="h-full rounded-full" style={{ width: `${marginWeightedFactors.quality}%`, backgroundColor: scoreHex(marginWeightedFactors.quality) }} />
                             </div>
                           </td>
                           <td className="py-3 px-2 text-center font-mono">
                             <div className="flex flex-col items-center">
-                              <span className={`text-xs font-bold ${getScoreColorClass(marginWeightedFactors.stability)}`}>
+                              <span className={`text-xs font-bold ${scoreTextClass(marginWeightedFactors.stability)}`}>
                                 {marginWeightedFactors.stability.toFixed(0)}
                               </span>
                               <div className="w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
-                                <div className="bg-amber-500 h-full rounded-full" style={{ width: `${marginWeightedFactors.stability}%` }} />
+                                <div className="h-full rounded-full" style={{ width: `${marginWeightedFactors.stability}%`, backgroundColor: scoreHex(marginWeightedFactors.stability) }} />
                               </div>
                             </div>
                           </td>
                           <td className="py-3 px-2 text-center font-mono">
                             <div className="flex flex-col items-center">
-                              <span className={`text-xs font-bold ${getScoreColorClass(marginWeightedFactors.valuation)}`}>
+                              <span className={`text-xs font-bold ${scoreTextClass(marginWeightedFactors.valuation)}`}>
                                 {marginWeightedFactors.valuation.toFixed(0)}
                               </span>
                               <div className="w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
-                                <div className="bg-rose-500 h-full rounded-full" style={{ width: `${marginWeightedFactors.valuation}%` }} />
+                                <div className="h-full rounded-full" style={{ width: `${marginWeightedFactors.valuation}%`, backgroundColor: scoreHex(marginWeightedFactors.valuation) }} />
                               </div>
                             </div>
                           </td>

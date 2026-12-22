@@ -212,6 +212,13 @@ html.dark .ml-rename button { color: #022c22; }
 [data-tone="up"] { --t: var(--m-up); --ts: var(--m-up-soft); }
 [data-tone="down"] { --t: var(--m-down); --ts: var(--m-down-soft); }
 [data-tone="mid"], [data-tone="warn"] { --t: #9a6206; --ts: #f7ecd6; }
+/* bandas del score de salud (utils/scoreScale.ts) */
+[data-tone="strong"] { --t: var(--m-up); --ts: var(--m-up-soft); }
+[data-tone="solid"] { --t: #2b5fa8; --ts: #e3ebf7; }
+[data-tone="watch"] { --t: #9a6206; --ts: #f7ecd6; }
+[data-tone="weak"] { --t: var(--m-down); --ts: var(--m-down-soft); }
+html.dark [data-tone="solid"] { --t: #60a5fa; --ts: rgba(59, 130, 246, 0.15); }
+html.dark [data-tone="watch"] { --t: #fbbf24; --ts: rgba(245, 158, 11, 0.15); }
 [data-tone="flat"] { --t: var(--m-soft); --ts: var(--m-fill); }
 html.dark [data-tone="mid"], html.dark [data-tone="warn"] { --t: #fbbf24; --ts: rgba(245, 158, 11, 0.15); }
 

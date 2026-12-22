@@ -1,3 +1,5 @@
+import { debtBrakeText, HealthMetricsTooltip } from "./HealthParts";
+import { scoreBand, scoreHex, scoreStyle, scoreTextClass } from "../utils/scoreScale";
 import { typeLabel, typeTitle, recommendationLabel, countryLabel } from "../utils/i18nLabels";
 import { getFinancials, getStock } from "../utils/financialsCache";
 import { ProGate, ProBadge } from "./ProUpgrade";
@@ -16,6 +18,7 @@ import {
   DollarSign, 
   BarChart3, 
   Activity, 
+  AlertTriangle,
   Award, 
   ExternalLink, 
   RefreshCw, 
@@ -72,7 +75,7 @@ import { ChartLine, ChartCandlestick } from "lucide-react";
 const STOCK_CANDLE_KEYS = { o: "cOpen", h: "cHigh", l: "cLow", c: "cClose" };
 import { SearchResult } from "../types";
 import { saveUserCloudData, subscribeUserCloudData } from "../lib/cloudData";
-import { getRawFeatures, buildScores, overrideFeaturesWithFinancials, ScoredRow } from "../utils/engine";
+import { getRawFeatures, buildScores, completeFeatures, HEALTH_WEIGHTS, type Factor, type ScoredRow } from "../utils/engine";
 import { useScoreBenchmarks } from "../utils/useScoreBenchmarks";
 import { getFundScore, FUND_TYPE } from "../utils/stockScoresMatrix";
 
@@ -330,31 +333,6 @@ export default function StockSearchExplorer({
   const [financialsData, setFinancialsData] = useState<{ annual: any[]; quarterly: any[] } | null>(null);
 
   const searchContainerRef = useRef<HTMLDivElement>(null);
-
-  // Score color helper functions matching holdings
-  const getScoreColorClass = (score: number | null) => {
-    if (score === null || isNaN(score) || score === 0) return "text-slate-400";
-    if (score >= 75) return "text-emerald-400";
-    if (score >= 50) return "text-blue-400";
-    if (score >= 35) return "text-amber-400";
-    return "text-rose-400";
-  };
-
-  const getScoreBgClass = (score: number | null) => {
-    if (score === null || isNaN(score) || score === 0) return "bg-slate-800 text-slate-400 border-slate-700";
-    if (score >= 75) return "bg-emerald-500/10 text-emerald-400 border-emerald-500/30";
-    if (score >= 50) return "bg-blue-500/10 text-blue-400 border-blue-500/30";
-    if (score >= 35) return "bg-amber-500/10 text-amber-400 border-amber-500/30";
-    return "bg-rose-500/10 text-rose-400 border-rose-500/30";
-  };
-
-  const getScoreHex = (score: number | null) => {
-    if (score === null || isNaN(score) || score === 0) return "#64748b";
-    if (score >= 75) return "#34d399";
-    if (score >= 50) return "#60a5fa";
-    if (score >= 35) return "#fbbf24";
-    return "#f87171";
-  };
 
   // Load recent searches from localStorage
   useEffect(() => {
@@ -652,7 +630,7 @@ export default function StockSearchExplorer({
     if (!stockData) return null;
     const sym = stockData.symbol.toUpperCase();
     const sector = getTickerSector(sym, false);
-    let raw = { ...getRawFeatures(sym, stockData.name, sector) };
+    const raw = getRawFeatures(sym, stockData.name, sector);
 
     // ETF y fondos: score mirando a través (media ponderada del de sus empresas; lo registra fetchEtf)
     const fund = getFundScore(sym);
@@ -660,24 +638,12 @@ export default function StockSearchExplorer({
       return {
         symbol: sym, name: stockData.name, sector: "Funds", sub: {} as any, raw,
         factors: fund.factors, scores: fund.strategyScores,
-        archetype: fund.archetype, type: fund.type, valuationMethod: fund.valuationMethod, note: fund.note,
+        archetype: fund.archetype, type: fund.type, valuationMethod: fund.valuationMethod, note: fund.note, debtBrake: null,
       } as ScoredRow;
     }
 
-    if (financialsData) {
-      raw = overrideFeaturesWithFinancials(raw, financialsData);
-    }
-    if (raw.trailing_pe == null && stockData.trailingPE != null && stockData.trailingPE > 0) raw.trailing_pe = stockData.trailingPE;
-    if (raw.forward_pe == null && stockData.forwardPE != null && stockData.forwardPE > 0) raw.forward_pe = stockData.forwardPE;
-    if (raw.ev_ebitda == null && stockData.evEbitda != null && stockData.evEbitda > 0) raw.ev_ebitda = stockData.evEbitda;
-
-    const finMap: Record<string, any> = {};
-    if (financialsData) {
-      finMap[sym] = financialsData;
-    }
-
-    const scored = buildScores([raw], "zscore", finMap);
-    return scored[0] || null;
+    const quote = { pe: stockData.trailingPE, fwdPe: stockData.forwardPE, evEbitda: stockData.evEbitda };
+    return buildScores([completeFeatures(raw, financialsData, quote)])[0] || null;
   }, [stockData, financialsData, scoreV]);
 
   // Diluted EPS CAGR for Annual Financials (matching Financials Income Statement)
@@ -1842,14 +1808,14 @@ export default function StockSearchExplorer({
                                 <path
                                   d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
                                   fill="none"
-                                  stroke={getScoreHex(scoredRow.scores.balanced)}
+                                  stroke={scoreHex(scoredRow.scores.balanced)}
                                   strokeWidth="3.5"
                                   strokeDasharray={`${Math.min(100, Math.max(0, scoredRow.scores.balanced))}, 100`}
                                   className="drop-shadow-sm transition-all duration-700 ease-out"
                                 />
                               </svg>
                               <div className="absolute inset-0 flex items-center justify-center">
-                                <span className={`text-sm font-black font-mono ${getScoreColorClass(scoredRow.scores.balanced)}`}>
+                                <span className={`text-sm font-black font-mono ${scoreTextClass(scoredRow.scores.balanced)}`}>
                                   {scoredRow.scores.balanced.toFixed(0)}
                                 </span>
                               </div>
@@ -1860,7 +1826,7 @@ export default function StockSearchExplorer({
                                 <span className="text-xs font-bold text-theme-text-bright">
                                   {scoredRow.type === FUND_TYPE
                                     ? language === "EN" ? "Look-through Score (its companies)" : "Score de sus empresas"
-                                    : language === "EN" ? "Sector-Relative Score" : "Score Sectorial Normalizado"}
+                                    : language === "EN" ? "Health vs. its sector" : "Salud frente a su sector"}
                                 </span>
                                 {scoredRow.type && (
                                   <span 
@@ -1894,183 +1860,44 @@ export default function StockSearchExplorer({
                           )}
                         </div>
 
-                        {/* 4 Factor Sub-Scores in Donut Gauges */}
-                        <div className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-2 gap-2.5 pt-2.5 border-t border-theme-border/60">
-                          {/* Growth */}
-                          <div className="bg-theme-card/70 p-2.5 rounded-xl border border-theme-border/50 flex items-center gap-2.5">
-                            <div className="relative w-9 h-9 flex items-center justify-center shrink-0">
-                              <svg viewBox="0 0 36 36" className="w-full h-full transform -rotate-90">
-                                <path
-                                  className="text-theme-sidebar"
-                                  d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  strokeWidth="3.5"
-                                />
-                                <path
-                                  d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                                  fill="none"
-                                  stroke={getScoreHex(scoredRow.factors.growth)}
-                                  strokeWidth="3.5"
-                                  strokeDasharray={`${Math.min(100, Math.max(0, scoredRow.factors.growth ?? 0))}, 100`}
-                                  className="transition-all duration-700 ease-out"
-                                />
-                              </svg>
-                              <div className="absolute inset-0 flex items-center justify-center">
-                                <span className={`text-[11px] font-black font-mono ${getScoreColorClass(scoredRow.factors.growth)}`}>
-                                  {scoredRow.factors.growth !== null ? scoredRow.factors.growth.toFixed(0) : "—"}
-                                </span>
-                              </div>
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <span className="text-[10px] uppercase font-bold text-theme-text-muted block truncate">
-                                {language === "EN" ? "Growth" : "Crecimiento"}
-                              </span>
-                              <span className={`text-[10px] font-mono font-bold ${getScoreColorClass(scoredRow.factors.growth)} block truncate`}>
-                                {scoredRow.factors.growth !== null 
-                                  ? (scoredRow.factors.growth >= 75 
-                                      ? (language === "EN" ? "Strong" : "Fuerte") 
-                                      : scoredRow.factors.growth >= 50 
-                                      ? (language === "EN" ? "Healthy" : "Saludable") 
-                                      : scoredRow.factors.growth >= 35 
-                                      ? (language === "EN" ? "Neutral" : "Neutro") 
-                                      : (language === "EN" ? "Weak" : "Débil")) 
-                                  : "—"}
-                              </span>
-                            </div>
-                          </div>
+                        {scoredRow.debtBrake && (
+                          <p id="stock-debt-brake" className="flex items-start gap-1.5 text-[11px] leading-snug text-amber-400">
+                            <AlertTriangle size={13} className="mt-px shrink-0" aria-hidden />
+                            {debtBrakeText(scoredRow.debtBrake, language)}
+                          </p>
+                        )}
 
-                          {/* Quality */}
-                          <div className="bg-theme-card/70 p-2.5 rounded-xl border border-theme-border/50 flex items-center gap-2.5">
-                            <div className="relative w-9 h-9 flex items-center justify-center shrink-0">
-                              <svg viewBox="0 0 36 36" className="w-full h-full transform -rotate-90">
-                                <path
-                                  className="text-theme-sidebar"
-                                  d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  strokeWidth="3.5"
-                                />
-                                <path
-                                  d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                                  fill="none"
-                                  stroke={getScoreHex(scoredRow.factors.quality)}
-                                  strokeWidth="3.5"
-                                  strokeDasharray={`${Math.min(100, Math.max(0, scoredRow.factors.quality ?? 0))}, 100`}
-                                  className="transition-all duration-700 ease-out"
-                                />
-                              </svg>
-                              <div className="absolute inset-0 flex items-center justify-center">
-                                <span className={`text-[11px] font-black font-mono ${getScoreColorClass(scoredRow.factors.quality)}`}>
-                                  {scoredRow.factors.quality !== null ? scoredRow.factors.quality.toFixed(0) : "—"}
-                                </span>
+                        {/* Los tres factores de la salud, con su peso, y la valoración como nota aparte */}
+                        <div id="stock-factors" className="grid grid-cols-2 sm:grid-cols-4 xl:grid-cols-2 gap-2.5 pt-2.5 border-t border-theme-border/60">
+                          {(["quality", "stability", "growth", "valuation"] as Factor[]).map((f) => {
+                            const v = scoredRow.factors[f];
+                            const es = language === "ES";
+                            const weight = HEALTH_WEIGHTS[f];
+                            const name = { quality: es ? "Calidad" : "Quality", stability: es ? "Estabilidad" : "Stability", growth: es ? "Crecimiento" : "Growth", valuation: es ? "Valoración" : "Valuation" }[f];
+                            const word =
+                              v === null ? "—"
+                              : f !== "valuation" ? scoreStyle(v)[es ? "ES" : "EN"]
+                              : { strong: es ? "Barata" : "Cheap", solid: es ? "Razonable" : "Fair", watch: es ? "Exigente" : "Pricey", weak: es ? "Cara" : "Expensive" }[scoreBand(v)];
+                            return (
+                              <div key={f} className="group relative cursor-help bg-theme-card/70 p-2.5 rounded-xl border border-theme-border/50 flex items-center gap-2.5">
+                                <HealthMetricsTooltip title={name} factor={f} raw={scoredRow.type === FUND_TYPE ? null : scoredRow.raw} language={language} />
+                                <div className="relative w-9 h-9 flex items-center justify-center shrink-0">
+                                  <svg viewBox="0 0 36 36" className="w-full h-full transform -rotate-90" aria-hidden>
+                                    <circle className="text-theme-sidebar" cx="18" cy="18" r="15.9155" fill="none" stroke="currentColor" strokeWidth="3.5" />
+                                    <circle cx="18" cy="18" r="15.9155" fill="none" stroke={scoreHex(v)} strokeWidth="3.5" strokeDasharray={`${Math.min(100, Math.max(0, v ?? 0))}, 100`} />
+                                  </svg>
+                                  <span className={`absolute inset-0 flex items-center justify-center text-[11px] font-black font-mono ${scoreTextClass(v)}`}>{v !== null ? v.toFixed(0) : "—"}</span>
+                                </div>
+                                <div className="min-w-0 flex-1">
+                                  <span className="text-[11px] font-bold text-theme-text-muted block truncate">{name}</span>
+                                  <span className={`text-[11px] font-bold ${scoreTextClass(v)} block truncate`}>{word}</span>
+                                  <span className="text-[10px] text-theme-text-muted block truncate">
+                                    {weight > 0 ? es ? `Peso ${Math.round(weight * 100)} %` : `Weight ${Math.round(weight * 100)}%` : es ? "Nota aparte" : "Separate"}
+                                  </span>
+                                </div>
                               </div>
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <span className="text-[10px] uppercase font-bold text-theme-text-muted block truncate">
-                                {language === "EN" ? "Quality" : "Calidad"}
-                              </span>
-                              <span className={`text-[10px] font-mono font-bold ${getScoreColorClass(scoredRow.factors.quality)} block truncate`}>
-                                {scoredRow.factors.quality !== null 
-                                  ? (scoredRow.factors.quality >= 75 
-                                      ? (language === "EN" ? "High" : "Alta") 
-                                      : scoredRow.factors.quality >= 50 
-                                      ? (language === "EN" ? "Solid" : "Sólida") 
-                                      : scoredRow.factors.quality >= 35 
-                                      ? (language === "EN" ? "Medium" : "Media") 
-                                      : (language === "EN" ? "Low" : "Baja")) 
-                                  : "—"}
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Stability */}
-                          <div className="bg-theme-card/70 p-2.5 rounded-xl border border-theme-border/50 flex items-center gap-2.5">
-                            <div className="relative w-9 h-9 flex items-center justify-center shrink-0">
-                              <svg viewBox="0 0 36 36" className="w-full h-full transform -rotate-90">
-                                <path
-                                  className="text-theme-sidebar"
-                                  d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  strokeWidth="3.5"
-                                />
-                                <path
-                                  d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                                  fill="none"
-                                  stroke={getScoreHex(scoredRow.factors.stability)}
-                                  strokeWidth="3.5"
-                                  strokeDasharray={`${Math.min(100, Math.max(0, scoredRow.factors.stability ?? 0))}, 100`}
-                                  className="transition-all duration-700 ease-out"
-                                />
-                              </svg>
-                              <div className="absolute inset-0 flex items-center justify-center">
-                                <span className={`text-[11px] font-black font-mono ${getScoreColorClass(scoredRow.factors.stability)}`}>
-                                  {scoredRow.factors.stability !== null ? scoredRow.factors.stability.toFixed(0) : "—"}
-                                </span>
-                              </div>
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <span className="text-[10px] uppercase font-bold text-theme-text-muted block truncate">
-                                {language === "EN" ? "Stability" : "Estabilidad"}
-                              </span>
-                              <span className={`text-[10px] font-mono font-bold ${getScoreColorClass(scoredRow.factors.stability)} block truncate`}>
-                                {scoredRow.factors.stability !== null 
-                                  ? (scoredRow.factors.stability >= 75 
-                                      ? (language === "EN" ? "Secure" : "Segura") 
-                                      : scoredRow.factors.stability >= 50 
-                                      ? (language === "EN" ? "Stable" : "Estable") 
-                                      : scoredRow.factors.stability >= 35 
-                                      ? (language === "EN" ? "Fair" : "Aceptable") 
-                                      : (language === "EN" ? "Volatile" : "Volátil")) 
-                                  : "—"}
-                              </span>
-                            </div>
-                          </div>
-
-                          {/* Valuation */}
-                          <div className="bg-theme-card/70 p-2.5 rounded-xl border border-theme-border/50 flex items-center gap-2.5">
-                            <div className="relative w-9 h-9 flex items-center justify-center shrink-0">
-                              <svg viewBox="0 0 36 36" className="w-full h-full transform -rotate-90">
-                                <path
-                                  className="text-theme-sidebar"
-                                  d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                                  fill="none"
-                                  stroke="currentColor"
-                                  strokeWidth="3.5"
-                                />
-                                <path
-                                  d="M18 2.0845 a 15.9155 15.9155 0 0 1 0 31.831 a 15.9155 15.9155 0 0 1 0 -31.831"
-                                  fill="none"
-                                  stroke={getScoreHex(scoredRow.factors.valuation)}
-                                  strokeWidth="3.5"
-                                  strokeDasharray={`${Math.min(100, Math.max(0, scoredRow.factors.valuation ?? 0))}, 100`}
-                                  className="transition-all duration-700 ease-out"
-                                />
-                              </svg>
-                              <div className="absolute inset-0 flex items-center justify-center">
-                                <span className={`text-[11px] font-black font-mono ${getScoreColorClass(scoredRow.factors.valuation)}`}>
-                                  {scoredRow.factors.valuation !== null ? scoredRow.factors.valuation.toFixed(0) : "—"}
-                                </span>
-                              </div>
-                            </div>
-                            <div className="min-w-0 flex-1">
-                              <span className="text-[10px] uppercase font-bold text-theme-text-muted block truncate">
-                                {language === "EN" ? "Valuation" : "Valoración"}
-                              </span>
-                              <span className={`text-[10px] font-mono font-bold ${getScoreColorClass(scoredRow.factors.valuation)} block truncate`}>
-                                {scoredRow.factors.valuation !== null 
-                                  ? (scoredRow.factors.valuation >= 75 
-                                      ? (language === "EN" ? "Cheap" : "Atractiva") 
-                                      : scoredRow.factors.valuation >= 50 
-                                      ? (language === "EN" ? "Fair" : "Razonable") 
-                                      : scoredRow.factors.valuation >= 35 
-                                      ? (language === "EN" ? "Premium" : "Exigente") 
-                                      : (language === "EN" ? "Expensive" : "Cara")) 
-                                  : "—"}
-                              </span>
-                            </div>
-                          </div>
+                            );
+                          })}
                         </div>
                       </div>
                     )}

@@ -24,14 +24,14 @@ const STRATEGIES: Record<string, Spec> = {
     titleES: "Portafolio Equilibrado Todo-Terreno",
     descEN: "Multi-sector allocation balancing growth, quality, stability and valuation (Diluted EPS CAGR > 15%).",
     descES: "Diversificación multisectorial equilibrando crecimiento, calidad, estabilidad y valoración (CAGR BPA diluido > 15 %).",
-    rank: [["eps_cagr", 0.2, "up"], ["revenue_cagr", 0.1, "up"], ["roic", 0.2, "up"], ["operating_margin", 0.1, "up"], ["beta", 0.1, "down"], ["rev_growth_vol", 0.1, "down"], ["forward_pe", 0.1, "down"], ["fcf_yield", 0.1, "up"]],
+    rank: [["eps_cagr", 0.2, "up"], ["revenue_cagr", 0.1, "up"], ["roic", 0.2, "up"], ["operating_margin", 0.1, "up"], ["beta", 0.1, "down"], ["rev_downside", 0.1, "down"], ["forward_pe", 0.1, "down"], ["fcf_yield", 0.1, "up"]],
   },
   compounders: {
     titleEN: "High-Quality Compounders & Wide Moats",
     titleES: "Compounders de Alta Calidad & Fosos Defensivos",
     descEN: "Market leaders with high ROIC, durable margins and Diluted EPS CAGR > 15%.",
     descES: "Líderes con ROIC alto, márgenes duraderos y CAGR de BPA diluido superior al 15 %.",
-    rank: [["roic", 0.35, "up"], ["operating_margin", 0.2, "up"], ["gross_margin", 0.1, "up"], ["eps_cagr", 0.2, "up"], ["fcf_conversion", 0.15, "up"]],
+    rank: [["roic", 0.35, "up"], ["operating_margin", 0.2, "up"], ["gross_margin", 0.1, "up"], ["eps_cagr", 0.2, "up"], ["fcf_margin", 0.15, "up"]],
   },
   hypergrowth: {
     titleEN: "Hyper-Growth & AI Leaders (> $20B Large-Cap)",
@@ -52,14 +52,14 @@ const STRATEGIES: Record<string, Spec> = {
     titleES: "Estilo Buffett - Negocios Extraordinarios a Precio Justo",
     descEN: "High returns on capital, strong free cash flow, stable margins and fair prices (Diluted EPS CAGR > 15%).",
     descES: "Alto retorno sobre el capital, flujo de caja libre, márgenes estables y precio justo (CAGR BPA diluido > 15 %).",
-    rank: [["roic", 0.3, "up"], ["fcf_yield", 0.2, "up"], ["margin_vol", 0.15, "down"], ["interest_cov", 0.1, "up"], ["forward_pe", 0.15, "down"], ["beta", 0.1, "down"]],
+    rank: [["roic", 0.3, "up"], ["fcf_yield", 0.2, "up"], ["margin_downside", 0.15, "down"], ["interest_cov", 0.1, "up"], ["forward_pe", 0.15, "down"], ["beta", 0.1, "down"]],
   },
   dividends: {
     titleEN: "Dividend Growth & Defensive Champions",
     titleES: "Dividendos Crecientes & Campeones Defensivos",
     descEN: "Dividend payers with growing earnings (Diluted EPS CAGR > 15%), low volatility and covered payouts.",
     descES: "Empresas con dividendo, beneficios crecientes (CAGR BPA diluido > 15 %), baja volatilidad y pago cubierto.",
-    rank: [["div_yield", 0.35, "up"], ["eps_cagr", 0.2, "up"], ["beta", 0.15, "down"], ["fcf_conversion", 0.15, "up"], ["interest_cov", 0.15, "up"]],
+    rank: [["div_yield", 0.35, "up"], ["eps_cagr", 0.2, "up"], ["beta", 0.15, "down"], ["fcf_margin", 0.15, "up"], ["interest_cov", 0.15, "up"]],
     // Solo empresas que pagan dividendo
     require: (r) => (r.quote?.divYield ?? 0) > 0,
   },

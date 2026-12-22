@@ -1,11 +1,13 @@
+import { DebtBrakeMark, HealthMetricsTooltip } from "./HealthParts";
+import { scoreBadgeClass, scoreHex, scoreTextClass } from "../utils/scoreScale";
 import React, { useState, useEffect, useMemo } from "react";
 import { onAppRefresh } from "../lib/appRefresh";
 import { fetchFinancialsForTickers } from "../utils/financialsCache";
 import { isUsQuoteWindow } from "../utils/market";
 import { Plus, Trash2, Search, Eye, AlertCircle, RefreshCw, DollarSign, Scale, BarChart3, HeartPulse, FileText } from "lucide-react";
-import { getRawFeatures, overrideFeaturesWithFinancials } from "../utils/engine";
+import { getRawFeatures, completeFeatures } from "../utils/engine";
 import { getStockScore } from "../utils/stockScoresMatrix";
-import { getTickerSector, CompanyLogo, HealthMetricsTooltip, getDividendPerShare } from "./HoldingsTable";
+import { getTickerSector, CompanyLogo, getDividendPerShare } from "./HoldingsTable";
 import { usePhone } from "../lib/useMediaQuery";
 import { typeLabel } from "../utils/i18nLabels";
 import { ScoreRing, StockRow, SwipeRow, money, pct, toneOf } from "./mobile/Lists";
@@ -77,7 +79,7 @@ export default function WatchlistDashboard({
       placeholder: "Search ticker (e.g. TSLA, NFLX, AAPL)...",
       colSymbol: "Ticker",
       colName: "Company",
-      colScore: "Score Global",
+      colScore: "Health",
       colPrice: "Price",
       colChg: "Change",
       colChgPct: "Change %",
@@ -100,7 +102,7 @@ export default function WatchlistDashboard({
       placeholder: "Buscar ticker (ej. TSLA, NFLX, AAPL)...",
       colSymbol: "Ticker",
       colName: "Compañía",
-      colScore: "Score Global",
+      colScore: "Salud",
       colPrice: "Precio",
       colChg: "Variación",
       colChgPct: "Variación %",
@@ -342,12 +344,7 @@ export default function WatchlistDashboard({
         const unified = getStockScore(sym, sector, item.name);
         const finData = financialsMap[sym];
 
-        let raw = { ...getRawFeatures(sym, item.name, sector) };
-        if (finData) {
-          raw = overrideFeaturesWithFinancials(raw, finData);
-        }
-        if (raw.trailing_pe == null && item.pe != null && item.pe > 0) raw.trailing_pe = item.pe;
-        if (raw.forward_pe == null && item.fwdPe != null && item.fwdPe > 0) raw.forward_pe = item.fwdPe;
+        const raw = completeFeatures(getRawFeatures(sym, item.name, sector), finData, item);
 
         fullMap[sym] = {
           symbol: unified.symbol,
@@ -359,6 +356,7 @@ export default function WatchlistDashboard({
           type: unified.type,
           valuationMethod: unified.valuationMethod,
           note: unified.note,
+          debtBrake: unified.debtBrake ?? null,
           sub: unified.subscores || {},
           raw,
         };
@@ -374,13 +372,7 @@ export default function WatchlistDashboard({
         const unified = getStockScore(sym, sector, pos.name);
         const finData = financialsMap[sym];
 
-        let raw = { ...getRawFeatures(sym, pos.name, sector) };
-        if (finData) {
-          raw = overrideFeaturesWithFinancials(raw, finData);
-        }
-        if (raw.trailing_pe == null && pos.pe != null && pos.pe > 0) raw.trailing_pe = pos.pe;
-        if (raw.forward_pe == null && pos.fwdPe != null && pos.fwdPe > 0) raw.forward_pe = pos.fwdPe;
-        if (raw.ev_ebitda == null && pos.evEbitda != null && pos.evEbitda > 0) raw.ev_ebitda = pos.evEbitda;
+        const raw = completeFeatures(getRawFeatures(sym, pos.name, sector), finData, pos);
 
         fullMap[sym] = {
           symbol: unified.symbol,
@@ -392,6 +384,7 @@ export default function WatchlistDashboard({
           type: unified.type,
           valuationMethod: unified.valuationMethod,
           note: unified.note,
+          debtBrake: unified.debtBrake ?? null,
           sub: unified.subscores || {},
           raw,
         };
@@ -400,23 +393,6 @@ export default function WatchlistDashboard({
     
     return fullMap;
   }, [items, portfolioPositions, financialsMap, scoreV]);
-
-  const getScoreColorClass = (score: number | null) => {
-    if (score === null) return "text-slate-500";
-    if (score >= 75) return "text-emerald-400";
-    if (score >= 50) return "text-blue-400";
-    if (score >= 35) return "text-amber-400";
-    return "text-rose-400";
-  };
-
-
-  const getScoreBgClass = (score: number | null) => {
-    if (score === null) return "bg-slate-900 text-slate-500 border-slate-800";
-    if (score >= 75) return "bg-emerald-500/10 text-emerald-400 border-emerald-500/20";
-    if (score >= 50) return "bg-blue-500/10 text-blue-400 border-blue-500/20";
-    if (score >= 35) return "bg-amber-500/10 text-amber-400 border-amber-500/20";
-    return "bg-rose-500/10 text-rose-400 border-rose-500/20";
-  };
 
   const handleSelectResult = (result: SearchResult) => {
     const uppercaseTicker = result.symbol.toUpperCase();
@@ -674,7 +650,10 @@ export default function WatchlistDashboard({
                         <th className="py-4 px-3 md:px-6 text-center w-24">{language === "ES" ? "Crecimiento" : "Growth"}</th>
                         <th className="py-4 px-3 md:px-6 text-center w-24">{language === "ES" ? "Calidad" : "Quality"}</th>
                         <th className="py-4 px-3 md:px-6 text-center w-24">{language === "ES" ? "Estabilidad" : "Stability"}</th>
-                        <th className="py-4 px-3 md:px-6 text-center w-24">{language === "ES" ? "Valoración" : "Valuation"}</th>
+                        <th className="py-4 px-3 md:px-6 text-center w-24 col-note">
+                      {language === "ES" ? "Valoración" : "Valuation"}
+                      <small>{language === "ES" ? "nota aparte" : "separate"}</small>
+                    </th>
                       </>
                     )}
                     <th className="py-4 px-6 text-center w-24">{t.colActions}</th>
@@ -704,9 +683,10 @@ export default function WatchlistDashboard({
                         </td>
                         <td className="py-4 px-6 text-slate-400 font-sans">{item.name}</td>
                         <td className="py-4 px-6 text-center">
-                          <span className={`inline-flex items-center justify-center px-3 py-1 rounded-xl text-xs font-black border font-mono ${getScoreBgClass(score)}`}>
-                            {score !== null ? `${score.toFixed(1)}` : "—"}
+                          <span className={`inline-flex items-center justify-center px-3 py-1 rounded-xl text-xs font-black border font-mono ${scoreBadgeClass(score)}`}>
+                            {score !== null ? score.toFixed(0) : "—"}
                           </span>
+                          <DebtBrakeMark brake={scoredRow?.debtBrake} language={language} />
                         </td>
                         {viewMode === "prices" ? (
                           <>
@@ -740,23 +720,18 @@ export default function WatchlistDashboard({
                             <td className="py-2.5 px-3 md:px-6 text-center group relative cursor-help">
                               <HealthMetricsTooltip 
                                 title={language === "ES" ? "Crecimiento" : "Growth"}
-                                metrics={[
-                                  {key: "revenue_cagr", label: "Revenue CAGR", suffix: "%"},
-                                  {key: "eps_cagr", label: "EPS CAGR", suffix: "%"},
-                                  {key: "fcf_cagr", label: "Operating Cash Flow CAGR", suffix: "%"},
-                                ]}
+                                factor="growth"
                                 raw={scoredRow?.raw}
                                 language={language}
                                 placement={tooltipPlacement}
                               />
                               <div className="flex flex-col items-center">
-                                <span className={`text-xs font-bold ${getScoreColorClass(scoredRow?.factors?.growth ?? null)}`}>
+                                <span className={`text-xs font-bold ${scoreTextClass(scoredRow?.factors?.growth ?? null)}`}>
                                   {typeof scoredRow?.factors?.growth === "number" ? scoredRow.factors.growth.toFixed(0) : "—"}
                                 </span>
                                 <div className="w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
                                   <div 
-                                    className="bg-emerald-500 h-full rounded-full" 
-                                    style={{ width: `${scoredRow?.factors?.growth ?? 0}%` }}
+                                    className="h-full rounded-full" style={{ width: `${scoredRow?.factors?.growth ?? 0}%`, backgroundColor: scoreHex(scoredRow?.factors?.growth) }}
                                   />
                                 </div>
                               </div>
@@ -764,24 +739,18 @@ export default function WatchlistDashboard({
                             <td className="py-2.5 px-3 md:px-6 text-center group relative cursor-help">
                               <HealthMetricsTooltip 
                                 title={language === "ES" ? "Calidad" : "Quality"}
-                                metrics={[
-                                  {key: "roic", label: "ROIC", suffix: "%"},
-                                  {key: "gross_margin", label: "Gross Margin", suffix: "%"},
-                                  {key: "operating_margin", label: "Oper. Margin", suffix: "%"},
-                                  {key: "fcf_conversion", label: "FCF Conversion", suffix: "%"},
-                                ]}
+                                factor="quality"
                                 raw={scoredRow?.raw}
                                 language={language}
                                 placement={tooltipPlacement}
                               />
                               <div className="flex flex-col items-center">
-                                <span className={`text-xs font-bold ${getScoreColorClass(scoredRow?.factors?.quality ?? null)}`}>
+                                <span className={`text-xs font-bold ${scoreTextClass(scoredRow?.factors?.quality ?? null)}`}>
                                   {typeof scoredRow?.factors?.quality === "number" ? scoredRow.factors.quality.toFixed(0) : "—"}
                                 </span>
                                 <div className="w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
                                   <div 
-                                    className="bg-blue-500 h-full rounded-full" 
-                                    style={{ width: `${scoredRow?.factors?.quality ?? 0}%` }}
+                                    className="h-full rounded-full" style={{ width: `${scoredRow?.factors?.quality ?? 0}%`, backgroundColor: scoreHex(scoredRow?.factors?.quality) }}
                                   />
                                 </div>
                               </div>
@@ -789,49 +758,37 @@ export default function WatchlistDashboard({
                             <td className="py-2.5 px-3 md:px-6 text-center group relative cursor-help">
                               <HealthMetricsTooltip 
                                 title={language === "ES" ? "Estabilidad" : "Stability"}
-                                metrics={[
-                                  {key: "beta", label: "Beta"},
-                                  {key: "rev_growth_vol", label: "Rev Volatility", suffix: "%"},
-                                  {key: "margin_vol", label: "Margin Volatility", suffix: "%"},
-                                  {key: "interest_cov", label: "Interest Cov.", suffix: "x"},
-                                ]}
+                                factor="stability"
                                 raw={scoredRow?.raw}
                                 language={language}
                                 placement={tooltipPlacement}
                               />
                               <div className="flex flex-col items-center">
-                                <span className={`text-xs font-bold ${getScoreColorClass(scoredRow?.factors?.stability ?? null)}`}>
+                                <span className={`text-xs font-bold ${scoreTextClass(scoredRow?.factors?.stability ?? null)}`}>
                                   {typeof scoredRow?.factors?.stability === "number" ? scoredRow.factors.stability.toFixed(0) : "—"}
                                 </span>
                                 <div className="w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
                                   <div 
-                                    className="bg-amber-500 h-full rounded-full" 
-                                    style={{ width: `${scoredRow?.factors?.stability ?? 0}%` }}
+                                    className="h-full rounded-full" style={{ width: `${scoredRow?.factors?.stability ?? 0}%`, backgroundColor: scoreHex(scoredRow?.factors?.stability) }}
                                   />
                                 </div>
                               </div>
                             </td>
-                            <td className="py-2.5 px-3 md:px-6 text-center group relative cursor-help">
+                            <td className="py-2.5 px-3 md:px-6 text-center group relative cursor-help col-note">
                               <HealthMetricsTooltip 
                                 title={language === "ES" ? "Valoración" : "Valuation"}
-                                metrics={[
-                                  {key: "trailing_pe", label: "Trailing P/E", suffix: "x"},
-                                  {key: "forward_pe", label: "Forward P/E", suffix: "x"},
-                                  {key: "ev_ebitda", label: "EV/EBITDA", suffix: "x"},
-                                  {key: "fcf_yield", label: "FCF Yield", suffix: "%"},
-                                ]}
+                                factor="valuation"
                                 raw={scoredRow?.raw}
                                 language={language}
                                 placement={tooltipPlacement}
                               />
                               <div className="flex flex-col items-center">
-                                <span className={`text-xs font-bold ${getScoreColorClass(scoredRow?.factors?.valuation ?? null)}`}>
+                                <span className={`text-xs font-bold ${scoreTextClass(scoredRow?.factors?.valuation ?? null)}`}>
                                   {typeof scoredRow?.factors?.valuation === "number" ? scoredRow.factors.valuation.toFixed(0) : "—"}
                                 </span>
                                 <div className="w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
                                   <div 
-                                    className="bg-purple-500 h-full rounded-full" 
-                                    style={{ width: `${scoredRow?.factors?.valuation ?? 0}%` }}
+                                    className="h-full rounded-full" style={{ width: `${scoredRow?.factors?.valuation ?? 0}%`, backgroundColor: scoreHex(scoredRow?.factors?.valuation) }}
                                   />
                                 </div>
                               </div>

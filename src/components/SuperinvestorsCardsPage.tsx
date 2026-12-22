@@ -1,3 +1,4 @@
+import { scoreHex } from "../utils/scoreScale";
 import React from "react";
 import { motion } from "motion/react";
 import { SUPERINVESTORS } from "../superinvestors";
@@ -50,24 +51,12 @@ function ScoreDonut({
   strokeWidth?: number;
   title?: string;
 }) {
-  const roundedScore = Math.ceil(score || 0);
+  const roundedScore = Math.round(score || 0);
   const radius = (size - strokeWidth * 2) / 2;
   const circumference = 2 * Math.PI * radius;
   const safeScore = Math.min(100, Math.max(0, roundedScore));
   const strokeDashoffset = circumference - (safeScore / 100) * circumference;
-  const color =
-    colorHex ||
-    (roundedScore >= 80
-      ? "#34d399"
-      : roundedScore >= 72
-      ? "#10b981"
-      : roundedScore >= 64
-      ? "#14b8a6"
-      : roundedScore >= 55
-      ? "#38bdf8"
-      : roundedScore >= 45
-      ? "#fbbf24"
-      : "#f43f5e");
+  const color = colorHex || scoreHex(roundedScore);
 
   return (
     <div
@@ -215,8 +204,8 @@ export default function SuperinvestorsCardsPage({ onSelect, language, theme }: S
             dailyPnLPercent: 0,
             score: sc?.score ?? 60,
             grade: sc?.grade ?? "B",
-            labelEN: sc?.labelEN ?? "Balanced",
-            labelES: sc?.labelES ?? "Equilibrado",
+            labelEN: sc?.labelEN ?? "Solid",
+            labelES: sc?.labelES ?? "Bien",
             dominantType: sc?.dominantType ?? "Compounder",
           };
         });
@@ -331,14 +320,14 @@ export default function SuperinvestorsCardsPage({ onSelect, language, theme }: S
 
             const s = stats ? stats[key] : null;
             const scoreInfo: SuperinvestorScoreInfo = SUPERINVESTOR_SCORES[key] || {
-              score: s?.score ?? 60,
+              score: s?.score ?? 50,
               grade: (s?.grade as any) ?? "B",
-              labelEN: s?.labelEN ?? "Balanced",
-              labelES: s?.labelES ?? "Equilibrado",
+              labelEN: s?.labelEN ?? "Solid",
+              labelES: s?.labelES ?? "Bien",
               badgeBg: "bg-blue-500/10",
               badgeBorder: "border-blue-500/30",
               badgeText: "text-blue-400",
-              colorHex: "#38bdf8",
+              colorHex: scoreHex(s?.score ?? 50),
               dominantType: s?.dominantType ?? "Compounder",
               topDrivers: [],
             };
@@ -574,14 +563,14 @@ export default function SuperinvestorsCardsPage({ onSelect, language, theme }: S
 
                 const s = stats ? stats[key] : null;
                 const scoreInfo: SuperinvestorScoreInfo = SUPERINVESTOR_SCORES[key] || {
-                  score: s?.score ?? 60,
+                  score: s?.score ?? 50,
                   grade: (s?.grade as any) ?? "B",
-                  labelEN: s?.labelEN ?? "Balanced",
-                  labelES: s?.labelES ?? "Equilibrado",
+                  labelEN: s?.labelEN ?? "Solid",
+                  labelES: s?.labelES ?? "Bien",
                   badgeBg: "bg-blue-500/10",
                   badgeBorder: "border-blue-500/30",
                   badgeText: "text-blue-400",
-                  colorHex: "#38bdf8",
+                  colorHex: scoreHex(s?.score ?? 50),
                   dominantType: s?.dominantType ?? "Compounder",
                   topDrivers: [],
                 };

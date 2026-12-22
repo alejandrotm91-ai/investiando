@@ -252,7 +252,7 @@ export function lookThrough(holdings: { ticker: string | null; name: string; pct
 
   // Score de salud de cada empresa cubierta (misma comparación por sector que Holdings → Health)
   const rows: RawFeatures[] = covered.map(({ b }) => ({ symbol: b.symbol, name: b.quote?.name || b.symbol, sector: b.sector || "", ...b.metrics, ...(b.flags || {}) }));
-  const scored = new Map(buildScores(rows, "zscore").map((r) => [r.symbol.toUpperCase(), r]));
+  const scored = new Map(buildScores(rows).map((r) => [r.symbol.toUpperCase(), r]));
 
   const W = (f: (b: BenchmarkRow) => number | null | undefined) => covered.map(({ h, b }) => ({ w: h.pct, v: f(b) }));
   const coveredSet = new Set(covered.map((x) => x.h));

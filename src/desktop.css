@@ -322,8 +322,13 @@ button[aria-selected="true"] > .dk-cmd-go { opacity: 1; }
   .dk-foot { padding: 18px 32px !important; border-color: var(--m-line) !important; background: none !important; font: 400 12.5px/1.4 "Inter", sans-serif !important; letter-spacing: 0 !important; text-transform: none !important; color: var(--m-soft) !important; }
 
   /* ---------- tablas: el color va en la cifra, sin cajitas ---------- */
-  :where(main, .m-sheet, .dk-sheet) table td span:is([class*="bg-emerald-500/1"], [class*="bg-rose-500/1"]) { padding-inline: 0 !important; border-color: transparent !important; background: none !important; }
+  :where(main, .m-sheet, .dk-sheet) table td span:is([class*="bg-emerald-500/1"], [class*="bg-rose-500/1"]):not(.score-pill) { padding-inline: 0 !important; border-color: transparent !important; background: none !important; }
   :where(main, .m-sheet, .dk-sheet) table td span:is([class*="bg-emerald-500/1"], [class*="bg-rose-500/1"]) > svg { display: none !important; }
+  /* valoración: nota aparte de la salud (columna con fondo propio) */
+  :where(main) table :is(td, th).col-note { background: color-mix(in srgb, var(--m-fill) 55%, transparent) !important; }
+  :where(main) table td .h-1.bg-slate-950 { background: var(--m-fill) !important; }
+  :where(main) table td.col-note .h-1.bg-slate-950 { background: color-mix(in srgb, var(--m-soft) 26%, transparent) !important; }
+  :where(main) table th.col-note small { display: block; margin-top: 2px; font-size: 11px !important; font-weight: 400 !important; color: var(--m-soft) !important; }
   #holdings-table-card { padding: 8px 18px 14px !important; background: var(--m-surface) !important; border-color: var(--m-line) !important; }
   #holdings-table-card :is(td, th) { border-left: 0 !important; border-right: 0 !important; }
   #holdings-table-card .font-display { font-family: "Inter", sans-serif !important; font-weight: 600 !important; letter-spacing: -0.01em !important; }

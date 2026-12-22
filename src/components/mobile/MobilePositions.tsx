@@ -1,3 +1,4 @@
+import { scoreTone } from "../../utils/scoreScale";
 import React, { useMemo, useState } from "react";
 import { ArrowUpRight, BrainCircuit, ChevronRight, Pencil } from "lucide-react";
 import type { Position } from "../../types";
@@ -103,7 +104,7 @@ export default function MobilePositions(p: Props) {
             <span className="mr-title"><b>{x.ticker}</b><i className="mr-type">{typeLabel(r?.type, p.language)}</i></span>
             <span className="mr-factors">
               {four.map(([l, s]) => (
-                <span key={l} data-tone={typeof s !== "number" ? "flat" : s >= 65 ? "up" : s >= 45 ? "mid" : "down"}>
+                <span key={l} data-tone={scoreTone(s)}>
                   <i style={{ transform: `scaleX(${(typeof s === "number" ? s : 0) / 100})` }} />
                   {l} {typeof s === "number" ? Math.round(s) : "—"}
                 </span>

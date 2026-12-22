@@ -1,10 +1,12 @@
+import { DebtBrakeMark, HealthMetricsTooltip } from "./HealthParts";
+import { scoreBadgeClass, scoreHex, scoreTextClass } from "../utils/scoreScale";
 import { typeLabel, typeTitle, recommendationLabel, countryLabel } from "../utils/i18nLabels";
 import { tickersKey } from "../utils/market";
 import React, { useState, useMemo, useEffect, useRef } from "react";
 import { getAnalystData } from "../utils/analystData";
 import { motion } from "motion/react";
 import { Position } from "../types";
-import { getRawFeatures, buildScores, overrideFeaturesWithFinancials } from "../utils/engine";
+import { getRawFeatures, buildScores, completeFeatures } from "../utils/engine";
 import { getStockScore, calculatePortfolioScoreFromMatrix, getFundScore } from "../utils/stockScoresMatrix";
 import { useScoreBenchmarks } from "../utils/useScoreBenchmarks";
 import { fetchEtf, type EtfLookThrough } from "../utils/etf";
@@ -386,54 +388,8 @@ interface HoldingsTableProps {
   onOpenTicker?: (ticker: string) => void;
 }
 
-export const HealthMetricsTooltip = ({
-  title,
-  metrics,
-  raw,
-  language,
-  placement = "top",
-  align = "center"
-}: {
-  title: string,
-  metrics: {key: string, label: string, suffix?: string}[],
-  raw?: any,
-  language: string,
-  placement?: "top" | "bottom"
-  // "right": anclado al borde derecho de la celda (columnas junto al borde de la tabla, para no desbordarla)
-  align?: "center" | "right"
-}) => {
-  if (!raw) return null;
-  const isBottom = placement === "bottom";
-
-  return (
-    <div className={`health-metrics-tooltip absolute z-[100] invisible group-hover:visible opacity-0 group-hover:opacity-100 transition-all duration-200 ${align === "right" ? "right-0" : "left-1/2 -translate-x-1/2"} w-48 border rounded-xl p-3 text-left pointer-events-none ${
-      isBottom ? "top-full mt-2" : "bottom-full mb-2"
-    }`}>
-      <div className="tooltip-title text-[10px] font-bold uppercase mb-2 border-b pb-1.5">{title} Assumptions</div>
-      <div className="space-y-1.5">
-        {metrics.map(m => (
-          <div key={m.key} className="flex justify-between items-center gap-2">
-            <span className="tooltip-label text-[10px] truncate">{m.label}</span>
-            <span className="tooltip-val text-[10px] font-mono font-bold shrink-0">
-              {raw[m.key] !== undefined && raw[m.key] !== null
-                ? `${typeof raw[m.key] === "number" ? raw[m.key].toFixed(1) : raw[m.key]}${m.suffix || ""}`
-                : "—"}
-            </span>
-          </div>
-        ))}
-      </div>
-      <div className={`absolute ${align === "right" ? "right-6" : "left-1/2 -translate-x-1/2"} border-[5px] border-transparent ${
-        isBottom
-          ? "arrow-top bottom-full -mb-[1px]"
-          : "arrow-bottom top-full -mt-[1px]"
-      }`} />
-    </div>
-  );
-};
-
-
 const ScoreDonut = ({ score, label, colorClass }: { score: number, label: string, colorClass: string }) => {
-  const displayScore = Math.ceil(score || 0);
+  const displayScore = Math.round(score || 0);
   const radius = 24;
   const circumference = 2 * Math.PI * radius;
   const strokeDashoffset = circumference - (Math.max(0, Math.min(100, displayScore)) / 100) * circumference;
@@ -1391,28 +1347,15 @@ export default function HoldingsTable({
       const unified = getStockScore(sym, sector, pos.name);
       const finData = effectiveFinancialsMap[pos.ticker] || effectiveFinancialsMap[sym];
 
-      let raw = { ...getRawFeatures(pos.ticker, pos.name, sector) };
-      if (finData) {
-        raw = overrideFeaturesWithFinancials(raw, finData);
-      }
-      // Múltiplos de la posición solo si la referencia no los trae (así la empresa y sus comparables
-      // se miden con la misma fuente)
-      if (raw.trailing_pe == null && pos.pe != null && pos.pe > 0) raw.trailing_pe = pos.pe;
-      if (raw.forward_pe == null && pos.fwdPe != null && pos.fwdPe > 0) raw.forward_pe = pos.fwdPe;
-      if (raw.ev_ebitda == null && pos.evEbitda != null && pos.evEbitda > 0) raw.ev_ebitda = pos.evEbitda;
+      const raw = completeFeatures(getRawFeatures(pos.ticker, pos.name, sector), finData, pos);
 
       let rowScores: any = unified.strategyScores;
       let rowFactors: any = unified.factors;
       let profile: any = unified;
 
-      const finMap: Record<string, any> = {};
-      if (finData) {
-        finMap[sym] = finData;
-      }
-
       // ETF y fondos: score mirando a través de su cartera (registrado al cargar el fondo, utils/etf.ts)
       const fundScore = getFundScore(sym);
-      const scoredList = fundScore ? [] : buildScores([raw], "zscore", finMap);
+      const scoredList = fundScore ? [] : buildScores([raw]);
       if (fundScore) {
         rowScores = fundScore.strategyScores;
         rowFactors = fundScore.factors;
@@ -1439,6 +1382,7 @@ export default function HoldingsTable({
         type: profile.type,
         valuationMethod: profile.valuationMethod,
         note: profile.note,
+        debtBrake: profile.debtBrake ?? null,
         sub: profile.subscores || {},
         raw,
       });
@@ -1497,22 +1441,6 @@ export default function HoldingsTable({
   const portfolioWeightedScore = portfolioHealth.score;
   const portfolioWeightedType = portfolioHealth.dominantType;
   const portfolioWeightedFactors = portfolioHealth.factors;
-
-  const getScoreColorClass = (score: number | null) => {
-    if (score === null) return "text-slate-500";
-    if (score >= 75) return "text-emerald-400 font-bold";
-    if (score >= 50) return "text-blue-400 font-semibold";
-    if (score >= 35) return "text-amber-400";
-    return "text-rose-400";
-  };
-
-  const getScoreBgClass = (score: number | null) => {
-    if (score === null) return "bg-slate-900 text-slate-500 border-slate-800";
-    if (score >= 75) return "bg-emerald-500/10 text-emerald-400 border-emerald-500/20";
-    if (score >= 50) return "bg-blue-500/10 text-blue-400 border-blue-500/20";
-    if (score >= 35) return "bg-amber-500/10 text-amber-400 border-amber-500/20";
-    return "bg-rose-500/10 text-rose-400 border-rose-500/20";
-  };
 
   const marginPositions = useMemo(() => sortedPositions.filter(p => p.isMargin && !p.isCash), [sortedPositions]);
   const grossMarginCostBasis = useMemo(() => marginPositions.reduce((sum, p) => sum + (p.shares * p.avgCost), 0), [marginPositions]);
@@ -2547,7 +2475,7 @@ export default function HoldingsTable({
           <div className="flex flex-col items-center xl:items-start gap-2 xl:w-1/4">
             <span className="text-xs text-slate-500 uppercase font-bold tracking-wider">{language === "EN" ? "Portfolio Health" : "Salud del Portafolio"}</span>
             <div className="flex items-center gap-4">
-              <div className={`flex items-center justify-center w-16 h-16 rounded-full ${getScoreBgClass(portfolioWeightedScore)} border-[3px]`}>
+              <div className={`flex items-center justify-center w-16 h-16 rounded-full ${scoreBadgeClass(portfolioWeightedScore)} border-[3px]`}>
                 <span className="text-2xl font-black">{portfolioWeightedScore.toFixed(0)}</span>
               </div>
               <div className="flex flex-col">
@@ -2561,10 +2489,10 @@ export default function HoldingsTable({
           </div>
 
           <div className="flex items-center justify-center gap-4 sm:gap-6 md:gap-10 flex-1">
-             <ScoreDonut score={portfolioWeightedFactors.growth} label={language === "EN" ? "Growth" : "Crecimiento"} colorClass={getScoreColorClass(portfolioWeightedFactors.growth)} />
-             <ScoreDonut score={portfolioWeightedFactors.quality} label={language === "EN" ? "Quality" : "Calidad"} colorClass={getScoreColorClass(portfolioWeightedFactors.quality)} />
-             <ScoreDonut score={portfolioWeightedFactors.stability} label={language === "EN" ? "Stability" : "Estabilidad"} colorClass={getScoreColorClass(portfolioWeightedFactors.stability)} />
-             <ScoreDonut score={portfolioWeightedFactors.valuation} label={language === "EN" ? "Valuation" : "Valoración"} colorClass={getScoreColorClass(portfolioWeightedFactors.valuation)} />
+             <ScoreDonut score={portfolioWeightedFactors.growth} label={language === "EN" ? "Growth" : "Crecimiento"} colorClass={scoreTextClass(portfolioWeightedFactors.growth)} />
+             <ScoreDonut score={portfolioWeightedFactors.quality} label={language === "EN" ? "Quality" : "Calidad"} colorClass={scoreTextClass(portfolioWeightedFactors.quality)} />
+             <ScoreDonut score={portfolioWeightedFactors.stability} label={language === "EN" ? "Stability" : "Estabilidad"} colorClass={scoreTextClass(portfolioWeightedFactors.stability)} />
+             <ScoreDonut score={portfolioWeightedFactors.valuation} label={language === "EN" ? "Valuation (separate)" : "Valoración (aparte)"} colorClass={scoreTextClass(portfolioWeightedFactors.valuation)} />
           </div>
           <div className="hidden xl:block xl:w-1/4"></div>
         </div>
@@ -2716,13 +2644,16 @@ export default function HoldingsTable({
                   </>
                 ) : (
                   <>
-                    <th className="py-2 px-1 md:px-1.5 2xl:px-2 text-center">Score</th>
+                    <th className="py-2 px-1 md:px-1.5 2xl:px-2 text-center">{language === "ES" ? "Salud" : "Health"}</th>
                     <th className="py-2 px-1 md:px-1.5 2xl:px-2 text-center">{language === "ES" ? "Crecimiento" : "Growth"}</th>
                     <th className="py-2 px-1 md:px-1.5 2xl:px-2 text-center">{language === "ES" ? "Calidad" : "Quality"}</th>
                     <th className="py-2 px-1 md:px-1.5 2xl:px-2 text-center">{language === "ES" ? "Estabilidad" : "Stability"}</th>
-                    <th className="py-2 px-1 md:px-1.5 2xl:px-2 text-center">{language === "ES" ? "Valoración" : "Valuation"}</th>
+                    <th className="py-2 px-1 md:px-1.5 2xl:px-2 text-center border-l border-slate-700/50 col-note">
+                      {language === "ES" ? "Valoración" : "Valuation"}
+                      <small>{language === "ES" ? "nota aparte" : "separate"}</small>
+                    </th>
                     <th className="py-2 px-1 md:px-1.5 2xl:px-2 text-left">{language === "ES" ? "Tipo" : "Type"}</th>
-                    {stackTh("200d MA", "50d MA", "py-2 px-1 md:px-1.5 2xl:px-2 text-center hidden xl:table-cell")}
+                    {stackTh(language === "EN" ? "200d MA" : "Media 200d", language === "EN" ? "50d MA" : "Media 50d", "py-2 px-1 md:px-1.5 2xl:px-2 text-center hidden xl:table-cell")}
                   </>
                 )}
               </tr>
@@ -2993,32 +2924,28 @@ export default function HoldingsTable({
                       <>
                         {/* Score */}
                         <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-center">
-                          <span className={`inline-block px-2 py-1 rounded text-xs font-black ${getScoreBgClass(scoredRow?.scores?.balanced ?? null)}`}>
+                          <span className={`inline-block px-2 py-1 rounded text-xs font-black ${scoreBadgeClass(scoredRow?.scores?.balanced ?? null)}`}>
                             {typeof scoredRow?.scores?.balanced === "number" ? scoredRow.scores.balanced.toFixed(0) : "—"}
                           </span>
+                          <DebtBrakeMark brake={scoredRow?.debtBrake} language={language} />
                         </td>
 
                         {/* Growth */}
                         <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-center group relative cursor-help">
                           <HealthMetricsTooltip
                             title={language === "ES" ? "Crecimiento" : "Growth"}
-                            metrics={[
-                              {key: "revenue_cagr", label: "Revenue CAGR", suffix: "%"},
-                              {key: "eps_cagr", label: "EPS CAGR", suffix: "%"},
-                              {key: "fcf_cagr", label: "Operating Cash Flow CAGR", suffix: "%"},
-                            ]}
+                            factor="growth"
                             raw={scoredRow?.raw}
                             language={language}
                             placement={tooltipPlacement}
                           />
                           <div className="flex flex-col items-center">
-                            <span className={`text-xs font-bold ${getScoreColorClass(scoredRow?.factors?.growth ?? null)}`}>
+                            <span className={`text-xs font-bold ${scoreTextClass(scoredRow?.factors?.growth ?? null)}`}>
                               {typeof scoredRow?.factors?.growth === "number" ? scoredRow.factors.growth.toFixed(0) : "—"}
                             </span>
                             <div className="w-9 xl:w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
                               <div
-                                className="bg-emerald-500 h-full rounded-full"
-                                style={{ width: `${scoredRow?.factors?.growth ?? 0}%` }}
+                                className="h-full rounded-full" style={{ width: `${scoredRow?.factors?.growth ?? 0}%`, backgroundColor: scoreHex(scoredRow?.factors?.growth) }}
                               />
                             </div>
                           </div>
@@ -3028,24 +2955,18 @@ export default function HoldingsTable({
                         <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-center group relative cursor-help">
                           <HealthMetricsTooltip
                             title={language === "ES" ? "Calidad" : "Quality"}
-                            metrics={[
-                              {key: "roic", label: "ROIC", suffix: "%"},
-                              {key: "gross_margin", label: "Gross Margin", suffix: "%"},
-                              {key: "operating_margin", label: "Oper. Margin", suffix: "%"},
-                              {key: "fcf_conversion", label: "FCF Conversion", suffix: "%"},
-                            ]}
+                            factor="quality"
                             raw={scoredRow?.raw}
                             language={language}
                             placement={tooltipPlacement}
                           />
                           <div className="flex flex-col items-center">
-                            <span className={`text-xs font-bold ${getScoreColorClass(scoredRow?.factors?.quality ?? null)}`}>
+                            <span className={`text-xs font-bold ${scoreTextClass(scoredRow?.factors?.quality ?? null)}`}>
                               {typeof scoredRow?.factors?.quality === "number" ? scoredRow.factors.quality.toFixed(0) : "—"}
                             </span>
                             <div className="w-9 xl:w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
                               <div
-                                className="bg-blue-500 h-full rounded-full"
-                                style={{ width: `${scoredRow?.factors?.quality ?? 0}%` }}
+                                className="h-full rounded-full" style={{ width: `${scoredRow?.factors?.quality ?? 0}%`, backgroundColor: scoreHex(scoredRow?.factors?.quality) }}
                               />
                             </div>
                           </div>
@@ -3055,52 +2976,40 @@ export default function HoldingsTable({
                         <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-center group relative cursor-help">
                           <HealthMetricsTooltip
                             title={language === "ES" ? "Estabilidad" : "Stability"}
-                            metrics={[
-                              {key: "beta", label: "Beta"},
-                              {key: "rev_growth_vol", label: "Rev Volatility", suffix: "%"},
-                              {key: "margin_vol", label: "Margin Volatility", suffix: "%"},
-                              {key: "interest_cov", label: "Interest Cov.", suffix: "x"},
-                            ]}
+                            factor="stability"
                             raw={scoredRow?.raw}
                             language={language}
                             placement={tooltipPlacement}
                           />
                           <div className="flex flex-col items-center">
-                            <span className={`text-xs font-bold ${getScoreColorClass(scoredRow?.factors?.stability ?? null)}`}>
+                            <span className={`text-xs font-bold ${scoreTextClass(scoredRow?.factors?.stability ?? null)}`}>
                               {typeof scoredRow?.factors?.stability === "number" ? scoredRow.factors.stability.toFixed(0) : "—"}
                             </span>
                             <div className="w-9 xl:w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
                               <div
-                                className="bg-amber-500 h-full rounded-full"
-                                style={{ width: `${scoredRow?.factors?.stability ?? 0}%` }}
+                                className="h-full rounded-full" style={{ width: `${scoredRow?.factors?.stability ?? 0}%`, backgroundColor: scoreHex(scoredRow?.factors?.stability) }}
                               />
                             </div>
                           </div>
                         </td>
 
-                        {/* Valuation */}
-                        <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-center group relative cursor-help">
+                        {/* Valuation (nota aparte) */}
+                        <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-center border-l border-slate-700/50 group relative cursor-help col-note">
                           <HealthMetricsTooltip
                             title={language === "ES" ? "Valoración" : "Valuation"}
                             align="right"
-                            metrics={[
-                              {key: "trailing_pe", label: "Trailing P/E", suffix: "x"},
-                              {key: "forward_pe", label: "Forward P/E", suffix: "x"},
-                              {key: "ev_ebitda", label: "EV/EBITDA", suffix: "x"},
-                              {key: "fcf_yield", label: "FCF Yield", suffix: "%"},
-                            ]}
+                            factor="valuation"
                             raw={scoredRow?.raw}
                             language={language}
                             placement={tooltipPlacement}
                           />
                           <div className="flex flex-col items-center">
-                            <span className={`text-xs font-bold ${getScoreColorClass(scoredRow?.factors?.valuation ?? null)}`}>
+                            <span className={`text-xs font-bold ${scoreTextClass(scoredRow?.factors?.valuation ?? null)}`}>
                               {typeof scoredRow?.factors?.valuation === "number" ? scoredRow.factors.valuation.toFixed(0) : "—"}
                             </span>
                             <div className="w-9 xl:w-12 h-1 bg-slate-950 rounded-full overflow-hidden mt-1">
                               <div
-                                className="bg-rose-500 h-full rounded-full"
-                                style={{ width: `${scoredRow?.factors?.valuation ?? 0}%` }}
+                                className="h-full rounded-full" style={{ width: `${scoredRow?.factors?.valuation ?? 0}%`, backgroundColor: scoreHex(scoredRow?.factors?.valuation) }}
                               />
                             </div>
                           </div>
@@ -3238,7 +3147,7 @@ export default function HoldingsTable({
                       <span className="text-[10px] text-slate-400 uppercase font-semibold">
                         {language === "EN" ? "Portfolio Score" : "Score Portafolio"}:
                       </span>
-                      <span className={`inline-block px-2.5 py-0.5 rounded text-xs font-black ${getScoreBgClass(portfolioWeightedScore)}`}>
+                      <span className={`inline-block px-2.5 py-0.5 rounded text-xs font-black ${scoreBadgeClass(portfolioWeightedScore)}`}>
                         {portfolioWeightedScore.toFixed(0)}
                       </span>
                     </div>
@@ -3416,71 +3325,52 @@ export default function HoldingsTable({
                       <div className="text-center group relative cursor-help">
                         <HealthMetricsTooltip
                           title={language === "ES" ? "Crecimiento" : "Growth"}
-                          metrics={[
-                            {key: "revenue_cagr", label: "Revenue CAGR", suffix: "%"},
-                            {key: "eps_cagr", label: "EPS CAGR", suffix: "%"},
-                            {key: "fcf_cagr", label: "Operating Cash Flow CAGR", suffix: "%"},
-                          ]}
+                          factor="growth"
                           raw={cardScoredRow?.raw}
                           language={language}
                           placement={cardTooltipPlacement}
                         />
                         <p className="text-[9px] text-slate-500 uppercase font-semibold">{language === "ES" ? "CREC" : "GROWTH"}</p>
-                        <p className={`text-xs font-mono font-bold mt-0.5 ${getScoreColorClass(cardScoredRow?.factors?.growth ?? null)}`}>
+                        <p className={`text-xs font-mono font-bold mt-0.5 ${scoreTextClass(cardScoredRow?.factors?.growth ?? null)}`}>
                           {typeof cardScoredRow?.factors?.growth === "number" ? cardScoredRow.factors.growth.toFixed(0) : "—"}
                         </p>
                       </div>
                       <div className="text-center group relative cursor-help">
                         <HealthMetricsTooltip
                           title={language === "ES" ? "Calidad" : "Quality"}
-                          metrics={[
-                            {key: "roic", label: "ROIC", suffix: "%"},
-                            {key: "gross_margin", label: "Gross Margin", suffix: "%"},
-                            {key: "operating_margin", label: "Oper. Margin", suffix: "%"},
-                            {key: "fcf_conversion", label: "FCF Conversion", suffix: "%"},
-                          ]}
+                          factor="quality"
                           raw={cardScoredRow?.raw}
                           language={language}
                           placement={cardTooltipPlacement}
                         />
                         <p className="text-[9px] text-slate-500 uppercase font-semibold">{language === "ES" ? "CAL" : "QUALITY"}</p>
-                        <p className={`text-xs font-mono font-bold mt-0.5 ${getScoreColorClass(cardScoredRow?.factors?.quality ?? null)}`}>
+                        <p className={`text-xs font-mono font-bold mt-0.5 ${scoreTextClass(cardScoredRow?.factors?.quality ?? null)}`}>
                           {typeof cardScoredRow?.factors?.quality === "number" ? cardScoredRow.factors.quality.toFixed(0) : "—"}
                         </p>
                       </div>
                       <div className="text-center group relative cursor-help">
                         <HealthMetricsTooltip
                           title={language === "ES" ? "Estabilidad" : "Stability"}
-                          metrics={[
-                            {key: "beta", label: "Beta"},
-                            {key: "rev_growth_vol", label: "Rev Volatility", suffix: "%"},
-                            {key: "margin_vol", label: "Margin Volatility", suffix: "%"},
-                            {key: "interest_cov", label: "Interest Cov.", suffix: "x"},
-                          ]}
+                          factor="stability"
                           raw={cardScoredRow?.raw}
                           language={language}
                           placement={cardTooltipPlacement}
                         />
                         <p className="text-[9px] text-slate-500 uppercase font-semibold">{language === "ES" ? "EST" : "STABILITY"}</p>
-                        <p className={`text-xs font-mono font-bold mt-0.5 ${getScoreColorClass(cardScoredRow?.factors?.stability ?? null)}`}>
+                        <p className={`text-xs font-mono font-bold mt-0.5 ${scoreTextClass(cardScoredRow?.factors?.stability ?? null)}`}>
                           {typeof cardScoredRow?.factors?.stability === "number" ? cardScoredRow.factors.stability.toFixed(0) : "—"}
                         </p>
                       </div>
                       <div className="text-center group relative cursor-help">
                         <HealthMetricsTooltip
                           title={language === "ES" ? "Valoración" : "Valuation"}
-                          metrics={[
-                            {key: "trailing_pe", label: "Trailing P/E", suffix: "x"},
-                            {key: "forward_pe", label: "Forward P/E", suffix: "x"},
-                            {key: "ev_ebitda", label: "EV/EBITDA", suffix: "x"},
-                            {key: "fcf_yield", label: "FCF Yield", suffix: "%"},
-                          ]}
+                          factor="valuation"
                           raw={cardScoredRow?.raw}
                           language={language}
                           placement={cardTooltipPlacement}
                         />
                         <p className="text-[9px] text-slate-500 uppercase font-semibold">{language === "ES" ? "VAL" : "VALUATION"}</p>
-                        <p className={`text-xs font-mono font-bold mt-0.5 ${getScoreColorClass(cardScoredRow?.factors?.valuation ?? null)}`}>
+                        <p className={`text-xs font-mono font-bold mt-0.5 ${scoreTextClass(cardScoredRow?.factors?.valuation ?? null)}`}>
                           {typeof cardScoredRow?.factors?.valuation === "number" ? cardScoredRow.factors.valuation.toFixed(0) : "—"}
                         </p>
                       </div>
@@ -3573,9 +3463,10 @@ export default function HoldingsTable({
                       </div>
                       <div className="text-right flex-shrink-0">
                         <span className="text-[10px] text-slate-500 block uppercase font-semibold">Score</span>
-                        <span className={`inline-block px-2.5 py-0.5 mt-1 rounded text-xs font-black ${getScoreBgClass(cardScoredRow?.scores?.balanced ?? null)}`}>
+                        <span className={`inline-block px-2.5 py-0.5 mt-1 rounded text-xs font-black ${scoreBadgeClass(cardScoredRow?.scores?.balanced ?? null)}`}>
                           {typeof cardScoredRow?.scores?.balanced === "number" ? cardScoredRow.scores.balanced.toFixed(0) : "—"}
                         </span>
+                        <DebtBrakeMark brake={cardScoredRow?.debtBrake} language={language} />
                       </div>
                     </div>
                   )

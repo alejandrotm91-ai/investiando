@@ -90,6 +90,12 @@ const CONCEPTS: ConceptDef[] = [
   { key: "operatingIncome", kind: "duration", tags: ["OperatingIncomeLoss"] },
   { key: "nonOperatingIncome", kind: "duration", tags: ["NonoperatingIncomeExpense"] },
   { key: "interestExpense", kind: "duration", tags: ["InterestExpense", "InterestExpenseNonoperating", "InterestExpenseDebt", "InterestAndDebtExpense"] },
+  // Solo para el score de salud (scoreMetrics.ts) cuando falta interestExpense: gasto por tipo de deuda,
+  // intereses pagados o neto de ingresos (Lowe's, Kroger, T-Mobile, Realty Income…). Aparte para no
+  // cambiar el gasto financiero que usan los modelos.
+  { key: "interestExpenseOther", kind: "duration", tags: ["InterestExpenseOperating", "InterestExpenseBorrowings", "InterestExpenseLongTermDebt", "InterestCostsIncurred"] },
+  { key: "interestPaid", kind: "duration", tags: ["InterestPaidNet", "InterestPaid"] },
+  { key: "interestIncomeNet", kind: "duration", tags: ["InterestIncomeExpenseNonoperatingNet", "InterestIncomeExpenseNet"] },
   { key: "pretaxIncome", kind: "duration", tags: ["IncomeLossFromContinuingOperationsBeforeIncomeTaxesExtraordinaryItemsNoncontrollingInterest", "IncomeLossFromContinuingOperationsBeforeIncomeTaxesMinorityInterestAndIncomeLossFromEquityMethodInvestments", "IncomeLossFromContinuingOperationsBeforeIncomeTaxesDomestic"] },
   { key: "taxProvision", kind: "duration", tags: ["IncomeTaxExpenseBenefit", "IncomeTaxExpenseBenefitContinuingOperations"] },
   { key: "netIncome", kind: "duration", tags: ["NetIncomeLoss", "ProfitLoss", "NetIncomeLossAvailableToCommonStockholdersBasic"] },
@@ -133,6 +139,16 @@ const CONCEPTS: ConceptDef[] = [
   { key: "shortTermBorrowings", kind: "instant", tags: ["ShortTermBorrowings", "CommercialPaper"] },
   { key: "longTermDebtNoncurrent", kind: "instant", tags: ["LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations", "LongTermNotesPayable"] },
   { key: "longTermDebtTotal", kind: "instant", tags: ["LongTermDebt", "DebtInstrumentCarryingAmount"] },
+  // Deuda de quien no usa las etiquetas anteriores (Realty Income, D.R. Horton, Travelers, DoorDash…):
+  // un total o sus líneas, que finish() suma en debtOther
+  { key: "debtCombined", kind: "instant", tags: ["DebtLongtermAndShorttermCombinedAmount"] },
+  { key: "debtNotes", kind: "instant", tags: ["NotesPayable", "SeniorNotes"] },
+  { key: "debtUnsecured", kind: "instant", tags: ["UnsecuredLongTermDebt", "UnsecuredDebt"] },
+  { key: "debtLoans", kind: "instant", tags: ["LoansPayable", "OtherNotesPayable"] },
+  { key: "debtCredit", kind: "instant", tags: ["LineOfCredit"] },
+  { key: "debtSecured", kind: "instant", tags: ["SecuredDebt"] },
+  { key: "debtConvertible", kind: "instant", tags: ["ConvertibleLongTermNotesPayable", "ConvertibleDebtNoncurrent"] },
+  { key: "debtConvertibleCurrent", kind: "instant", tags: ["ConvertibleDebtCurrent", "ConvertibleNotesPayableCurrent"] },
   { key: "totalLiabilitiesNetMinorityInterest", kind: "instant", tags: ["Liabilities"] },
   { key: "liabilitiesAndEquity", kind: "instant", tags: ["LiabilitiesAndStockholdersEquity"] },
   { key: "stockholdersEquity", kind: "instant", tags: ["StockholdersEquity"] },
@@ -703,6 +719,8 @@ function fixShareScale(quarterly: SecPeriod[], annual: SecPeriod[]): void {
   }
 }
 
+const OTHER_DEBT = ["debtNotes", "debtUnsecured", "debtLoans", "debtCredit", "debtSecured", "debtConvertible", "debtConvertibleCurrent"];
+
 function finish(p: SecPeriod): SecPeriod {
   fixPerShareScale(p);
   const n = (k: string) => (typeof p[k] === "number" ? (p[k] as number) : undefined);
@@ -726,6 +744,14 @@ function finish(p: SecPeriod): SecPeriod {
     p.longTermDebt = Math.max(0, n("longTermDebtTotal")! - (n("longTermDebtCurrent") ?? 0));
   }
   if (p.totalDebt !== undefined) p.derived.push("totalDebt");
+  // Sin esas etiquetas: solo para el score de salud (los modelos completan la deuda con Yahoo)
+  else {
+    const lines = OTHER_DEBT.map(n).filter((v): v is number => v !== undefined);
+    // Solo la deuda garantizada es una parte (Deere): sin las demás líneas, desconocida
+    const other = n("debtCombined") ?? (lines.length && OTHER_DEBT.some((k) => k !== "debtSecured" && n(k) !== undefined) ? lines.reduce((a, b) => a + b, 0) + (n("shortTermBorrowings") ?? 0) : undefined);
+    if (other !== undefined) p.debtOther = other;
+  }
+  for (const k of ["debtCombined", ...OTHER_DEBT]) delete p[k];
   // Pasivo total si la empresa no lo publica: pasivo + patrimonio − patrimonio (con minoritarios)
   if (p.totalLiabilitiesNetMinorityInterest === undefined && n("liabilitiesAndEquity") !== undefined) {
     const eq = n("totalEquityWithMinority") ?? ((n("stockholdersEquity") ?? NaN) + (n("minorityInterest") ?? 0));

@@ -3,12 +3,12 @@ import { SUPERINVESTORS } from "../superinvestors";
 import { 
   buildScores, 
   getRawFeatures, 
-  overrideFeaturesWithFinancials, 
+  completeFeatures, 
   normalizeSectorName, 
-  ScoredRow, 
-  Factor, 
-  StrategyId 
+  type DebtBrake,
+  type ScoredRow
 } from "./engine";
+import { scoreStyle, type ScoreGrade } from "./scoreScale";
 import { TICKER_CLASSIFICATION } from "../data/tickerClassification";
 import { getScoreBenchmarkVersion } from "./scoreBenchmarks";
 
@@ -17,8 +17,8 @@ export interface UnifiedStockScore {
   name: string;
   sector: string;
   sector_es?: string;
-  score: number; // 0-100 (Balanced strategy default)
-  grade: "A+" | "A" | "B+" | "B" | "C" | "D";
+  score: number; // 0-100
+  grade: ScoreGrade;
   labelEN: string;
   labelES: string;
   badgeBg: string;
@@ -31,12 +31,9 @@ export interface UnifiedStockScore {
     stability: number;
     valuation: number;
   };
-  strategyScores: {
-    balanced: number;
-    garp: number;
-    quality_def: number;
-    deep_value: number;
-  };
+  strategyScores: { balanced: number };
+  /** El score está limitado por la deuda (engine.ts, debtBrakeOf) */
+  debtBrake?: DebtBrake | null;
   archetype: string;
   type: string;
   valuationMethod: string;
@@ -46,80 +43,10 @@ export interface UnifiedStockScore {
   dataMissing?: boolean;
 }
 
-export function getScoreGrade(score: number): "A+" | "A" | "B+" | "B" | "C" | "D" {
-  if (score >= 80) return "A+";
-  if (score >= 72) return "A";
-  if (score >= 64) return "B+";
-  if (score >= 55) return "B";
-  if (score >= 45) return "C";
-  return "D";
-}
-
+/** Nota, texto y colores del score (scoreScale.ts) con los nombres que usan las vistas. */
 export function getScoreStyleConfig(score: number) {
-  if (score >= 80) {
-    return {
-      grade: "A+" as const,
-      labelEN: "Exceptional / Compounder",
-      labelES: "Excelente / Compounder",
-      badgeBg: "bg-emerald-500/15",
-      badgeBorder: "border-emerald-500/40",
-      badgeText: "text-emerald-400",
-      colorHex: "#10b981",
-    };
-  }
-  if (score >= 72) {
-    return {
-      grade: "A" as const,
-      labelEN: "High Quality",
-      labelES: "Alta Calidad",
-      badgeBg: "bg-emerald-500/10",
-      badgeBorder: "border-emerald-500/30",
-      badgeText: "text-emerald-400",
-      colorHex: "#10b981",
-    };
-  }
-  if (score >= 64) {
-    return {
-      grade: "B+" as const,
-      labelEN: "Solid Quality",
-      labelES: "Calidad Sólida",
-      badgeBg: "bg-teal-500/10",
-      badgeBorder: "border-teal-500/30",
-      badgeText: "text-teal-400",
-      colorHex: "#14b8a6",
-    };
-  }
-  if (score >= 55) {
-    return {
-      grade: "B" as const,
-      labelEN: "Balanced / Value",
-      labelES: "Equilibrado / Valor",
-      badgeBg: "bg-sky-500/10",
-      badgeBorder: "border-sky-500/30",
-      badgeText: "text-sky-400",
-      colorHex: "#38bdf8",
-    };
-  }
-  if (score >= 45) {
-    return {
-      grade: "C" as const,
-      labelEN: "Cyclical / Opportunistic",
-      labelES: "Cíclico / Oportunista",
-      badgeBg: "bg-amber-500/10",
-      badgeBorder: "border-amber-500/30",
-      badgeText: "text-amber-400",
-      colorHex: "#fbbf24",
-    };
-  }
-  return {
-    grade: "D" as const,
-    labelEN: "Speculative / Turnaround",
-    labelES: "Especulativo / Turnaround",
-    badgeBg: "bg-rose-500/10",
-    badgeBorder: "border-rose-500/30",
-    badgeText: "text-rose-400",
-    colorHex: "#f43f5e",
-  };
+  const c = scoreStyle(score);
+  return { grade: c.grade, labelEN: c.EN, labelES: c.ES, badgeBg: c.bg, badgeBorder: c.border, badgeText: c.text, colorHex: c.hex };
 }
 
 export function normalizeTicker(sym: string): string {
@@ -187,7 +114,7 @@ export function registerFundScore(
     badgeText: cfg.badgeText,
     colorHex: cfg.colorHex,
     factors: { growth: f(lt.factors.growth), quality: f(lt.factors.quality), stability: f(lt.factors.stability), valuation: f(lt.factors.valuation) },
-    strategyScores: { balanced: score, garp: score, quality_def: score, deep_value: score },
+    strategyScores: { balanced: score },
     archetype: "Fund (look-through)",
     type: FUND_TYPE,
     valuationMethod: "Look-through P/E",
@@ -202,20 +129,16 @@ export const getFundScore = (ticker: string): UnifiedStockScore | null => FUND_S
 
 /** Map ScoredRow to UnifiedStockScore */
 function mapRowToUnifiedScore(row: ScoredRow): UnifiedStockScore {
-  const balancedScore = Math.ceil(row.scores.balanced ?? 55);
+  const balancedScore = Math.round(row.scores.balanced ?? 50);
   const cfg = getScoreStyleConfig(balancedScore);
 
-  const growth = Math.ceil(row.factors.growth ?? 50);
-  const quality = Math.ceil(row.factors.quality ?? 50);
-  const stability = Math.ceil(row.factors.stability ?? 50);
-  const valuation = Math.ceil(row.factors.valuation ?? 50);
-
-  const garp = Math.ceil(row.scores.garp ?? 50);
-  const quality_def = Math.ceil(row.scores.quality_def ?? 50);
-  const deep_value = Math.ceil(row.scores.deep_value ?? 50);
+  const growth = Math.round(row.factors.growth ?? 50);
+  const quality = Math.round(row.factors.quality ?? 50);
+  const stability = Math.round(row.factors.stability ?? 50);
+  const valuation = Math.round(row.factors.valuation ?? 50);
 
   const sectorClass = TICKER_CLASSIFICATION[normalizeTicker(row.symbol)] || TICKER_CLASSIFICATION[row.symbol];
-  const dataMissing = [row.factors.growth, row.factors.quality, row.factors.stability, row.factors.valuation].every((v) => v === null || v === undefined);
+  const dataMissing = row.scores.balanced === null;
 
   return {
     symbol: normalizeTicker(row.symbol),
@@ -236,12 +159,8 @@ function mapRowToUnifiedScore(row: ScoredRow): UnifiedStockScore {
       stability,
       valuation,
     },
-    strategyScores: {
-      balanced: balancedScore,
-      garp,
-      quality_def,
-      deep_value,
-    },
+    strategyScores: { balanced: balancedScore },
+    debtBrake: row.debtBrake,
     archetype: row.archetype,
     type: row.type,
     valuationMethod: row.valuationMethod,
@@ -291,7 +210,7 @@ export function getStockScore(
   const name = customName || `${norm} Corporation`;
   const raw = getRawFeatures(norm, name, sector);
 
-  const scoredList = buildScores([raw], "zscore");
+  const scoredList = buildScores([raw]);
   if (scoredList.length > 0) {
     const unified = mapRowToUnifiedScore(scoredList[0]);
     MATRIX_STORE.set(norm, unified);
@@ -308,13 +227,13 @@ export function getStockScore(
 
 /** Default fallback if calculation is impossible */
 function createDefaultScore(symbol: string, name: string, sector: string): UnifiedStockScore {
-  const cfg = getScoreStyleConfig(55);
+  const cfg = getScoreStyleConfig(50);
   return {
     symbol,
     name,
     sector,
-    score: 55,
-    grade: "B",
+    score: 50,
+    grade: cfg.grade,
     labelEN: cfg.labelEN,
     labelES: cfg.labelES,
     badgeBg: cfg.badgeBg,
@@ -327,12 +246,7 @@ function createDefaultScore(symbol: string, name: string, sector: string): Unifi
       stability: 55,
       valuation: 50,
     },
-    strategyScores: {
-      balanced: 55,
-      garp: 52,
-      quality_def: 56,
-      deep_value: 50,
-    },
+    strategyScores: { balanced: 50 },
     archetype: "Solid but Unremarkable",
     type: "Promedio / Equilibrado",
     valuationMethod: "DCF / Múltiplos",
@@ -350,9 +264,9 @@ export function updateStockScoreWithFinancials(
   const sector = current.sector;
   
   let raw = getRawFeatures(norm, current.name, sector);
-  raw = overrideFeaturesWithFinancials(raw, financials);
+  raw = completeFeatures(raw, financials);
 
-  const scoredList = buildScores([raw], "zscore", { [norm]: financials });
+  const scoredList = buildScores([raw]);
   if (scoredList.length > 0) {
     const updated = mapRowToUnifiedScore(scoredList[0]);
     MATRIX_STORE.set(norm, updated);
@@ -428,9 +342,9 @@ export function calculatePortfolioScoreFromMatrix(
     return {
       score: 50,
       roundedScore: 50,
-      grade: "B" as const,
-      labelEN: "Balanced / Quality",
-      labelES: "Equilibrado / Calidad",
+      grade: scoreStyle(50).grade,
+      labelEN: scoreStyle(50).EN,
+      labelES: scoreStyle(50).ES,
       dominantType: "Mature Compounder",
       factors: { growth: 50, quality: 50, stability: 50, valuation: 50 },
       drivers: [],
@@ -468,18 +382,11 @@ export function calculatePortfolioScoreFromMatrix(
     // Fondos: su score mirando a través (sus estados no son los de una empresa)
     if (finData && !isFund) {
       let raw = { ...getRawFeatures(pos.ticker, pos.name || unified.name, sector) };
-      raw = overrideFeaturesWithFinancials(raw, finData);
-      // Múltiplos de la posición solo si la referencia no los trae (misma definición que los comparables)
-      if (raw.trailing_pe == null && pos.pe !== null && pos.pe !== undefined && pos.pe > 0) raw.trailing_pe = pos.pe;
-      if (raw.forward_pe == null && pos.fwdPe !== null && pos.fwdPe !== undefined && pos.fwdPe > 0) raw.forward_pe = pos.fwdPe;
-      if (raw.ev_ebitda == null && pos.evEbitda !== null && pos.evEbitda !== undefined && pos.evEbitda > 0) raw.ev_ebitda = pos.evEbitda;
-
-      const finMap: Record<string, any> = { [sym]: finData };
-      const scoredList = buildScores([raw], "zscore", finMap);
+      raw = completeFeatures(raw, finData, pos);
+      const scoredList = buildScores([raw]);
       if (scoredList && scoredList.length > 0) {
-        const f = scoredList[0].factors;
-        hasData = [f.growth, f.quality, f.stability, f.valuation].some((v) => v !== null && v !== undefined);
-        score = scoredList[0].scores?.balanced ?? (scoredList[0] as any).score ?? score;
+        hasData = scoredList[0].scores.balanced !== null;
+        score = scoredList[0].scores?.balanced ?? score;
         growth = scoredList[0].factors?.growth ?? growth;
         quality = scoredList[0].factors?.quality ?? quality;
         stability = scoredList[0].factors?.stability ?? stability;
@@ -514,7 +421,7 @@ export function calculatePortfolioScoreFromMatrix(
     drivers.push({ ticker: sym, weight: w, score });
   });
 
-  const finalScore = totalWeight > 0 ? (weightedScoreSum / totalWeight) : 55;
+  const finalScore = totalWeight > 0 ? (weightedScoreSum / totalWeight) : 50;
   const growth = totalWeight > 0 ? (weightedGrowth / totalWeight) : 50;
   const quality = totalWeight > 0 ? (weightedQuality / totalWeight) : 50;
   const stability = totalWeight > 0 ? (weightedStability / totalWeight) : 50;
@@ -529,7 +436,7 @@ export function calculatePortfolioScoreFromMatrix(
     }
   });
 
-  const roundedScore = Math.ceil(finalScore);
+  const roundedScore = Math.round(finalScore);
   const cfg = getScoreStyleConfig(roundedScore);
   drivers.sort((a, b) => b.weight - a.weight);
 
@@ -545,10 +452,10 @@ export function calculatePortfolioScoreFromMatrix(
     colorHex: cfg.colorHex,
     dominantType,
     factors: {
-      growth: Math.ceil(growth),
-      quality: Math.ceil(quality),
-      stability: Math.ceil(stability),
-      valuation: Math.ceil(valuation),
+      growth: Math.round(growth),
+      quality: Math.round(quality),
+      stability: Math.round(stability),
+      valuation: Math.round(valuation),
     },
     drivers: drivers.slice(0, 5),
   };

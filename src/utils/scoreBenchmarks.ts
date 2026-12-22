@@ -8,6 +8,8 @@ import type { ScoreFlags, ScoreMetric } from "./scoreMetrics";
 export interface BenchmarkRow {
   symbol: string;
   sector: string | null;
+  /** false: consultada alguna vez pero fuera del universo; se puntúa, pero no sirve de comparable. */
+  peer?: boolean;
   metrics: Partial<Record<ScoreMetric, number | null>>;
   flags?: ScoreFlags;
   /** Cotización de Yahoo al calcular la referencia (para el generador de carteras). */

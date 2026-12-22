@@ -1,3 +1,4 @@
+import { scoreHex, scoreTextClass } from "../utils/scoreScale";
 import React, { useState, useEffect } from "react";
 import { onAppRefresh } from "../lib/appRefresh";
 import { tickersKey } from "../utils/market";
@@ -178,22 +179,6 @@ export default function SummaryDashboard({
       if (abs === 0) return "$0.00";
     }
     return formatCurrency(val);
-  };
-
-  const getScoreHex = (score: number | null) => {
-    if (score === null || isNaN(score) || score === 0) return "#64748b";
-    if (score >= 75) return "#34d399";
-    if (score >= 50) return "#60a5fa";
-    if (score >= 35) return "#fbbf24";
-    return "#fb7185";
-  };
-
-  const getScoreColorClass = (score: number | null) => {
-    if (score === null || isNaN(score) || score === 0) return "text-slate-500";
-    if (score >= 75) return "text-emerald-400";
-    if (score >= 50) return "text-blue-400";
-    if (score >= 35) return "text-amber-400";
-    return "text-rose-400";
   };
 
   // 1D: barras de 5 minutos con fecha ISO; se muestran en hora de Nueva York
@@ -704,8 +689,8 @@ export default function SummaryDashboard({
           portfolioWeightedScore={portfolioWeightedScore}
           onNavigateToHealth={onNavigateToHealth}
           getTypeBadgeConfig={getTypeBadgeConfig}
-          getScoreHex={getScoreHex}
-          getScoreColorClass={getScoreColorClass}
+          getScoreHex={scoreHex}
+          getScoreColorClass={scoreTextClass}
         />
 
         {/* Card 2.5: Portfolio Future Value & Targets */}

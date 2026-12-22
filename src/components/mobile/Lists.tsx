@@ -1,3 +1,4 @@
+import { scoreTone } from "../../utils/scoreScale";
 import React, { useRef, useState } from "react";
 import { ChevronDown, Layers, Trash2 } from "lucide-react";
 
@@ -178,9 +179,8 @@ export function ScoreRing({ score, size = 38 }: { score: number | null | undefin
   const s = typeof score === "number" ? Math.max(0, Math.min(100, score)) : null;
   const r = size / 2 - 2.5;
   const c = 2 * Math.PI * r;
-  const tone = s === null ? "flat" : s >= 65 ? "up" : s >= 45 ? "mid" : "down";
   return (
-    <span className="mr-ring" data-tone={tone} style={{ width: size, height: size }}>
+    <span className="mr-ring" data-tone={scoreTone(s)} style={{ width: size, height: size }}>
       <svg width={size} height={size} aria-hidden>
         <circle cx={size / 2} cy={size / 2} r={r} />
         {s !== null && <circle cx={size / 2} cy={size / 2} r={r} strokeDasharray={`${(s / 100) * c} ${c}`} transform={`rotate(-90 ${size / 2} ${size / 2})`} />}

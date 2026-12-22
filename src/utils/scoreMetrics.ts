@@ -8,8 +8,8 @@
 
 export type ScoreMetric =
   | "revenue_cagr" | "eps_cagr" | "fcf_cagr"
-  | "roic" | "gross_margin" | "operating_margin" | "fcf_conversion"
-  | "beta" | "rev_growth_vol" | "margin_vol" | "interest_cov"
+  | "roic" | "gross_margin" | "operating_margin" | "fcf_margin"
+  | "beta" | "rev_downside" | "margin_downside" | "interest_cov"
   | "trailing_pe" | "forward_pe" | "ev_ebitda" | "fcf_yield";
 
 export interface ScoreMarket {
@@ -20,9 +20,19 @@ export interface ScoreMarket {
   beta?: number | null;
   /** Sector (cualquier nombre que entienda gicsSector): en Financials sin beneficio operativo se usan ROE y margen antes de impuestos. */
   sector?: string | null;
+  /** Subindustria (TICKER_CLASSIFICATION): separa bancos y aseguradoras del resto de financieras. */
+  subsector?: string | null;
 }
 
 export interface ScoreFlags {
+  /** Métricas sin cifra porque hay pérdidas (BPA, flujo libre o EBITDA negativos): puntúan como la peor de su grupo. */
+  worst?: ScoreMetric[];
+  /** Banco, aseguradora o similar: su deuda es su materia prima. Se compara solo con las de su clase. */
+  balanceSheetFin?: boolean;
+  /** Deuda neta (con inversiones a corto) ÷ EBITDA de 12 meses; negativo = caja neta. */
+  netDebtEbitda?: number;
+  /** Deuda menor que la caja: la cobertura de intereses no limita el score. */
+  netCash?: boolean;
   negativeFcf?: boolean;
   positiveFcf?: boolean;
   capexRatio?: number;
@@ -41,6 +51,8 @@ const med = (a: number[]) => {
   const m = Math.floor(s.length / 2);
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 };
+/** Media cuadrática de las caídas (los valores positivos cuentan como 0). */
+const downside = (a: number[]) => Math.sqrt(a.reduce((x, y) => x + Math.min(0, y) ** 2, 0) / a.length);
 const std = (a: number[]) => {
   const mean = a.reduce((x, y) => x + y, 0) / a.length;
   return Math.sqrt(a.reduce((x, y) => x + (y - mean) ** 2, 0) / a.length);
@@ -61,9 +73,12 @@ function ttm(qDesc: any[], key: string): number | null {
   return vals.every((v) => v !== null) ? (vals as number[]).reduce((a, b) => a + b, 0) : null;
 }
 
+const SPLIT_TOL = 0.12;
+
 /**
  * Factores de split por ejercicio a partir de las acciones medias diluidas: un salto ≥ 1,8× (o ≤ 0,55×)
- * entre dos ejercicios es un split (los estados de la SEC no se reexpresan). Devuelve, para cada
+ * cercano a un número entero es un split (los estados de la SEC no se reexpresan); el resto son salidas
+ * a bolsa o fusiones pagadas en acciones (Apollo con Athene, 2,47×). Devuelve, para cada
  * ejercicio, por cuánto multiplicar sus acciones (y dividir su BPA) para expresarlo en acciones de hoy.
  */
 function splitFactors(asc: any[]): number[] {
@@ -74,8 +89,10 @@ function splitFactors(asc: any[]): number[] {
     let k = 1;
     if (cur && prev) {
       const r = cur / prev;
-      if (r >= 1.8) k = Math.round(r);
-      else if (r <= 0.55) k = 1 / Math.round(1 / r);
+      const up = Math.round(r);
+      const down = Math.round(1 / r);
+      if (r >= 1.8 && Math.abs(r / up - 1) <= SPLIT_TOL) k = up;
+      else if (r <= 0.55 && Math.abs(1 / r / down - 1) <= SPLIT_TOL) k = 1 / down;
     }
     for (let j = 0; j < i; j++) f[j] *= k;
   }
@@ -102,6 +119,16 @@ function cagr3(asc: (number | null)[], robust = true): number | null {
   return null;
 }
 
+/** Pérdidas en el extremo final de cagr3: no hay CAGR, pero tampoco es "sin dato". */
+function endsNegative(asc: (number | null)[]): boolean {
+  const v = asc.filter((x): x is number => x !== null);
+  if (v.length < 4) return false;
+  return (v.length >= 6 ? med(v.slice(-3)) : v[v.length - 1]) <= 0;
+}
+
+/** Financieras cuyo negocio no es prestar ni asegurar: pagos, bolsas y datos, corredurías y gestoras. */
+const FIN_SERVICES = /payment|exchanges & data|insurance brokers|asset management/i;
+
 export function computeScoreMetrics(
   annual: any[] | undefined,
   quarterly: any[] | undefined,
@@ -118,9 +145,18 @@ export function computeScoreMetrics(
   const t = (key: string) => ttm(qDesc, key) ?? num(last?.[key]);
   const bal = (key: string) => num(qDesc[0]?.[key]) ?? num(last?.[key]);
   const rev = t("totalRevenue");
-  // Banco o aseguradora sin beneficio operativo: sus intereses son coste de explotación, así que no se
-  // reconstruye un EBIT (ROE en lugar de ROIC, margen antes de impuestos, sin cobertura ni EV/EBITDA)
-  const finCo = gicsSector(market.sector) === "Financials" && t("operatingIncome") === null && num(last?.operatingIncome) === null;
+  const assets = bal("totalAssets");
+  const liabilities = bal("totalLiabilitiesNetMinorityInterest");
+  // Bancos, aseguradoras y gestoras con balance de aseguradora (KKR, Apollo): sus intereses son coste de
+  // explotación, así que no se reconstruye un EBIT (ROE en lugar de ROIC, margen antes de impuestos, sin
+  // cobertura, EV/EBITDA ni flujo libre). Aunque publiquen beneficio operativo (MetLife).
+  const noOpInc = t("operatingIncome") === null && num(last?.operatingIncome) === null;
+  const finCo =
+    gicsSector(market.sector) === "Financials" &&
+    (!market.subsector
+      ? noOpInc
+      : !FIN_SERVICES.test(market.subsector) || (noOpInc && !!assets && liabilities !== null && rev !== null && liabilities / assets > 0.7 && rev / assets < 0.1));
+  if (finCo) flags.balanceSheetFin = true;
   // EBIT: beneficio operativo o, si la empresa no publica esa línea (ExxonMobil), antes de impuestos + intereses
   const ebitOf = (oi: number | null, pt: number | null, it: number | null) => oi ?? (finCo || pt === null ? null : pt + Math.abs(it ?? 0));
   const ebit = ebitOf(t("operatingIncome"), t("pretaxIncome"), t("interestExpense"));
@@ -132,37 +168,55 @@ export function computeScoreMetrics(
   })();
   const gp = t("grossProfit");
   const ebitda = t("EBITDA") ?? (ebit !== null && t("reconciledDepreciation") !== null ? ebit + (t("reconciledDepreciation") as number) : null);
-  const interest = t("interestExpense");
+  // Gasto por intereses: la partida de la cuenta de resultados o, si falta, lo más parecido que publique
+  const netInterest = t("interestIncomeNet");
+  const interestPl = t("interestExpense") ?? t("interestExpenseOther");
+  const interestAny = interestPl ?? t("interestPaid") ?? (netInterest !== null && netInterest < 0 ? -netInterest : null);
   const tax = t("taxProvision");
   const pretax = t("pretaxIncome");
   const equity = bal("stockholdersEquity");
-  const debt = bal("totalDebt") ?? 0;
+  // Deuda: sin dato solo se toma como cero si nada apunta a que la haya (sin intereses y poco pasivo:
+  // Arista, Garmin). En otro caso (GM, Ford) queda desconocida y con ella ROIC, EV/EBITDA y deuda neta.
+  const debt =
+    bal("totalDebt") ?? bal("debtOther") ??
+    (assets && liabilities !== null && liabilities / assets < 0.5 && Math.abs(interestAny ?? 0) < assets * 0.001 ? 0 : null);
+  // Con deuda desconocida, los intereses pagados pueden ser de la financiera del grupo (General Motors)
+  const interest = debt === null ? interestPl : interestAny;
   const cash = bal("cashAndCashEquivalents") ?? 0;
 
   // ---- Growth: CAGR a 3 años de ventas, BPA (ajustado por splits) y flujo de caja libre
   const sf = splitFactors(asc);
   // Ventas: entre extremos (rara vez tienen partidas puntuales y la mediana retrasa a quien acelera)
   m.revenue_cagr = cagr3(asc.map((r) => num(r.totalRevenue)), false);
-  m.eps_cagr = cagr3(asc.map((r, i) => {
+  const worst: ScoreMetric[] = [];
+  const epsAsc = asc.map((r, i) => {
     const e = num(r.dilutedEPS) ?? num(r.basicEPS);
     return e === null ? null : e / sf[i];
-  }));
-  m.fcf_cagr = cagr3(asc.map((r) => num(r.freeCashFlow)));
+  });
+  m.eps_cagr = cagr3(epsAsc);
+  if (m.eps_cagr === null && endsNegative(epsAsc)) worst.push("eps_cagr");
+  if (!finCo) {
+    const fcfAsc = asc.map((r) => num(r.freeCashFlow));
+    m.fcf_cagr = cagr3(fcfAsc);
+    if (m.fcf_cagr === null && endsNegative(fcfAsc)) worst.push("fcf_cagr");
+  }
 
-  // ---- Quality: ROIC (NOPAT / capital invertido), márgenes y conversión de beneficio en caja
+  // ---- Quality: ROIC (NOPAT / capital invertido), márgenes (bruto, operativo y de flujo libre)
   if (finCo) {
     if (ni !== null && equity !== null && equity > 0) m.roic = clamp((ni / equity) * 100, -100, 200);
     if (pretax !== null && rev) m.operating_margin = (pretax / rev) * 100;
-  } else if (ebit !== null && equity !== null) {
+  } else if (ebit !== null && equity !== null && debt !== null) {
     const rate = tax !== null && pretax !== null && pretax > 0 ? clamp(tax / pretax, 0, 0.35) : 0.21;
     const ic = equity + debt - cash;
     if (ic > 0) m.roic = clamp((ebit * (1 - rate)) / ic * 100, -100, 200);
   }
   if (gp !== null && rev) m.gross_margin = (gp / rev) * 100;
   if (!finCo && ebit !== null && rev) m.operating_margin = (ebit / rev) * 100;
-  if (fcf !== null && ni !== null && ni > 0) m.fcf_conversion = clamp((fcf / ni) * 100, -200, 300);
+  // Margen de flujo libre y no flujo ÷ beneficio: esa conversión sube cuando el beneficio se hunde
+  if (!finCo && fcf !== null && rev) m.fcf_margin = clamp((fcf / rev) * 100, -200, 200);
 
-  // ---- Stability: beta, volatilidad del crecimiento y del margen operativo, cobertura de intereses
+  // ---- Stability: beta, caídas de ventas y de margen operativo (solo a la baja: crecer a saltos no es
+  // inestabilidad) y cobertura de intereses
   m.beta = num(market.beta);
   const growths: number[] = [];
   const margins: number[] = [];
@@ -173,12 +227,17 @@ export function computeScoreMetrics(
     const oi = finCo ? num(r.pretaxIncome) : ebitOf(num(r.operatingIncome), num(r.pretaxIncome), num(r.interestExpense));
     if (rv && rv > 0 && oi !== null) margins.push((oi / rv) * 100);
   });
-  if (growths.length >= 3) m.rev_growth_vol = std(growths.slice(-10));
-  if (margins.length >= 3) m.margin_vol = std(margins.slice(-10));
+  if (growths.length >= 3) m.rev_downside = downside(growths.slice(-10));
+  if (margins.length >= 4) m.margin_downside = downside(margins.slice(-11).map((v, i, a) => (i ? v - a[i - 1] : 0)).slice(1));
   if (!finCo && ebit !== null) {
-    // Sin gasto financiero y con beneficio operativo positivo: cobertura máxima
-    if (interest === null || interest === 0) m.interest_cov = ebit > 0 ? 100 : null;
-    else m.interest_cov = clamp(ebit / Math.abs(interest), -50, 100);
+    // Cobertura máxima solo si de verdad apenas hay deuda; con deuda y sin gasto publicado, sin dato
+    if (interest) m.interest_cov = clamp(ebit / Math.abs(interest), -50, 100);
+    else if (ebit > 0 && debt !== null && (debt === 0 || (assets && debt / assets < 0.02))) m.interest_cov = 100;
+  }
+  if (!finCo && debt !== null) {
+    const netDebt = debt - cash - (bal("shortTermInvestments") ?? 0);
+    flags.netCash = netDebt <= 0;
+    if (ebitda !== null && ebitda > 0) flags.netDebtEbitda = Number((netDebt / ebitda).toFixed(2));
   }
 
   // ---- Valuation: PER (12 meses y previsto), EV/EBITDA y rentabilidad del flujo de caja libre
@@ -192,12 +251,17 @@ export function computeScoreMetrics(
   m.trailing_pe = tpe !== null && tpe > 0 ? tpe : price && epsTtm && epsTtm > 0 ? price / epsTtm : null;
   const fpe = num(market.forwardPE);
   m.forward_pe = fpe !== null && fpe > 0 ? fpe : null;
-  if (!finCo && mcap && ebitda !== null && ebitda > 0) m.ev_ebitda = (mcap + debt - cash) / ebitda;
-  if (mcap && fcf !== null) m.fcf_yield = (fcf / mcap) * 100;
+  // Con pérdidas no hay PER, pero la acción no es "sin dato": puntúa como la más cara
+  if (m.trailing_pe === null && ni !== null && ni <= 0) worst.push("trailing_pe");
+  if (m.forward_pe === null && fpe !== null && fpe < 0) worst.push("forward_pe");
+  if (!finCo && mcap && ebitda !== null && ebitda > 0 && debt !== null) m.ev_ebitda = (mcap + debt - cash) / ebitda;
+  else if (!finCo && ebitda !== null && ebitda <= 0) worst.push("ev_ebitda");
+  if (worst.length) flags.worst = worst;
+  if (!finCo && mcap && fcf !== null) m.fcf_yield = (fcf / mcap) * 100;
 
   // ---- Indicadores para el tipo de empresa
   const lastFcf = num(last?.freeCashFlow);
-  if (lastFcf !== null) {
+  if (lastFcf !== null && !finCo) {
     flags.negativeFcf = lastFcf < 0;
     flags.positiveFcf = lastFcf > 0;
   }
