@@ -522,7 +522,7 @@ export default function CreatePortfolioAIModal({
                       {isES ? "Monto de Inversión (USD)" : "Investment Amount (USD)"}
                     </label>
                     <span className={`text-[10px] font-mono font-medium ${
-                      isLight ? "text-emerald-700" : "text-emerald-400/90"
+                      isLight ? "text-emerald-700" : "text-emerald-400"
                     }`}>
                       {isES ? "100% Asignado" : "100% Allocated"}
                     </span>
@@ -745,7 +745,7 @@ export default function CreatePortfolioAIModal({
                               <span className={`text-xs font-bold block leading-tight truncate ${isLight ? "text-[#1b1917]" : "text-white"}`}>
                                 {isES ? strat.titleES : strat.titleEN}
                               </span>
-                              <span className={`text-[10px] font-mono font-medium ${isLight ? "text-emerald-700" : "text-emerald-400/90"}`}>
+                              <span className={`text-[10px] font-mono font-medium ${isLight ? "text-emerald-700" : "text-emerald-400"}`}>
                                 {isES ? strat.badgeES : strat.badge}
                               </span>
                             </div>
@@ -809,7 +809,7 @@ export default function CreatePortfolioAIModal({
                 <h4 className={`text-base font-display font-bold uppercase tracking-wider ${isLight ? "text-[#1b1917]" : "text-white"}`}>
                   {isES ? "Generando Portafolio con Inteligencia Artificial" : "Synthesizing Institutional AI Portfolio"}
                 </h4>
-                <p className={`text-xs font-mono animate-pulse ${isLight ? "text-emerald-700 font-semibold" : "text-emerald-400/90"}`}>
+                <p className={`text-xs font-mono animate-pulse ${isLight ? "text-emerald-700 font-semibold" : "text-emerald-400"}`}>
                   {generatingStepText}
                 </p>
                 <p className={`text-[11px] pt-2 ${isLight ? "text-[#787366]" : "text-slate-400"}`}>

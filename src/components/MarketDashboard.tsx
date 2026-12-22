@@ -1,34 +1,20 @@
-import React, { useState, useEffect, useMemo, useCallback } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { usePhone } from "../lib/useMediaQuery";
 import {
-  TrendingUp,
   TrendingDown,
-  RefreshCw,
-  Activity,
   ArrowUpRight,
   ArrowDownRight,
   Globe,
   Zap,
-  Award,
   Coins,
-  ArrowUp,
-  ArrowDown,
   Briefcase,
   Plus,
-  Layers,
-  CheckCircle2,
-  ChevronRight,
-  ChevronDown,
-  ChevronUp,
-  X,
-  ExternalLink,
   Flame,
   Gauge,
-  Clock
 } from "lucide-react";
 import { getMarketStatus, pollWhileVisible } from "../utils/market";
 import { PortfolioData, Holding } from "../types";
-import { SECTOR_TOP_HOLDINGS, SectorHoldingsConfig, SectorTopHolding } from "../data/sp500SectorHoldings";
+import { SECTOR_TOP_HOLDINGS, SectorHoldingsConfig } from "../data/sp500SectorHoldings";
 import StockHeatmap from "./StockHeatmap";
 
 interface IndexCardProps {
@@ -595,35 +581,6 @@ export default function MarketDashboard({
 
   return (
     <div id="market-dashboard-view" className="space-y-6">
-      {/* Title block */}
-      <div id="market-header-card" className="market-header-card max-lg:hidden flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-slate-900 border border-slate-800 p-6 rounded-3xl shadow-2xl">
-        <div>
-          <h2 className="text-lg font-display font-semibold text-white tracking-wide uppercase flex items-center gap-2">
-            <Activity className="text-blue-500 animate-pulse" size={20} />
-            {t.title}
-          </h2>
-          <p className="text-xs text-slate-400 mt-1">{t.desc}</p>
-        </div>
-
-        <div className="flex items-center gap-3 self-start sm:self-auto">
-          {/* Market Status pill */}
-          <div className="market-status-pill flex items-center gap-2 bg-slate-800 border border-slate-700 py-1.5 px-3 rounded-xl">
-            <div className={`w-2 h-2 rounded-full ${marketState === "OPEN" ? "bg-emerald-500 animate-ping" : "bg-rose-500"}`} />
-            <span className={`text-[10px] font-bold tracking-wider ${marketState === "OPEN" ? "text-emerald-400" : "text-rose-400"}`}>
-              {marketState === "OPEN" ? t.marketOpen : t.marketClosed}
-            </span>
-          </div>
-
-          <button
-            onClick={handleRefresh}
-            disabled={refreshing}
-            className="market-refresh-btn p-2.5 rounded-xl border border-slate-700 hover:border-slate-600 bg-slate-800 hover:bg-slate-750 text-slate-400 hover:text-white transition-all cursor-pointer disabled:opacity-50"
-          >
-            <RefreshCw size={15} className={`${refreshing ? "animate-spin text-blue-400" : ""}`} />
-          </button>
-        </div>
-      </div>
-
       {refreshing && (
         <div className="text-xs font-mono text-center text-blue-400 animate-pulse bg-blue-500/5 py-2 rounded-xl border border-blue-500/10">
           {t.refresh}

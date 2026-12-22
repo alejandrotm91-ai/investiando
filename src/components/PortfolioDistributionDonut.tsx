@@ -351,7 +351,7 @@ export const PortfolioDistributionDonut: React.FC<PortfolioDistributionDonutProp
       const pnl = portfolio.totals.totalReturn;
       const pnlPct = portfolio.totals.totalReturnPercent;
       return {
-        label: language === "ES" ? "RETORNO TOTAL" : "TOTAL RETURN",
+        label: language === "ES" ? "Retorno total" : "Total return",
         subLabel: undefined,
         value: showPortfolioTotal ? formatKCurrency(pnl, true) : "••••••",
         pct: formatPercent(pnlPct, true),
@@ -362,7 +362,7 @@ export const PortfolioDistributionDonut: React.FC<PortfolioDistributionDonutProp
 
     // mktValue mode (DEFAULT)
     return {
-      label: language === "ES" ? "VALOR TOTAL" : "TOTAL VALUE",
+      label: language === "ES" ? "Valor total" : "Total value",
       subLabel: undefined,
       value: showPortfolioTotal ? formatKCurrency(totalValue) : "••••••",
       pct: `${filteredPositions.length} ${language === "ES" ? "Activos" : "Assets"}`,

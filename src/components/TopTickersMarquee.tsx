@@ -8,7 +8,7 @@ export interface TickerItem {
 }
 
 
-export const TopTickersMarquee: React.FC = () => {
+export const TopTickersMarquee: React.FC<{ onPick?: (ticker: string) => void }> = ({ onPick }) => {
   // Empieza vacía: no se muestran precios fijos mientras llegan los reales.
   const [tickers, setTickers] = useState<TickerItem[]>([]);
 
@@ -39,44 +39,22 @@ export const TopTickersMarquee: React.FC = () => {
     };
   }, []);
 
-  const renderTickerList = (prefix: string) => (
-    <div className="flex items-center gap-6 shrink-0">
-      {tickers.map((item, idx) => {
-        const isUp = item.changePct >= 0;
-        return (
-          <div
-            key={`${prefix}-${item.symbol}-${idx}`}
-            className="inline-flex items-center gap-1.5 text-xs font-mono select-none flex-shrink-0"
-          >
-            <span className="font-extrabold text-slate-100 tracking-tight">
-              {item.symbol}
-            </span>
-            <span className="text-slate-300 font-medium">
-              ${item.price.toFixed(2)}
-            </span>
-            <span
-              className={`font-bold flex items-center gap-0.5 ${
-                isUp ? "text-emerald-400" : "text-rose-400"
-              }`}
-            >
-              <span>{isUp ? "▲" : "▼"}</span>
-              <span>{Math.abs(item.changePct).toFixed(2)}%</span>
-            </span>
-          </div>
-        );
-      })}
+  // Dos copias seguidas para que el bucle no tenga corte; la segunda no existe para el teclado ni los lectores
+  const list = (copy: boolean) => (
+    <div className="dk-tape-set" aria-hidden={copy || undefined}>
+      {tickers.map((t) => (
+        <button key={t.symbol} type="button" tabIndex={copy ? -1 : undefined} onClick={() => onPick?.(t.symbol)}>
+          <b>{t.symbol}</b>
+          <span>{t.price.toFixed(2)}</span>
+          <em data-tone={t.changePct >= 0 ? "up" : "down"}>{t.changePct >= 0 ? "+" : ""}{t.changePct.toFixed(2)}%</em>
+        </button>
+      ))}
     </div>
   );
 
   return (
-    <div className="relative flex-1 overflow-hidden min-w-0 max-w-full py-1">
-      {/* Marquee Wrapper */}
-      <div className="flex w-max overflow-hidden">
-        <div className="flex items-center gap-6 animate-ticker hover:[animation-play-state:paused]">
-          {renderTickerList("set1")}
-          {renderTickerList("set2")}
-        </div>
-      </div>
+    <div className="dk-tape">
+      <div className="dk-tape-run">{list(false)}{list(true)}</div>
     </div>
   );
 };

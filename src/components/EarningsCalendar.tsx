@@ -330,7 +330,7 @@ export default function EarningsCalendar({ language, positions = [], onSelectTic
           ) : (
           <section className="bg-theme-card border border-theme-border rounded-2xl overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table id="earnings-table" className="w-full text-sm">
                 <thead>
                   <tr className="text-[10.5px] uppercase tracking-wider font-mono text-theme-text-muted border-b border-theme-border text-left">
                     {th("ticker", isES ? "Símbolo" : "Symbol", "pl-3 sm:pl-4")}

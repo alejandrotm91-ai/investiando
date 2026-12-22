@@ -531,7 +531,7 @@ export default function EditHoldingsModal({ holdings, positions, onClose, onSave
                   <span className="text-xs font-bold text-amber-200 block uppercase tracking-wider">
                     {language === "EN" ? "Margin Leverage Active (6.25% E.A.)" : "Apalancamiento en Margen Activo (6.25% E.A.)"}
                   </span>
-                  <span className="text-[11px] text-amber-300/80">
+                  <span className="text-[11px] text-amber-300">
                     {marginHoldings.length} {marginHoldings.length === 1 ? (language === "EN" ? "margin position" : "posición con margen") : (language === "EN" ? "margin positions" : "posiciones con margen")} • {language === "EN" ? "Principal:" : "Costo financiado:"}{" "}
                     <strong className="font-mono text-white">${marginCostBasis.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</strong>
                   </span>

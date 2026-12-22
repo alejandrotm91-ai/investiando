@@ -21,6 +21,9 @@ import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianG
 import { TICKER_CLASSIFICATION, SECTOR_SUBSECTORS } from "../data/tickerClassification";
 export { TICKER_CLASSIFICATION, SECTOR_SUBSECTORS };
 
+/** Importe corto para los ejes: $320k, $2.4M, $310B. */
+const axisMoney = (v: number) => (v >= 1e9 ? `$${+(v / 1e9).toFixed(1)}B` : v >= 1e6 ? `$${+(v / 1e6).toFixed(1)}M` : `$${Math.round(v / 1000)}k`);
+
 // Company Logo Component with CDN fallback
 export const CompanyLogo = ({
   ticker,
@@ -634,8 +637,8 @@ function StockDetailPanel({ position, language, onClose, financialsData, embedde
       divYield: "Dividend(yield)",
       earningsDate: "Earnings Date",
       summary: "SUMMARY",
-      priceChart: "PRICE CHART",
-      fundamentalsByYear: "FUNDAMENTALS BY YEAR",
+      priceChart: "Price chart",
+      fundamentalsByYear: "Fundamentals by year",
       price: "Price",
       yoy: "YoY",
       eps: "EPS",
@@ -651,17 +654,17 @@ function StockDetailPanel({ position, language, onClose, financialsData, embedde
       beta: "Beta (5Y Mensual)",
       peTTM: "PER (12 meses)",
       epsTTM: "BPA (12 meses)",
-      fwdPe: "P/E Siguiente",
+      fwdPe: "PER previsto",
       peg: "Ratio PEG",
       targetEst: "Obj. 1 Año Est.",
       divYield: "Rent. dividendo",
       earningsDate: "Fecha de Reporte",
-      summary: "RESUMEN",
-      priceChart: "GRÁFICO DE PRECIO",
-      fundamentalsByYear: "FUNDAMENTALES POR AÑO",
+      summary: "Resumen",
+      priceChart: "Gráfico de precio",
+      fundamentalsByYear: "Fundamentales por año",
       price: "Precio",
       yoy: "YoY",
-      eps: "EPS",
+      eps: "BPA",
       epsCagrLegend: "BPA: diluido, de los informes a la SEC · Precio: cierre del ejercicio · E = estimación de analistas (Yahoo) · P/E = Precio ÷ BPA · BPA vs. consenso: BPA ajustado (Yahoo)"
     }
   }[language];
@@ -736,14 +739,14 @@ function StockDetailPanel({ position, language, onClose, financialsData, embedde
                 <span className="font-mono text-white font-semibold text-[10px] sm:text-xs">{dt.summary.dividendYield}</span>
               </div>
               <div className="flex justify-between items-center border-b border-slate-900/30 py-1 whitespace-nowrap gap-4">
-                <span className="text-slate-400 shrink-0">{language === "ES" ? "Media Móvil 50D" : "50-Day MA"}</span>
+                <span className="text-slate-400 shrink-0">{language === "ES" ? "Media 50 d" : "50-day MA"}</span>
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-white font-semibold text-[10px] sm:text-xs">{position.fiftyDayAverage ? formatC(position.fiftyDayAverage) : "—"}</span>
                   <DistancePill current={position.price} target={position.fiftyDayAverage} />
                 </div>
               </div>
               <div className="flex justify-between items-center border-b border-slate-900/30 py-1 whitespace-nowrap gap-4">
-                <span className="text-slate-400 shrink-0">{language === "ES" ? "Media Móvil 200D" : "200-Day MA"}</span>
+                <span className="text-slate-400 shrink-0">{language === "ES" ? "Media 200 d" : "200-day MA"}</span>
                 <div className="flex items-center gap-2">
                   <span className="font-mono text-white font-semibold text-[10px] sm:text-xs">{position.twoHundredDayAverage ? formatC(position.twoHundredDayAverage) : "—"}</span>
                   <DistancePill current={position.price} target={position.twoHundredDayAverage} />
@@ -791,7 +794,7 @@ function StockDetailPanel({ position, language, onClose, financialsData, embedde
                         ? "bg-emerald-500/20 text-emerald-400 border-emerald-500/30"
                         : "bg-rose-500/20 text-rose-400 border-rose-500/30"
                     }`}>
-                      {selectedQ.actual! >= selectedQ.estimate ? "BEAT" : "MISS"}
+                      {selectedQ.actual! >= selectedQ.estimate ? (language === "ES" ? "Supera" : "Beat") : (language === "ES" ? "No llega" : "Miss")}
                     </span>
                   )}
                 </span>
@@ -908,7 +911,7 @@ function StockDetailPanel({ position, language, onClose, financialsData, embedde
           </div>
 
           <div className="px-2.5 py-0.5 rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 text-[10px] md:text-xs font-extrabold">
-            {dt.epsCagr} EPS CAGR
+            {dt.epsCagr} {language === "ES" ? "BPA anual" : "EPS CAGR"}
           </div>
         </div>
 
@@ -973,7 +976,7 @@ function StockDetailPanel({ position, language, onClose, financialsData, embedde
 
   return (
     <div
-      className="fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 md:p-6 overflow-y-auto"
+      className="dk-sheet fixed inset-0 bg-slate-950/80 backdrop-blur-sm z-50 flex items-center justify-center p-4 md:p-6 overflow-y-auto"
       onClick={onClose}
     >
       <div
@@ -1750,6 +1753,8 @@ export default function HoldingsTable({
     return "AH";
   };
 
+  /** Importes de las tarjetas de arriba: enteros, y abreviados desde 10 M$ (carteras de superinversores). */
+  const formatBig = (val: number) => (Math.abs(val) >= 1e7 ? formatValuation(val) : formatCurrency(val));
   const formatValuation = (val: number | null) => {
     if (val === null) return "—";
     if (isReadOnly || Math.abs(val) >= 1000000) {
@@ -2684,10 +2689,10 @@ export default function HoldingsTable({
                     <YAxis
                       stroke="#475569"
                       fontSize={10}
-                      tickFormatter={(val) => `$${Math.round(val / 1000)}k`}
+                      tickFormatter={axisMoney}
                       tickLine={false}
                       axisLine={false}
-                      width={35}
+                      width={44}
                     />
                     <Tooltip
                       contentStyle={{
@@ -2697,7 +2702,7 @@ export default function HoldingsTable({
                       }}
                       itemStyle={{ color: getTabColor(projectionTab) }}
                       labelStyle={{ color: "#94a3b8", fontFamily: "monospace" }}
-                      formatter={(val: any) => [formatCurrency(Number(val)), "Value"]}
+                      formatter={(val: any) => [formatBig(Number(val)), "Value"]}
                     />
                     <Area
                       type="monotone"
@@ -2757,14 +2762,14 @@ export default function HoldingsTable({
                     <div className="flex items-center gap-3">
                       <div className="relative group/val cursor-help">
                         <span className="text-sm font-mono font-bold text-white underline decoration-dotted decoration-slate-600 underline-offset-4 hover:decoration-emerald-400 hover:text-emerald-300 transition-colors">
-                          {formatCurrency(fiftyTwoWeekHighTotal)}
+                          {formatBig(fiftyTwoWeekHighTotal)}
                         </span>
 
                         {/* Tooltip Card */}
                         <div className="absolute right-0 bottom-full mb-2 hidden group-hover/val:block w-72 p-3.5 bg-[#0b0e17]/95 border border-slate-700/90 rounded-2xl shadow-2xl z-50 pointer-events-none text-left backdrop-blur-xl ring-1 ring-white/10">
                           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-800 pb-1.5 mb-2 flex items-center justify-between font-mono">
                             <span>{language === "ES" ? "Desglose máx. 52 semanas" : "52wk High Breakdown"}</span>
-                            <span className="text-emerald-400">{total52wkGain >= 0 ? "+" : ""}{formatCurrency(total52wkGain)}</span>
+                            <span className="text-emerald-400">{total52wkGain >= 0 ? "+" : ""}{formatBig(total52wkGain)}</span>
                           </div>
 
                           <div className="space-y-1.5 text-xs">
@@ -2777,7 +2782,7 @@ export default function HoldingsTable({
                                 </span>
                                 <div className="text-right font-mono">
                                   <span className="font-bold text-emerald-400 text-[11px]">
-                                    {principal52wk.gain >= 0 ? "+" : ""}{formatCurrency(principal52wk.gain)}
+                                    {principal52wk.gain >= 0 ? "+" : ""}{formatBig(principal52wk.gain)}
                                   </span>
                                   <span className="text-[10px] text-slate-400 ml-1">
                                     ({principal52wk.gainPct >= 0 ? "+" : ""}{principal52wk.gainPct.toFixed(1)}%)
@@ -2796,7 +2801,7 @@ export default function HoldingsTable({
                                   </span>
                                   <div className="text-right font-mono">
                                     <span className="font-bold text-amber-300 text-[11px]">
-                                      {margin52wk.gain >= 0 ? "+" : ""}{formatCurrency(margin52wk.gain)}
+                                      {margin52wk.gain >= 0 ? "+" : ""}{formatBig(margin52wk.gain)}
                                     </span>
                                     <span className="text-[10px] text-slate-400 ml-1">
                                       ({margin52wk.gainPct >= 0 ? "+" : ""}{margin52wk.gainPct.toFixed(1)}%)
@@ -2806,7 +2811,7 @@ export default function HoldingsTable({
 
                                 <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1.5 border-t border-slate-800/80 font-mono">
                                   <span>{language === "ES" ? "Préstamo de margen (no restado):" : "Margin loan (not deducted):"}</span>
-                                  <span className="text-slate-300">{formatCurrency(marginFinancedPrincipal)}</span>
+                                  <span className="text-slate-300">{formatBig(marginFinancedPrincipal)}</span>
                                 </div>
                               </>
                             ) : (
@@ -2835,14 +2840,14 @@ export default function HoldingsTable({
                     <div className="flex items-center gap-3">
                       <div className="relative group/val cursor-help">
                         <span className="text-sm font-mono font-bold text-white underline decoration-dotted decoration-slate-600 underline-offset-4 hover:decoration-emerald-400 hover:text-emerald-300 transition-colors">
-                          {formatCurrency(avgTargetValueTotal)}
+                          {formatBig(avgTargetValueTotal)}
                         </span>
 
                         {/* Tooltip Card */}
                         <div className="absolute right-0 bottom-full mb-2 hidden group-hover/val:block w-72 p-3.5 bg-[#0b0e17]/95 border border-slate-700/90 rounded-2xl shadow-2xl z-50 pointer-events-none text-left backdrop-blur-xl ring-1 ring-white/10">
                           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-800 pb-1.5 mb-2 flex items-center justify-between font-mono">
                             <span>{language === "ES" ? "Desglose objetivo medio" : "Avg Target Breakdown"}</span>
-                            <span className="text-emerald-400">{totalAvgTargetGain >= 0 ? "+" : ""}{formatCurrency(totalAvgTargetGain)}</span>
+                            <span className="text-emerald-400">{totalAvgTargetGain >= 0 ? "+" : ""}{formatBig(totalAvgTargetGain)}</span>
                           </div>
 
                           <div className="space-y-1.5 text-xs">
@@ -2855,7 +2860,7 @@ export default function HoldingsTable({
                                 </span>
                                 <div className="text-right font-mono">
                                   <span className="font-bold text-emerald-400 text-[11px]">
-                                    {principalAvgTarget.gain >= 0 ? "+" : ""}{formatCurrency(principalAvgTarget.gain)}
+                                    {principalAvgTarget.gain >= 0 ? "+" : ""}{formatBig(principalAvgTarget.gain)}
                                   </span>
                                   <span className="text-[10px] text-slate-400 ml-1">
                                     ({principalAvgTarget.gainPct >= 0 ? "+" : ""}{principalAvgTarget.gainPct.toFixed(1)}%)
@@ -2874,7 +2879,7 @@ export default function HoldingsTable({
                                   </span>
                                   <div className="text-right font-mono">
                                     <span className="font-bold text-amber-300 text-[11px]">
-                                      {marginAvgTarget.gain >= 0 ? "+" : ""}{formatCurrency(marginAvgTarget.gain)}
+                                      {marginAvgTarget.gain >= 0 ? "+" : ""}{formatBig(marginAvgTarget.gain)}
                                     </span>
                                     <span className="text-[10px] text-slate-400 ml-1">
                                       ({marginAvgTarget.gainPct >= 0 ? "+" : ""}{marginAvgTarget.gainPct.toFixed(1)}%)
@@ -2884,7 +2889,7 @@ export default function HoldingsTable({
 
                                 <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1.5 border-t border-slate-800/80 font-mono">
                                   <span>{language === "ES" ? "Préstamo de margen (no restado):" : "Margin loan (not deducted):"}</span>
-                                  <span className="text-slate-300">{formatCurrency(marginFinancedPrincipal)}</span>
+                                  <span className="text-slate-300">{formatBig(marginFinancedPrincipal)}</span>
                                 </div>
                               </>
                             ) : (
@@ -2913,14 +2918,14 @@ export default function HoldingsTable({
                     <div className="flex items-center gap-3">
                       <div className="relative group/val cursor-help">
                         <span className="text-sm font-mono font-bold text-white underline decoration-dotted decoration-slate-600 underline-offset-4 hover:decoration-emerald-400 hover:text-emerald-300 transition-colors">
-                          {formatCurrency(highTargetValueTotal)}
+                          {formatBig(highTargetValueTotal)}
                         </span>
 
                         {/* Tooltip Card */}
                         <div className="absolute right-0 bottom-full mb-2 hidden group-hover/val:block w-72 p-3.5 bg-[#0b0e17]/95 border border-slate-700/90 rounded-2xl shadow-2xl z-50 pointer-events-none text-left backdrop-blur-xl ring-1 ring-white/10">
                           <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 border-b border-slate-800 pb-1.5 mb-2 flex items-center justify-between font-mono">
                             <span>{language === "ES" ? "Desglose objetivo alto" : "High Target Breakdown"}</span>
-                            <span className="text-emerald-400">{totalHighTargetGain >= 0 ? "+" : ""}{formatCurrency(totalHighTargetGain)}</span>
+                            <span className="text-emerald-400">{totalHighTargetGain >= 0 ? "+" : ""}{formatBig(totalHighTargetGain)}</span>
                           </div>
 
                           <div className="space-y-1.5 text-xs">
@@ -2933,7 +2938,7 @@ export default function HoldingsTable({
                                 </span>
                                 <div className="text-right font-mono">
                                   <span className="font-bold text-emerald-400 text-[11px]">
-                                    {principalHighTarget.gain >= 0 ? "+" : ""}{formatCurrency(principalHighTarget.gain)}
+                                    {principalHighTarget.gain >= 0 ? "+" : ""}{formatBig(principalHighTarget.gain)}
                                   </span>
                                   <span className="text-[10px] text-slate-400 ml-1">
                                     ({principalHighTarget.gainPct >= 0 ? "+" : ""}{principalHighTarget.gainPct.toFixed(1)}%)
@@ -2952,7 +2957,7 @@ export default function HoldingsTable({
                                   </span>
                                   <div className="text-right font-mono">
                                     <span className="font-bold text-amber-300 text-[11px]">
-                                      {marginHighTarget.gain >= 0 ? "+" : ""}{formatCurrency(marginHighTarget.gain)}
+                                      {marginHighTarget.gain >= 0 ? "+" : ""}{formatBig(marginHighTarget.gain)}
                                     </span>
                                     <span className="text-[10px] text-slate-400 ml-1">
                                       ({marginHighTarget.gainPct >= 0 ? "+" : ""}{marginHighTarget.gainPct.toFixed(1)}%)
@@ -2962,7 +2967,7 @@ export default function HoldingsTable({
 
                                 <div className="flex items-center justify-between text-[10px] text-slate-400 pt-1.5 border-t border-slate-800/80 font-mono">
                                   <span>{language === "ES" ? "Préstamo de margen (no restado):" : "Margin loan (not deducted):"}</span>
-                                  <span className="text-slate-300">{formatCurrency(marginFinancedPrincipal)}</span>
+                                  <span className="text-slate-300">{formatBig(marginFinancedPrincipal)}</span>
                                 </div>
                               </>
                             ) : (
@@ -2994,13 +2999,13 @@ export default function HoldingsTable({
                       <div className="flex justify-between items-center text-slate-400">
                         <span>{t.principal}</span>
                         <span className="font-mono font-semibold text-white">
-                          {formatCurrency(selectedTotalMktValue)}
+                          {formatBig(selectedTotalMktValue)}
                         </span>
                       </div>
                       <div className="flex justify-between items-center text-slate-400">
                         <span>{t.additions} ({years}Y)</span>
                         <span className="font-mono font-semibold text-slate-300">
-                          +{formatCurrency(totalAdditions)}
+                          +{formatBig(totalAdditions)}
                         </span>
                       </div>
                       <div className="flex justify-between items-center text-slate-400">
@@ -3009,13 +3014,13 @@ export default function HoldingsTable({
                           <ChevronDown size={12} className="text-slate-500" />
                         </span>
                         <span className="font-mono font-bold text-emerald-400">
-                          +{formatCurrency(interestGains)}
+                          +{formatBig(interestGains)}
                         </span>
                       </div>
                       <div className="border-t border-slate-900/80 my-2 pt-2.5 flex justify-between items-center">
                         <span className="font-bold text-white">{t.totalValue}</span>
                         <span className="font-mono font-extrabold text-lg text-emerald-400">
-                          {formatCurrency(projectedTotalValue)}
+                          {formatBig(projectedTotalValue)}
                         </span>
                       </div>
                     </div>
@@ -3038,7 +3043,7 @@ export default function HoldingsTable({
                           }
                         </span>
                         <span className="font-mono font-semibold text-white">
-                          {formatCurrency(projectedTotalValue)}
+                          {formatBig(projectedTotalValue)}
                         </span>
                       </div>
 
@@ -3047,28 +3052,28 @@ export default function HoldingsTable({
                           {language === "EN" ? "Margin Loan (Debt)" : "Préstamo de Margen (Deuda)"}
                         </span>
                         <span className="font-mono font-semibold text-rose-400">
-                          -{formatCurrency(marginFinancedPrincipal)}
+                          -{formatBig(marginFinancedPrincipal)}
                         </span>
                       </div>
 
                       <div className="flex justify-between items-center text-slate-400">
                         <span>{language === "EN" ? "Margin Interest (1 Year)" : "Interés de Margen (1 Año)"}</span>
                         <span className="font-mono text-slate-300">
-                          {formatCurrency(marginFinancedPrincipal * 0.0625)}
+                          {formatBig(marginFinancedPrincipal * 0.0625)}
                         </span>
                       </div>
 
                       <div className="flex justify-between items-center text-slate-400 border-b border-slate-900 pb-2">
                         <span className="text-rose-400 font-medium">{language === "EN" ? "Total Interest" : "Intereses Totales"} ({years} {language === "EN" ? "Years" : "Años"})</span>
                         <span className="font-mono font-semibold text-rose-400">
-                          -{formatCurrency(marginFinancedPrincipal * 0.0625 * years)}
+                          -{formatBig(marginFinancedPrincipal * 0.0625 * years)}
                         </span>
                       </div>
 
                       <div className="flex justify-between items-center text-slate-400 pt-1">
                         <span>{language === "EN" ? "Net Value (Minus Loan)" : "Valor Neto (Menos Deuda)"}</span>
                         <span className="font-mono font-bold text-emerald-400">
-                          {formatCurrency(Math.max(0, projectedTotalValue - marginFinancedPrincipal))}
+                          {formatBig(Math.max(0, projectedTotalValue - marginFinancedPrincipal))}
                         </span>
                       </div>
 
@@ -3083,7 +3088,7 @@ export default function HoldingsTable({
                           <span className="text-[10px] text-slate-500 block leading-none">{language === "EN" ? "(Minus Loan & Interest)" : "(Menos Deuda e Intereses)"}</span>
                         </div>
                         <span className="font-mono font-extrabold text-lg text-emerald-400">
-                          {formatCurrency(Math.max(0, projectedTotalValue - marginFinancedPrincipal - (marginFinancedPrincipal * 0.0625 * years)))}
+                          {formatBig(Math.max(0, projectedTotalValue - marginFinancedPrincipal - (marginFinancedPrincipal * 0.0625 * years)))}
                         </span>
                       </div>
                     </div>
@@ -3134,7 +3139,7 @@ export default function HoldingsTable({
                           onClick={() => toggleSector(sector.name)}
                           className="flex justify-between items-center text-xs cursor-pointer group hover:bg-slate-800/30 p-1 rounded-lg transition-all"
                         >
-                          <div className="flex items-center gap-1.5 min-w-0">
+                          <div className="flex items-center gap-1.5 min-w-0 md:pr-3">
                             <span className="text-slate-500 group-hover:text-slate-300 shrink-0">
                               {isExpanded ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
                             </span>
@@ -3144,7 +3149,7 @@ export default function HoldingsTable({
                             </span>
                           </div>
                           <div className="flex items-center gap-2.5 font-mono shrink-0 text-xs">
-                            <span className="text-slate-400 font-medium">{formatCurrency(sector.mktValue)}</span>
+                            <span className="text-slate-400 font-medium">{formatBig(sector.mktValue)}</span>
                             <span className="text-white font-extrabold">{sector.weight.toFixed(1)}%</span>
                           </div>
                         </div>
@@ -3169,7 +3174,7 @@ export default function HoldingsTable({
                                   <span className="text-slate-400 font-medium truncate">{subName}</span>
                                 </div>
                                 <div className="flex items-center gap-2 font-mono shrink-0">
-                                  <span className="text-slate-500 text-[10px]">{formatCurrency(subData.mktValue)}</span>
+                                  <span className="text-slate-500 text-[10px]">{formatBig(subData.mktValue)}</span>
                                   <span className="text-slate-300 font-semibold">{subData.weight.toFixed(1)}%</span>
                                 </div>
                               </div>
@@ -3317,7 +3322,7 @@ export default function HoldingsTable({
               )}
             </nav>
           )}
-        <div className="bg-slate-900 border border-slate-800 rounded-3xl p-4 2xl:p-6 shadow-2xl overflow-hidden">
+        <div id="holdings-table-card" className="bg-slate-900 border border-slate-800 rounded-3xl p-4 2xl:p-6 shadow-2xl overflow-hidden">
           <div className="overflow-x-auto">
           <table className="w-full text-left border-collapse">
             <thead>
@@ -3380,7 +3385,7 @@ export default function HoldingsTable({
                   return (
                     <tr
                       key={`g-${row.level}-${row.label}-${rowIdx}`}
-                      className={sector ? "bg-slate-800/40 text-slate-100" : "bg-slate-800/15 text-slate-300"}
+                      className={sector ? "hg hg-top bg-slate-800/40 text-slate-100" : "hg bg-slate-800/15 text-slate-300"}
                     >
                       <td colSpan={holdingsTabMode === "basis" ? 3 : 2} className={`py-1 ${sector ? "px-1 md:px-1.5 2xl:px-2" : "pl-5 md:pl-7 pr-2"} text-[11px] md:text-xs font-bold uppercase tracking-wider`}>
                         <span className={sector ? "text-emerald-400" : "text-slate-400"}>{sector ? "■" : "▸"}</span> {sector && language === "ES" ? getSectorSpanish(row.label) : row.label}
@@ -3403,7 +3408,7 @@ export default function HoldingsTable({
                         {formatStockValue(row.returnAmt)}
                         <span className="ml-1.5 text-[10px] opacity-80">{row.cost > 0 ? formatPercent((row.returnAmt / row.cost) * 100) : "—"}</span>
                       </td>
-                      <td className="hidden xl:table-cell py-1 px-1 md:px-1.5 2xl:px-2 text-right font-mono text-[11px] md:text-xs text-emerald-400">{row.dividend > 0 ? formatValuation(row.dividend) : "—"}</td>
+                      <td className="dk-ink hidden xl:table-cell py-1 px-1 md:px-1.5 2xl:px-2 text-right font-mono text-[11px] md:text-xs text-emerald-400">{row.dividend > 0 ? formatValuation(row.dividend) : "—"}</td>
                     </tr>
                   );
                 }
@@ -3523,7 +3528,7 @@ export default function HoldingsTable({
                         </td>
 
                         {/* Portfolio Weight */}
-                        <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-right font-mono text-emerald-400 font-bold">
+                        <td className="dk-ink py-1 px-1 md:px-1.5 2xl:px-2 text-right font-mono text-emerald-400 font-bold">
                           {formatNumber(pos.weight, 1)}%
                         </td>
 
@@ -3586,7 +3591,7 @@ export default function HoldingsTable({
                         </td>
 
                         {/* Dividend */}
-                        <td className="hidden xl:table-cell py-1 px-1 md:px-1.5 2xl:px-2 text-right font-mono font-bold text-emerald-400 whitespace-nowrap">
+                        <td className="dk-ink hidden xl:table-cell py-1 px-1 md:px-1.5 2xl:px-2 text-right font-mono font-bold text-emerald-400 whitespace-nowrap">
                           {formatTotalDividend(pos, isReadOnly)}
                         </td>
                       </>
@@ -3787,7 +3792,7 @@ export default function HoldingsTable({
                   className="border-t-2 border-slate-800 bg-transparent text-slate-100 font-bold text-[16px]"
                 >
                   <td className="py-3 px-1 md:px-1.5 2xl:px-2 font-display tracking-wider font-extrabold uppercase text-slate-400">
-                    {language === "EN" ? "TOTAL PORTFOLIO" : "TOTAL GENERAL"}
+                    {language === "EN" ? "Total" : "Total"}
                   </td>
                   {holdingsTabMode === "basis" && <td className="py-3 px-1 md:px-1.5 2xl:px-2" />}
                   {holdingsTabMode !== "valuation" && (
@@ -3798,7 +3803,7 @@ export default function HoldingsTable({
                       <td className="py-3 px-1 md:px-1.5 2xl:px-2 text-right font-mono text-white font-extrabold">
                         {formatValuation(totalMktValue)}
                       </td>
-                      <td className="py-3 px-1 md:px-1.5 2xl:px-2 text-right font-mono text-emerald-400 font-extrabold">
+                      <td className="dk-ink py-3 px-1 md:px-1.5 2xl:px-2 text-right font-mono text-emerald-400 font-extrabold">
                         100.0%
                       </td>
                       {showActivity && <td className="py-3 px-1 md:px-1.5 2xl:px-2" />}
@@ -3826,7 +3831,7 @@ export default function HoldingsTable({
                           </span>
                         </div>
                       </td>
-                      <td className="hidden xl:table-cell py-3 px-1 md:px-1.5 2xl:px-2 text-right font-mono text-emerald-400 font-bold whitespace-nowrap">
+                      <td className="dk-ink hidden xl:table-cell py-3 px-1 md:px-1.5 2xl:px-2 text-right font-mono text-emerald-400 font-bold whitespace-nowrap">
                         {formatValuation(totalDividendIncome)}
                       </td>
                     </>
@@ -3872,7 +3877,7 @@ export default function HoldingsTable({
               </div>
               <div>
                 <span className="text-[10px] text-slate-500 font-bold uppercase tracking-wider block">
-                  {language === "EN" ? "TOTAL PORTFOLIO VALUE" : "TOTAL GENERAL DE CARTERA"}
+                  {language === "EN" ? "Total portfolio value" : "Valor total de la cartera"}
                 </span>
                 <div className="flex items-center gap-2.5 sm:gap-3 mt-0.5 flex-wrap">
                   <span className="text-xl font-mono font-extrabold text-white">
@@ -4138,7 +4143,7 @@ export default function HoldingsTable({
                     <div className="border-t border-slate-800 pt-3 flex items-center justify-between mt-auto">
                       <div>
                         <span className="text-[10px] text-slate-500 block">
-                          {language === "EN" ? "DAILY CHANGE" : "CAMBIO DIARIO"}
+                          {language === "EN" ? "Daily change" : "Cambio diario"}
                         </span>
                         <div className="flex items-center gap-1.5 mt-0.5">
                           <span className={`text-xs font-mono font-semibold ${isDailyPositive ? "text-emerald-400" : "text-rose-400"}`}>
@@ -4154,7 +4159,7 @@ export default function HoldingsTable({
 
                       <div className="text-right">
                         <span className="text-[10px] text-slate-500 block">
-                          {language === "EN" ? "TOTAL RETURN" : "RETORNO TOTAL"}
+                          {language === "EN" ? "Total return" : "Retorno total"}
                         </span>
                         <div className="flex items-center justify-end gap-1.5 mt-0.5">
                           <span className={`text-xs font-mono font-semibold ${isTotalPositive ? "text-emerald-400" : "text-rose-400"}`}>
@@ -4171,15 +4176,15 @@ export default function HoldingsTable({
                   ) : holdingsTabMode === "valuation" ? (
                     <div className="border-t border-slate-800 pt-3 grid grid-cols-2 gap-x-3 gap-y-2.5 mt-auto">
                       {[
-                        { label: language === "EN" ? "AVG UPSIDE" : "POTENCIAL MEDIO", value: null as number | null, up: upsideAvg },
-                        { label: language === "EN" ? "HIGH UPSIDE" : "POTENCIAL ALTO", value: null as number | null, up: upsideHigh },
+                        { label: language === "EN" ? "Avg. upside" : "Potencial medio", value: null as number | null, up: upsideAvg },
+                        { label: language === "EN" ? "High upside" : "Potencial alto", value: null as number | null, up: upsideHigh },
                         {
                           label: `DCF (${dcfScenario === "bear" ? (language === "EN" ? "BEAR" : "BAJISTA") : dcfScenario === "base" ? "BASE" : language === "EN" ? "BULL" : "ALCISTA"})`,
                           value: valuationByTicker[pos.ticker.toUpperCase()]?.dcf ?? null,
                           up: upsideOf(valuationByTicker[pos.ticker.toUpperCase()]?.dcf ?? null, pos.price),
                         },
                         {
-                          label: `${language === "EN" ? "FAIR VALUE" : "VALOR RAZ."} (${fvRange === "ALL" ? (language === "EN" ? "ALL" : "TODO") : fvRange})`,
+                          label: `${language === "EN" ? "Fair value" : "Valor raz."} (${fvRange === "ALL" ? (language === "EN" ? "ALL" : "TODO") : fvRange})`,
                           value: valuationByTicker[pos.ticker.toUpperCase()]?.fv ?? null,
                           up: upsideOf(valuationByTicker[pos.ticker.toUpperCase()]?.fv ?? null, pos.price),
                         },

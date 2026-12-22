@@ -570,10 +570,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
       <section id="dip-intro" className={`${card} m-bare`}>
         <div className="flex flex-col lg:flex-row lg:items-start justify-between gap-4">
           <div className="min-w-0">
-            <h2 className="max-lg:hidden text-lg sm:text-xl font-black tracking-tight text-theme-text-bright flex items-center gap-2">
-              <TrendingDown size={20} className="text-emerald-500" /> {T.title}
-            </h2>
-            <p className="text-sm text-theme-text-muted mt-1 max-w-2xl">{T.subtitle}{phone && <button type="button" className="ml-1 font-semibold text-emerald-600 dark:text-emerald-400" onClick={() => setHowOpen((v) => !v)}>{howOpen ? (es ? "Ocultar" : "Hide") : T.how}</button>}</p>
+            <p className="text-sm text-theme-text-muted max-w-2xl">{T.subtitle}{phone && <button type="button" className="ml-1 font-semibold text-emerald-600 dark:text-emerald-400" onClick={() => setHowOpen((v) => !v)}>{howOpen ? (es ? "Ocultar" : "Hide") : T.how}</button>}</p>
             {data && <p className="text-[11px] text-theme-text-muted mt-2">{T.analyzed(data.analyzed, data.universe, mins)}</p>}
           </div>
           <button type="button" onClick={() => setHowOpen((v) => !v)} className="max-md:hidden self-start inline-flex items-center gap-1.5 text-xs font-bold px-3 py-1.5 rounded-lg border border-theme-border text-theme-text-bright hover:bg-theme-input cursor-pointer">
@@ -801,7 +798,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
 
                 {/* Tabla (≥ 1024 px) */}
                 <div className="hidden lg:block">
-                  <table className="w-full text-xs">
+                  <table id="dip-table" className="w-full text-xs">
                     <thead>
                       <tr className="text-[10px] uppercase tracking-wider text-theme-text-muted border-b border-theme-border">
                         <th className="w-8 py-2" />

@@ -160,7 +160,7 @@ export const WALKTHROUGH_STEPS: WalkthroughStep[] = [
   },
   {
     id: "stock-research",
-    targetSelector: "#stock-search-input-field, #stock-explorer-container",
+    targetSelector: ".dk-search, #stock-search-input-field, #stock-explorer-container",
     title: {
       EN: "Stock Research & DCF Engine",
       ES: "Buscador y Análisis de Acciones",

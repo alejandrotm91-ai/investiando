@@ -575,7 +575,7 @@ No constituye asesoría de inversión.`;
         <div className="py-16 flex flex-col items-center justify-center gap-3 text-slate-400">
           <RefreshCw className="animate-spin text-emerald-400" size={32} />
           <span className="text-xs font-mono font-bold uppercase tracking-widest text-slate-300">
-            {language === "EN" ? "CALCULATING 3-STATEMENT FINANCIALS..." : "CALCULANDO ESTADOS FINANCIEROS..."}
+            {language === "EN" ? "Calculating the financial statements…" : "Calculando los estados financieros…"}
           </span>
         </div>
       )}
@@ -791,7 +791,7 @@ No constituye asesoría de inversión.`;
                   </th>
                   <th className="py-3 px-3 text-right bg-slate-900/95 text-sky-400 font-bold border-l border-slate-800/80 min-w-[110px]" title={language === "EN" ? "Historical CAGR from Financials used as Base Case projection" : "CAGR histórico calculado en Estados Financieros usado como Base Case proyectado"}>
                     <div>{language === "EN" ? "Base CAGR" : "CAGR Base"}</div>
-                    <div className="text-[9px] font-normal text-sky-300/80">
+                    <div className="text-[9px] font-normal text-sky-300">
                       {language === "EN" ? "(Financials)" : "(estados financieros)"}
                     </div>
                   </th>
@@ -897,7 +897,7 @@ No constituye asesoría de inversión.`;
                       <td className="py-1 px-4 pl-8 sticky left-0 bg-[#0b0d14]">
                         ↳ {language === "EN" ? "Depreciation & Amortization" : "Depreciación & Amortización"}
                       </td>
-                      <td className="py-1 px-3 text-right text-sky-400/80 font-mono border-l border-slate-800/50">
+                      <td className="py-1 px-3 text-right text-sky-400 font-mono border-l border-slate-800/50">
                         {cagrDisplay ? formatPercent(cagrDisplay.depreciationCAGR / 100) : "—"}
                       </td>
                       {allPeriods.map((p, idx) => (
@@ -1088,7 +1088,7 @@ No constituye asesoría de inversión.`;
                       <td className="py-1.5 px-4 pl-6 sticky left-0 bg-[#0b0d14]">
                         ↳ {language === "EN" ? "(−) Capital Expenditures (Capex)" : "(−) Inversiones de Capital (Capex)"}
                       </td>
-                      <td className="py-1.5 px-3 text-right text-sky-400/80 font-mono border-l border-slate-800/50">
+                      <td className="py-1.5 px-3 text-right text-sky-400 font-mono border-l border-slate-800/50">
                         {cagrDisplay ? formatPercent(cagrDisplay.capexCAGR / 100) : "—"}
                       </td>
                       {allPeriods.map((p, idx) => (
@@ -1279,7 +1279,7 @@ No constituye asesoría de inversión.`;
                   </label>
                 ))}
               </div>
-              {calibration?.waccNote && <p className="text-[11px] text-amber-400/90">{calibration.waccNote}</p>}
+              {calibration?.waccNote && <p className="text-[11px] text-amber-400">{calibration.waccNote}</p>}
             </div>
 
             {/* Cómo se llega al valor */}

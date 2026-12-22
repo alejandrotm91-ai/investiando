@@ -420,8 +420,6 @@ html.dark .sh-follow[aria-pressed="true"] { color: var(--m-ink); }
   .m-recents::-webkit-scrollbar { display: none; }
   .m-recents > span { display: none; }
   .m-recents > button { flex: none; padding: 7px 12px; border-radius: 16px; background: var(--m-fill); font-size: 13px; }
-  #stock-search-card > div:first-child { display: none; }
-  html main #stock-search-card:not(#_t):not(#_t):not(#_t) > div:nth-child(2) > div:first-child { background: none !important; }
 
   /* Ventanas emergentes: hojas pegadas abajo. El borde inferior cubre la zona segura */
   html .m-sheet:not(#_t):not(#_t):not(#_t):not(#_t):not(.pm-root) { background: rgba(20, 17, 10, 0.42) !important; -webkit-backdrop-filter: none; backdrop-filter: none; }

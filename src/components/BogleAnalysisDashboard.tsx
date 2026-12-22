@@ -594,7 +594,7 @@ No constituye asesoría de inversión.`;
                   <div className="flex items-center justify-between text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">
                     <span className="flex items-center gap-1.5 text-emerald-400">
                       <TrendingUp size={14} />
-                      {language === "EN" ? "ENGINE 1 · INVESTMENT" : "MOTOR 1 · CRECIMIENTO"}
+                      {language === "EN" ? "Engine 1 · Growth" : "Motor 1 · Crecimiento"}
                     </span>
                     <span className="uppercase font-mono text-[10px] bg-slate-950 px-2 py-0.5 rounded border border-slate-800 text-slate-400">
                       {language === "ES" ? "CAGR del BPA" : "EPS CAGR"}
@@ -605,7 +605,7 @@ No constituye asesoría de inversión.`;
                     <span className="text-xs font-sans font-medium text-slate-400 ml-1.5">{language === "EN" ? "/ yr" : "/ año"}</span>
                   </div>
                   <div className="mt-2 text-[11px] text-slate-400 flex items-center justify-between border-t border-slate-800/60 pt-2 font-mono">
-                    <span>{language === "EN" ? `EPS ${calc.H}Y Projection:` : `EPS Proyectado ${calc.H}A:`}</span>
+                    <span>{language === "EN" ? `EPS ${calc.H}Y Projection:` : `BPA proyectado ${calc.H}A:`}</span>
                     <span className="text-emerald-400 font-bold">${calc.EPS_H.toFixed(2)}</span>
                   </div>
                 </div>
@@ -615,7 +615,7 @@ No constituye asesoría de inversión.`;
                   <div className="flex items-center justify-between text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">
                     <span className="flex items-center gap-1.5 text-blue-400">
                       <DollarSign size={14} />
-                      {language === "EN" ? "ENGINE 2 · DIVIDEND" : "MOTOR 2 · DIVIDENDO"}
+                      {language === "EN" ? "Engine 2 · Dividend" : "Motor 2 · Dividendo"}
                     </span>
                     <span className="font-mono text-[10px] bg-slate-950 px-2 py-0.5 rounded border border-slate-800 text-slate-400">
                       DIV
@@ -640,7 +640,7 @@ No constituye asesoría de inversión.`;
                   <div className="flex items-center justify-between text-[11px] font-bold text-slate-400 uppercase tracking-wider mb-2">
                     <span className="flex items-center gap-1.5 text-purple-400">
                       <Activity size={14} />
-                      {language === "EN" ? "ENGINE 3 · SPECULATIVE" : "MOTOR 3 · MÚLTIPLO"}
+                      {language === "EN" ? "Engine 3 · Multiple" : "Motor 3 · Múltiplo"}
                     </span>
                     <span className="font-mono text-[10px] bg-slate-950 px-2 py-0.5 rounded border border-slate-800 text-slate-400">
                       Δ P/E ({activeScenario.toUpperCase()})
@@ -676,8 +676,8 @@ No constituye asesoría de inversión.`;
                       calc[activeScenario].retorno_total < calc.r * 100 - 2 ? "bg-rose-500/20 text-rose-400 border border-rose-500/40" :
                       "bg-amber-500/20 text-amber-300 border border-amber-500/40"
                     }`}>
-                      {calc[activeScenario].retorno_total >= calc.r * 100 + 3 ? (language === "ES" ? "Infravalorada" : "UNDERVALUED") :
-                       calc[activeScenario].retorno_total < calc.r * 100 - 2 ? (language === "ES" ? "Sobrevalorada" : "OVERVALUED") : (language === "ES" ? "Precio justo" : "FAIRLY VALUED")}
+                      {calc[activeScenario].retorno_total >= calc.r * 100 + 3 ? (language === "ES" ? "Infravalorada" : "Undervalued") :
+                       calc[activeScenario].retorno_total < calc.r * 100 - 2 ? (language === "ES" ? "Sobrevalorada" : "Overvalued") : (language === "ES" ? "Precio justo" : "FAIRLY VALUED")}
                     </span>
                   </div>
                   <div className={`text-2xl sm:text-3xl font-mono font-extrabold ${
@@ -885,15 +885,15 @@ No constituye asesoría de inversión.`;
                         <th className="py-3 px-4 font-bold">{language === "EN" ? "Metric / Component" : "Métrica / Componente"}</th>
                         <th className="py-3 px-4 text-rose-300 font-bold bg-rose-950/10 border-l border-slate-900">
                           {language === "EN" ? "Bearish" : "Bajista"}
-                          <div className="text-[10px] font-normal text-rose-400/80 font-mono">{language === "EN" ? "−20% on lower P/E" : "−20% s/ menor PER"}</div>
+                          <div className="text-[10px] font-normal text-rose-400 font-mono">{language === "EN" ? "−20% on lower P/E" : "−20% s/ menor PER"}</div>
                         </th>
                         <th className="py-3 px-4 text-emerald-300 font-bold bg-emerald-950/10 border-l border-slate-900">
                           {language === "EN" ? "Base Case (Base)" : "Caso Base"}
-                          <div className="text-[10px] font-normal text-emerald-400/80 font-mono">{language === "EN" ? `Midpoint current–median (≤ ${EXIT_PE_CAP_BASE}×)` : `Punto medio actual–mediana (≤ ${EXIT_PE_CAP_BASE}×)`}</div>
+                          <div className="text-[10px] font-normal text-emerald-400 font-mono">{language === "EN" ? `Midpoint current–median (≤ ${EXIT_PE_CAP_BASE}×)` : `Punto medio actual–mediana (≤ ${EXIT_PE_CAP_BASE}×)`}</div>
                         </th>
                         <th className="py-3 px-4 text-blue-300 font-bold bg-blue-950/10 border-l border-slate-900">
                           {language === "EN" ? "Bullish" : "Alcista"}
-                          <div className="text-[10px] font-normal text-blue-400/80 font-mono">{language === "EN" ? "Higher P/E (≤ 40×)" : "Mayor PER (≤ 40×)"}</div>
+                          <div className="text-[10px] font-normal text-blue-400 font-mono">{language === "EN" ? "Higher P/E (≤ 40×)" : "Mayor PER (≤ 40×)"}</div>
                         </th>
                       </tr>
                     </thead>
@@ -1266,7 +1266,7 @@ No constituye asesoría de inversión.`;
               </table>
             </div>
             {portfolioRollup.excluded.length > 0 && (
-              <div className="px-4 py-3 border-t border-slate-900/80 text-[11px] font-mono text-amber-300/90">
+              <div className="px-4 py-3 border-t border-slate-900/80 text-[11px] font-mono text-amber-300">
                 {language === "EN" ? "Excluded (missing data, weights recomputed without them): " : "Excluidos por falta de datos (pesos recalculados sin ellos): "}
                 {portfolioRollup.excluded.map(e => `${e.ticker} (${e.reason})`).join(" · ")}
               </div>

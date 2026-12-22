@@ -8,18 +8,12 @@ import {
 import { 
   Briefcase, 
   ArrowRight, 
-  TrendingUp, 
-  Compass, 
-  Award, 
   LayoutGrid, 
   List, 
   ArrowUpDown, 
   ArrowUp, 
   ArrowDown, 
-  Calendar, 
-  ShieldCheck, 
   Zap,
-  CheckCircle2
 } from "lucide-react";
 import { useScoreBenchmarks } from "../utils/useScoreBenchmarks";
 import { usePhone } from "../lib/useMediaQuery";
@@ -238,31 +232,6 @@ export default function SuperinvestorsCardsPage({ onSelect, language, theme }: S
 
   return (
     <div id="superinvestors-view-container" className="space-y-6">
-      {/* Intro Banner */}
-      <div 
-        id="superinvestors-header-banner"
-        className="max-lg:hidden bg-[#0f111a]/60 border border-slate-900/60 p-6 sm:p-8 rounded-2xl flex flex-col md:flex-row md:items-center md:justify-between gap-6 shadow-xl backdrop-blur-md relative overflow-hidden"
-      >
-        <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-emerald-500/20 via-emerald-500/60 to-emerald-500/20" />
-        
-        <div className="space-y-3 max-w-3xl">
-          <h2 className="text-xl sm:text-2xl font-display font-bold text-white tracking-wide uppercase flex items-center gap-2.5">
-            <Compass className="text-emerald-400" size={24} />
-            {language === "EN" ? "SUPERINVESTOR PORTFOLIOS & FACTOR SCORES" : "PORTAFOLIOS & SCORES DE SUPERINVERSORES"}
-          </h2>
-        </div>
-
-        <div className="flex flex-col gap-2 shrink-0 self-start md:self-center">
-          <div className="flex items-center gap-2 bg-slate-950/80 px-4 py-2.5 rounded-2xl border border-slate-900/80 text-xs font-semibold text-emerald-400 shadow-inner">
-            <Award size={16} />
-            <span>{superinvestorKeys.length} {language === "EN" ? "Legendary Funds" : "Fondos Legendarios"}</span>
-          </div>
-          <div className="text-[10px] font-mono text-slate-500 text-right pr-1">
-            {language === "EN" ? "Source: SEC EDGAR 13F-HR" : "Fuente: SEC EDGAR 13F-HR"}
-          </div>
-        </div>
-      </div>
-
       {/* Control / View Toggle Bar */}
       <div className="superinvestors-control-bar flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 bg-[#0f111a]/30 border border-slate-900/40 p-3 rounded-2xl shadow-md backdrop-blur-sm">
         <div className="flex flex-wrap items-center gap-2 pl-1">
@@ -376,8 +345,8 @@ export default function SuperinvestorsCardsPage({ onSelect, language, theme }: S
 
             const isPositive = s ? s.dailyPnL >= 0 : false;
             const formattedValue = s
-              ? `${new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(s.mktValue / 1000000)}M`
-              : (si.aum13F ? `$${(si.aum13F * 1000).toLocaleString("en-US", { maximumFractionDigits: 0 })}M` : "—");
+              ? money(s.mktValue)
+              : (si.aum13F ? money(si.aum13F * 1e9) : "—");
             const formattedDailyPnL = s
               ? `${isPositive ? "+" : ""}${new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(s.dailyPnL / 1000000)}M (${isPositive ? "+" : ""}${s.dailyPnLPercent.toFixed(2)}%)`
               : "—";
@@ -456,7 +425,7 @@ export default function SuperinvestorsCardsPage({ onSelect, language, theme }: S
                   <div className="grid grid-cols-2 gap-3 pt-1">
                     <div>
                       <span className="text-[9px] font-mono font-bold uppercase tracking-wider text-slate-500 block">
-                        {language === "EN" ? "PORTFOLIO VALUE" : "VALOR PORTAFOLIO"}
+                        {language === "EN" ? "Portfolio value" : "Valor de la cartera"}
                       </span>
                       {loadingStats ? (
                         <div className="h-4 w-20 bg-slate-800/30 rounded animate-pulse mt-1" />
@@ -468,7 +437,7 @@ export default function SuperinvestorsCardsPage({ onSelect, language, theme }: S
                     </div>
                     <div>
                       <span className="text-[9px] font-mono font-bold uppercase tracking-wider text-slate-500 block">
-                        {language === "EN" ? "DAILY CHANGE" : "VAR. DIARIA"}
+                        {language === "EN" ? "Today" : "Hoy"}
                       </span>
                       {loadingStats ? (
                         <div className="h-4 w-24 bg-slate-800/30 rounded animate-pulse mt-1" />
@@ -529,7 +498,7 @@ export default function SuperinvestorsCardsPage({ onSelect, language, theme }: S
         </div>
       ) : (
         /* Table View of Superinvestors */
-        <div className="overflow-x-auto rounded-2xl border border-slate-900/40 bg-[#0f111a]/40 shadow-lg backdrop-blur-md">
+        <div id="superinvestors-table" className="overflow-x-auto rounded-2xl border border-slate-900/40 bg-[#0f111a]/40 shadow-lg backdrop-blur-md">
           <table className="w-full text-left border-collapse">
             <thead>
               <tr className="border-b border-slate-900/60 bg-slate-950/40 text-[10px] font-mono font-bold uppercase tracking-wider text-slate-500">
@@ -619,10 +588,10 @@ export default function SuperinvestorsCardsPage({ onSelect, language, theme }: S
 
                 const isPositive = s ? s.dailyPnL >= 0 : false;
                 const formattedValue = s
-                  ? `${new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(s.mktValue / 1000000)}M`
-                  : (si.aum13F ? `$${(si.aum13F * 1000).toLocaleString("en-US", { maximumFractionDigits: 0 })}M` : "—");
+                  ? money(s.mktValue)
+                  : (si.aum13F ? money(si.aum13F * 1e9) : "—");
                 const formattedDailyPnL = s
-                  ? `${isPositive ? "+" : ""}${new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(s.dailyPnL / 1000000)}M`
+                  ? money(s.dailyPnL, { sign: true })
                   : "—";
                 const formattedDailyPnLPercent = s
                   ? `${isPositive ? "+" : ""}${s.dailyPnLPercent.toFixed(2)}%`
@@ -709,7 +678,7 @@ export default function SuperinvestorsCardsPage({ onSelect, language, theme }: S
                           <span className={`font-bold ${isPositive ? "text-emerald-400" : "text-rose-400"}`}>
                             {formattedDailyPnL}
                           </span>
-                          <span className={`text-[10px] font-semibold ${isPositive ? "text-emerald-400/80" : "text-rose-400/80"}`}>
+                          <span className={`text-[10px] font-semibold ${isPositive ? "text-emerald-400" : "text-rose-400"}`}>
                             {formattedDailyPnLPercent}
                           </span>
                         </div>

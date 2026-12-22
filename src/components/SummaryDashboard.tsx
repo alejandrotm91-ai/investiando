@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from "react";
 import { tickersKey } from "../utils/market";
-import { PortfolioData, ChartDataPoint, Position } from "../types";
+import { PortfolioData, ChartDataPoint } from "../types";
 import {
   ComposedChart,
   Area,
@@ -10,16 +10,11 @@ import {
   CartesianGrid,
   Tooltip,
   ResponsiveContainer,
-  PieChart,
-  Pie,
-  Cell,
-  Legend,
 } from "recharts";
-import { TrendingUp, TrendingDown, DollarSign, Wallet, ArrowUpRight, ArrowDownRight, Activity, Calendar, Loader2, PieChart as PieChartIcon, ChevronDown, ChevronRight, BarChart3, Rocket, Eye, EyeOff, X, ChartLine, ChartCandlestick } from "lucide-react";
+import { Loader2, PieChart as PieChartIcon, ChevronDown, ChevronRight, BarChart3, Rocket, ChartLine, ChartCandlestick } from "lucide-react";
 import { getTickerSector, getSectorSpanish, getSectorColor, getTickerBeta, weightedBetaOf, getTickerSubsector, getDividendPerShare } from "./HoldingsTable";
 import { PortfolioDistributionDonut } from "./PortfolioDistributionDonut";
-import { getRawFeatures, buildScores, overrideFeaturesWithFinancials } from "../utils/engine";
-import { calculatePortfolioScoreFromMatrix, getStockScore } from "../utils/stockScoresMatrix";
+import { calculatePortfolioScoreFromMatrix } from "../utils/stockScoresMatrix";
 import { fetchFinancialsForTickers, getAllCachedFinancials } from "../utils/financialsCache";
 import { useScoreBenchmarks } from "../utils/useScoreBenchmarks";
 import { CandleShape, toCandleRows, useChartMode } from "./Candles";
@@ -94,7 +89,6 @@ export default function SummaryDashboard({
   const [selectedTicker, setSelectedTicker] = useState<string | null>(null);
   const [benchmarkToggle, setBenchmarkToggle] = useState<"SP500" | "QQQ">("SP500");
   const [showPortfolioTotal, setShowPortfolioTotal] = useState<boolean>(true);
-  const [mobileDynamicsModal, setMobileDynamicsModal] = useState<"up" | "down" | null>(null);
   
   const [years, setYears] = useState<number>(10);
   const [monthlyAddition, setMonthlyAddition] = useState<number>(500);
@@ -183,37 +177,6 @@ export default function SummaryDashboard({
       if (abs === 0) return "$0.00";
     }
     return formatCurrency(val);
-  };
-
-  const formatKValue = (val: number | null) => {
-    if (val === null) return "—";
-    const thousands = val / 1000;
-    const formatted = new Intl.NumberFormat("en-US", {
-      minimumFractionDigits: 1,
-      maximumFractionDigits: 1,
-    }).format(thousands);
-    return `$${formatted}K`;
-  };
-
-  const formatStockValue = (val: number | null) => {
-    if (val === null) return "—";
-    if (isReadOnly || Math.abs(val) >= 1000000) {
-      const abs = Math.abs(val);
-      if (abs >= 1000000000) {
-        const billions = val / 1000000000;
-        return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(billions) + "Bn";
-      }
-      if (abs >= 1000000) {
-        const millions = val / 1000000;
-        return new Intl.NumberFormat("en-US", { style: "currency", currency: "USD", minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(millions) + "M";
-      }
-      if (abs === 0) return "$0.00";
-    }
-    return formatCurrency(val);
-  };
-
-  const formatPercent = (val: number) => {
-    return `${val >= 0 ? "+" : ""}${val.toFixed(2)}%`;
   };
 
   const getScoreHex = (score: number | null) => {
@@ -514,9 +477,6 @@ export default function SummaryDashboard({
 
   // Identify top gainer and top loser in portfolio (excluding Cash)
   const stockPositions = validPositions.filter((p) => !p.isCash);
-  const sortedByDailyChg = [...stockPositions].sort((a, b) => b.chgPct - a.chgPct);
-  const topGainer = sortedByDailyChg[0];
-  const topLoser = sortedByDailyChg[sortedByDailyChg.length - 1];
 
   // Auto-expand sector when a ticker is selected
   useEffect(() => {
@@ -532,22 +492,10 @@ export default function SummaryDashboard({
     }
   }, [selectedTicker, validPositions]);
 
-  // Allocation pie chart data
-  const pieData = validPositions.map((pos) => ({
-    name: pos.ticker,
-    value: Number(pos.mktValue.toFixed(2)),
-    weight: pos.weight,
-  }));
-
   // Filter positions for pie chart if a sector is selected
   const filteredPositionsForPie = selectedSector
     ? validPositions.filter(pos => getTickerSector(pos.ticker, pos.isCash) === selectedSector)
     : validPositions;
-
-  // Pie chart total value
-  const pieTotalValue = selectedSector
-    ? filteredPositionsForPie.reduce((sum, p) => sum + p.mktValue, 0)
-    : portfolio.totals.mktValue;
 
   const sortedForPie = [...filteredPositionsForPie].sort((a, b) => b.weight - a.weight);
   
@@ -577,30 +525,6 @@ export default function SummaryDashboard({
       weight: othersWeight,
     });
   }
-
-  const COLORS = [
-    "#10b981", // emerald-500
-    "#06b6d4", // cyan-500
-    "#3b82f6", // blue-500
-    "#6366f1", // indigo-500
-    "#8b5cf6", // violet-500
-    "#d946ef", // fuchsia-500
-    "#ec4899", // pink-500
-    "#f43f5e", // rose-500
-    "#f97316", // orange-500
-    "#f59e0b", // amber-500
-    "#eab308", // yellow-500
-    "#84cc16", // lime-500
-    "#14b8a6", // teal-500
-    "#0ea5e9", // sky-500
-    "#a855f7", // purple-500
-    "#fb7185", // rose-400
-    "#38bdf8", // sky-400
-    "#4ade80", // green-400
-    "#fb923c", // orange-400
-    "#818cf8", // indigo-400
-    "#64748b", // slate-500
-  ];
 
   const cashPosition = validPositions.find((p) => p.isCash);
   const cashAmount = cashPosition ? cashPosition.mktValue : 0;
@@ -667,8 +591,6 @@ export default function SummaryDashboard({
     ? validPositions.find((p) => p.ticker === selectedTicker)
     : null;
 
-  const totalWeight = sortedPositions.reduce((sum, p) => sum + p.weight, 0);
-
   // Weighted Beta
   const weightedBeta = weightedBetaOf(sortedPositions);
 
@@ -695,8 +617,6 @@ export default function SummaryDashboard({
 
   // 3. Concentration of first 3 positions
   const sortedByWeight = [...sortedPositions].sort((a, b) => b.weight - a.weight);
-  const top3Concentration = sortedByWeight.slice(0, 3).reduce((sum, p) => sum + p.weight, 0);
-  const top3Positions = sortedByWeight.slice(0, 3);
 
   // 4. Concentration for 50% of portfolio
   const validPositionsByWeight = sortedByWeight.filter(p => p.mktValue > 0 || p.weight > 0);
@@ -713,31 +633,9 @@ export default function SummaryDashboard({
     topPositionsFor50.push(pos);
   }
 
-  // Daily P&L dynamics calculations
-  const stockPositionsForPnL = validPositions.filter(p => !p.isCash);
-  const upPositions = stockPositionsForPnL.filter(p => p.dailyPnL > 0);
-  const downPositions = stockPositionsForPnL.filter(p => p.dailyPnL < 0);
-
-  const totalUpValue = upPositions.reduce((sum, p) => sum + p.dailyPnL, 0);
-  const totalDownValue = downPositions.reduce((sum, p) => sum + p.dailyPnL, 0);
-
-  const upCount = upPositions.length;
-  const downCount = downPositions.length;
-
-  const totalUpAbs = Math.abs(totalUpValue);
-  const totalDownAbs = Math.abs(totalDownValue);
-  const sumAbs = totalUpAbs + totalDownAbs || 1;
-  const upPct = (totalUpAbs / sumAbs) * 100;
-  const downPct = (totalDownAbs / sumAbs) * 100;
-
   const previousValue = portfolio.totals.mktValue - portfolio.totals.dailyPnL;
   const baseValue = previousValue !== 0 ? previousValue : (portfolio.totals.mktValue || 1);
-  const totalUpPercent = (totalUpValue / baseValue) * 100;
-  const totalDownPercent = (totalDownValue / baseValue) * 100;
   const dailyPnLPercent = portfolio.totals.dailyPnLPercent ?? (baseValue !== 0 ? (portfolio.totals.dailyPnL / baseValue) * 100 : 0);
-
-  const sortedUpPositions = [...upPositions].sort((a, b) => b.dailyPnL - a.dailyPnL);
-  const sortedDownPositions = [...downPositions].sort((a, b) => a.dailyPnL - b.dailyPnL);
 
   const portfolioCost = portfolio.totals.costBasis ?? validPositions.reduce(
     (sum, pos) => sum + pos.shares * pos.avgCost,
@@ -749,45 +647,6 @@ export default function SummaryDashboard({
     const rate = getDividendPerShare(pos);
     return acc + (rate !== null ? rate * pos.shares : 0);
   }, 0);
-
-  // Portfolio Projections Logic
-  const formatAbbreviatedK = (val: number) => {
-    if (val >= 1000000) return `$${(val / 1000000).toFixed(2)}M`;
-    if (val >= 1000) return `$${(val / 1000).toFixed(0)}k`;
-    return `$${val.toFixed(0)}`;
-  };
-  const effectiveGrowthRate = cagr / 100;
-  const currentYear = new Date().getFullYear();
-  const projectionsMktValue = portfolio.totals.mktValue || 0;
-
-  const projectionsChartData = React.useMemo(() => {
-    let currentValue = projectionsMktValue;
-    const data = [];
-    data.push({
-      year: String(currentYear),
-      value: Math.round(currentValue),
-    });
-
-    const totalMonths = years * 12;
-    const monthlyRate = Math.pow(1 + effectiveGrowthRate, 1 / 12) - 1;
-
-    for (let m = 1; m <= totalMonths; m++) {
-      currentValue = currentValue * (1 + monthlyRate) + monthlyAddition;
-      if (m % 12 === 0) {
-        const yearNum = currentYear + (m / 12);
-        data.push({
-          year: String(yearNum),
-          value: Math.round(currentValue),
-        });
-      }
-    }
-    return data;
-  }, [projectionsMktValue, years, effectiveGrowthRate, monthlyAddition, currentYear]);
-
-  const projectedTotalValue = React.useMemo(() => {
-    if (projectionsChartData.length === 0) return 0;
-    return projectionsChartData[projectionsChartData.length - 1].value;
-  }, [projectionsChartData]);
 
   const portfolioTargets = React.useMemo(() => {
     let fiftyTwoWkHigh = 0;
@@ -822,272 +681,10 @@ export default function SummaryDashboard({
     return { gain, gainPct, costBasis, mktValue };
   }, [validPositions]);
 
-  const val5y = React.useMemo(() => {
-    let currentValue = projectionsMktValue;
-    const rate = cagr / 100;
-    const monthlyRate = Math.pow(1 + rate, 1 / 12) - 1;
-    for (let m = 1; m <= 5 * 12; m++) {
-      currentValue = currentValue * (1 + monthlyRate) + monthlyAddition;
-    }
-    return currentValue;
-  }, [projectionsMktValue, cagr, monthlyAddition]);
-
-  const val10y = React.useMemo(() => {
-    let currentValue = projectionsMktValue;
-    const rate = cagr / 100;
-    const monthlyRate = Math.pow(1 + rate, 1 / 12) - 1;
-    for (let m = 1; m <= 10 * 12; m++) {
-      currentValue = currentValue * (1 + monthlyRate) + monthlyAddition;
-    }
-    return currentValue;
-  }, [projectionsMktValue, cagr, monthlyAddition]);
-
   return (
     <div className="space-y-6" id="summary-section">
       {/* 2 × 2 hasta 1720 px: en una sola fila, las tarjetas de ancho fijo dejaban sin sitio al gráfico circular */}
       <div className="grid grid-cols-1 lg:grid-cols-2 min-[1720px]:flex gap-4 items-stretch" id="summary-cards">
-        {/* Card 1: Combined Portfolio Value & Daily Dynamics (Stacked Vertically); en el teléfono la sustituye PortfolioHero */}
-        <div id="summary-value-card" className="bg-slate-900 border border-slate-800 rounded-2xl p-3.5 sm:p-4 hover:border-slate-700 transition-all shadow-xl flex flex-col justify-between w-full min-[1720px]:w-[360px] shrink-0">
-          <div>
-            {/* Top Part: Portfolio Valuation */}
-            <div>
-              <div className="flex items-center justify-between h-7 text-slate-400 mb-2">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-400 truncate">
-                  {language === "ES" ? "Valor del Portafolio" : "Portfolio Value"}
-                </span>
-                <span className="p-1.5 bg-sky-500/10 text-sky-400 rounded-xl shrink-0 flex items-center justify-center">
-                  <Wallet size={14} />
-                </span>
-              </div>
-              <div className="flex items-center justify-between gap-2">
-                <h3 className="text-xl sm:text-2xl font-display font-bold text-white tracking-wide truncate">
-                  {formatValuation(portfolio.totals.mktValue)}
-                </h3>
-              </div>
-              <div className="text-[11px] sm:text-xs text-slate-400 mt-0.5 flex items-center justify-between font-medium">
-                <span>{language === "ES" ? "Costo del Portafolio:" : "Portfolio Cost:"}</span>
-                <span className="font-mono text-slate-300 font-semibold">{formatValuation(portfolioCost)}</span>
-              </div>
-              
-              {/* Informative metrics breakdown - ultra compact */}
-              <div className="grid grid-cols-2 sm:flex sm:flex-col gap-1 sm:gap-1.5 mt-2 sm:mt-2.5">
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-1.5 sm:p-0 rounded-xl sm:rounded-none bg-slate-950/40 sm:bg-transparent border border-slate-800/40 sm:border-0 text-xs sm:text-sm">
-                  <span className="text-[10px] sm:text-xs text-slate-400 font-medium">{language === "ES" ? "Histórico:" : "Historic:"}</span>
-                  <span className={`font-semibold flex items-center gap-0.5 sm:gap-1 text-xs sm:text-sm ${portfolio.totals.totalReturn >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-                    {portfolio.totals.totalReturn >= 0 ? <ArrowUpRight size={12} className="sm:w-3.5 sm:h-3.5 shrink-0" /> : <ArrowDownRight size={12} className="sm:w-3.5 sm:h-3.5 shrink-0" />}
-                    <span className="truncate">
-                      {portfolio.totals.totalReturn >= 0 ? "+" : ""}
-                      {formatStockValue(portfolio.totals.totalReturn)} ({formatPercent(portfolio.totals.totalReturnPercent)})
-                    </span>
-                  </span>
-                </div>
-                
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-1.5 sm:p-0 rounded-xl sm:rounded-none bg-slate-950/40 sm:bg-transparent border border-slate-800/40 sm:border-0 text-xs sm:text-sm">
-                  <span className="text-[10px] sm:text-xs text-slate-400 font-medium">{language === "ES" ? "Efectivo:" : "Cash:"}</span>
-                  <span className="font-mono font-bold text-slate-200 text-xs sm:text-sm truncate">
-                    {formatValuation(cashAmount)}
-                    <span className="text-slate-400 ml-1 font-sans font-medium text-[10px] sm:text-[11px]">
-                      ({((cashAmount / (portfolio.totals.mktValue || 1)) * 100).toFixed(0)}%)
-                    </span>
-                  </span>
-                </div>
-
-                {(portfolio.totals.marginCostBasis ?? 0) > 0 && (
-                  <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-1.5 sm:p-0 rounded-xl sm:rounded-none bg-slate-950/40 sm:bg-transparent border border-slate-800/40 sm:border-0 text-xs sm:text-sm">
-                    <span className="text-[10px] sm:text-xs text-amber-400 font-medium flex items-center gap-1">
-                      {language === "ES" ? "Margen:" : "Margin:"}
-                    </span>
-                    <span className="font-mono font-bold text-amber-300 text-xs sm:text-sm truncate" title={language === "ES" ? `Costo estimado: ~$${(portfolio.totals.marginMonthlyCost ?? 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/mes (6.25% anual)` : `Estimated cost: ~$${(portfolio.totals.marginMonthlyCost ?? 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}/month (6.25% annual)`}>
-                      {formatValuation(portfolio.totals.marginCostBasis ?? 0)}
-                      <span className="text-amber-400/80 ml-1 font-sans font-medium text-[10px] sm:text-[11px]">
-                        ({(((portfolio.totals.marginCostBasis ?? 0) / (portfolio.totals.mktValue || 1)) * 100).toFixed(1)}%)
-                      </span>
-                    </span>
-                  </div>
-                )}
-
-                <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-1.5 sm:p-0 rounded-xl sm:rounded-none bg-slate-950/40 sm:bg-transparent border border-slate-800/40 sm:border-0 text-xs sm:text-sm">
-                  <span className="text-[10px] sm:text-xs text-slate-400 font-medium">{language === "ES" ? "Dividendos:" : "Dividend:"}</span>
-                  <span className="font-mono font-bold text-emerald-400 text-xs sm:text-sm truncate">
-                    {formatValuation(totalDividendIncome)}
-                  </span>
-                </div>
-              </div>
-            </div>
-
-            {/* Divider */}
-            <div className="border-t border-slate-800/60 my-2.5 sm:my-3" />
-
-            {/* Bottom Part: Daily Dynamics */}
-            <div>
-              <div className="flex items-center justify-between text-slate-400 mb-1.5">
-                <span className="text-[11px] font-extrabold uppercase text-slate-400 tracking-wider">
-                  {language === "ES" ? "Dinámica del Día" : "Daily Dynamics"}
-                </span>
-                <span className={`font-mono font-black text-xs px-2 py-0.5 rounded-md leading-none flex items-center gap-1 ${
-                  portfolio.totals.dailyPnL >= 0 
-                    ? "text-emerald-400 bg-emerald-500/10" 
-                    : "text-rose-400 bg-rose-500/10"
-                }`}>
-                  <span>
-                    {portfolio.totals.dailyPnL >= 0 ? "+" : ""}
-                    {formatStockValue(portfolio.totals.dailyPnL)}
-                  </span>
-                  <span>
-                    ({formatPercent(dailyPnLPercent)})
-                  </span>
-                </span>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2.5 mt-2.5 divide-x divide-slate-800/40 relative">
-                {/* Up positions */}
-                <div 
-                  id="daily-dynamics-up-btn"
-                  className="space-y-0.5 relative group/up cursor-pointer select-none active:scale-[0.98] transition-transform rounded-xl p-1.5 -m-1 hover:bg-slate-800/20 touch-manipulation min-h-[44px]"
-                  onClick={() => setMobileDynamicsModal("up")}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setMobileDynamicsModal("up"); } }}
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1 text-[10px] text-emerald-400 font-bold uppercase tracking-wider">
-                      <ArrowUpRight size={12} />
-                      <span>{language === "ES" ? "Suben" : "Gains"}</span>
-                    </div>
-                    <span className="sm:hidden text-[9px] text-emerald-400/80 font-medium bg-emerald-500/10 border border-emerald-500/20 px-1.5 py-0.2 rounded-md">
-                      {language === "ES" ? "Toca" : "Tap"}
-                    </span>
-                  </div>
-                  <div className="flex flex-col">
-                    <span className="text-sm font-extrabold font-mono text-emerald-400 leading-tight">
-                      {totalUpValue > 0 ? "+" : ""}{formatStockValue(totalUpValue)}
-                    </span>
-                    <span className="text-[10px] font-bold text-emerald-500/90 font-sans leading-tight">
-                      ({totalUpPercent >= 0 ? "+" : ""}{totalUpPercent.toFixed(2)}%)
-                    </span>
-                  </div>
-                  <p className="text-[10px] text-slate-400 font-medium leading-none pt-0.5">
-                    {upCount} {upCount === 1 ? (language === "ES" ? "posic." : "pos.") : (language === "ES" ? "posic." : "pos.")}
-                  </p>
-
-                  {/* Hover Popover for Up Positions (Desktop) */}
-                  <div className={`daily-dynamics-popover absolute left-0 bottom-full mb-2 p-3 bg-slate-900/95 backdrop-blur-md border border-slate-700/80 rounded-2xl shadow-2xl opacity-0 invisible group-hover/up:opacity-100 group-hover/up:visible transition-all duration-200 pointer-events-none group-hover/up:pointer-events-auto z-50 hidden sm:block ${sortedUpPositions.length > 5 ? "w-[290px] sm:w-[330px]" : "w-72 sm:w-80"}`}>
-                    <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-800">
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-emerald-400">
-                        <ArrowUpRight size={14} />
-                        <span>{language === "ES" ? "Posiciones que Suben" : "Gaining Positions"} ({upCount})</span>
-                      </div>
-                      <span className="text-[11px] font-mono font-extrabold text-emerald-400">
-                        +{formatStockValue(totalUpValue)}
-                      </span>
-                    </div>
-
-                    {upPositions.length === 0 ? (
-                      <p className="text-[11px] text-slate-400 italic py-2 text-center">
-                        {language === "ES" ? "Sin posiciones en verde hoy" : "No gaining positions today"}
-                      </p>
-                    ) : (
-                      <div className={`max-h-64 overflow-y-auto custom-scrollbar pr-0.5 ${sortedUpPositions.length > 5 ? "grid grid-cols-2 gap-1.5 text-xs" : "space-y-1.5 text-xs"}`}>
-                        {sortedUpPositions.map((p, idx) => {
-                          return (
-                            <div key={`${p.ticker}-${idx}`} className="daily-dynamics-popover-item flex items-center justify-between p-1.5 sm:p-2 rounded-xl bg-slate-900 border border-slate-800 hover:bg-slate-800/80 transition-colors">
-                              <span className="font-bold font-mono text-slate-100 text-[11px] pr-1.5 truncate">
-                                {p.ticker}
-                              </span>
-                              <div className="flex items-center font-mono text-[11px] font-extrabold text-emerald-400 shrink-0">
-                                <span>+{formatStockValue(p.dailyPnL)}</span>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </div>
-
-                {/* Down positions */}
-                <div 
-                  id="daily-dynamics-down-btn"
-                  className="space-y-0.5 pl-2.5 relative group/down cursor-pointer select-none active:scale-[0.98] transition-transform rounded-xl p-1.5 -m-1 hover:bg-slate-800/20 touch-manipulation min-h-[44px]"
-                  onClick={() => setMobileDynamicsModal("down")}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setMobileDynamicsModal("down"); } }}
-                >
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1 text-[10px] text-rose-400 font-bold uppercase tracking-wider">
-                      <ArrowDownRight size={12} />
-                      <span>{language === "ES" ? "Bajan" : "Losses"}</span>
-                    </div>
-                    <span className="sm:hidden text-[9px] text-rose-400/80 font-medium bg-rose-500/10 border border-rose-500/20 px-1.5 py-0.2 rounded-md">
-                      {language === "ES" ? "Toca" : "Tap"}
-                    </span>
-                  </div>
-                  <div className="flex flex-col">
-                    <span className="text-sm font-extrabold font-mono text-rose-400 leading-tight">
-                      {formatStockValue(totalDownValue)}
-                    </span>
-                    <span className="text-[10px] font-bold text-rose-500/90 font-sans leading-tight">
-                      ({totalDownPercent.toFixed(2)}%)
-                    </span>
-                  </div>
-                  <p className="text-[10px] text-slate-400 font-medium leading-none pt-0.5">
-                    {downCount} {downCount === 1 ? (language === "ES" ? "posic." : "pos.") : (language === "ES" ? "posic." : "pos.")}
-                  </p>
-
-                  {/* Hover Popover for Down Positions (Desktop) */}
-                  <div className={`daily-dynamics-popover absolute right-0 bottom-full mb-2 p-3 bg-slate-900/95 backdrop-blur-md border border-slate-700/80 rounded-2xl shadow-2xl opacity-0 invisible group-hover/down:opacity-100 group-hover/down:visible transition-all duration-200 pointer-events-none group-hover/down:pointer-events-auto z-50 hidden sm:block ${sortedDownPositions.length > 5 ? "w-[290px] sm:w-[330px]" : "w-72 sm:w-80"}`}>
-                    <div className="flex items-center justify-between pb-2 mb-2 border-b border-slate-800">
-                      <div className="flex items-center gap-1.5 text-xs font-bold text-rose-400">
-                        <ArrowDownRight size={14} />
-                        <span>{language === "ES" ? "Posiciones que Bajan" : "Losing Positions"} ({downCount})</span>
-                      </div>
-                      <span className="text-[11px] font-mono font-extrabold text-rose-400">
-                        {formatStockValue(totalDownValue)}
-                      </span>
-                    </div>
-
-                    {downPositions.length === 0 ? (
-                      <p className="text-[11px] text-slate-400 italic py-2 text-center">
-                        {language === "ES" ? "Sin posiciones en rojo hoy" : "No losing positions today"}
-                      </p>
-                    ) : (
-                      <div className={`max-h-64 overflow-y-auto custom-scrollbar pr-0.5 ${sortedDownPositions.length > 5 ? "grid grid-cols-2 gap-1.5 text-xs" : "space-y-1.5 text-xs"}`}>
-                        {sortedDownPositions.map((p, idx) => {
-                          return (
-                            <div key={`${p.ticker}-${idx}`} className="daily-dynamics-popover-item flex items-center justify-between p-1.5 sm:p-2 rounded-xl bg-slate-900 border border-slate-800 hover:bg-slate-800/80 transition-colors">
-                              <span className="font-bold font-mono text-slate-100 text-[11px] pr-1.5 truncate">
-                                {p.ticker}
-                              </span>
-                              <div className="flex items-center font-mono text-[11px] font-extrabold text-rose-400 shrink-0">
-                                <span>{formatStockValue(p.dailyPnL)}</span>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                </div>
-              </div>
-
-              {/* Proportion Bar */}
-              <div className="mt-2.5">
-                <div className="h-1.5 w-full bg-slate-950 rounded-full overflow-hidden flex">
-                  {totalUpValue === 0 && totalDownValue === 0 ? (
-                    <div className="h-full w-full bg-slate-800" />
-                  ) : (
-                    <>
-                      <div style={{ width: `${upPct}%` }} className="h-full bg-emerald-500 transition-all duration-300" />
-                      <div style={{ width: `${downPct}%` }} className="h-full bg-rose-500 transition-all duration-300" />
-                    </>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-
         {/* Card 2: Distribución de Activos (Modern Interactive Donut with Pills & Classic Toggle) */}
         <PortfolioDistributionDonut
           portfolio={portfolio}
@@ -1220,7 +817,7 @@ export default function SummaryDashboard({
                 </div>
               </div>
             ) : (
-              <div className="bg-[#121420]/60 border border-slate-900 rounded-2xl p-3 sm:p-4 mt-2 flex items-center justify-center min-h-[100px]">
+              <div className="no-debt bg-[#121420]/60 border border-slate-900 rounded-2xl p-3 sm:p-4 mt-2 flex items-center justify-center min-h-[100px]">
                 <span className="text-xs text-slate-500 font-mono italic">
                   {language === "ES" ? "Sin deuda de margen" : "No margin debt"}
                 </span>
@@ -1443,7 +1040,7 @@ export default function SummaryDashboard({
             </div>
           </div>
         </div>
-        {/* Teléfono: cabecera de la cartera. Va la última para no mover las reglas nth-child del modo claro (mobile.css la sube) */}
+        {/* Cabecera de la cartera: va la última en el DOM y el CSS la sube (mobile.css y desktop.css) */}
         <PortfolioHero
           value={portfolio.totals.mktValue}
           day={portfolio.totals.dailyPnL}
@@ -1454,6 +1051,7 @@ export default function SummaryDashboard({
           cash={cashAmount}
           dividends={totalDividendIncome}
           margin={portfolio.totals.marginCostBasis ?? 0}
+          marginMonthly={portfolio.totals.marginMonthlyCost ?? 0}
           positions={validPositions}
           language={language === "EN" ? "EN" : "ES"}
           onPick={onOpenTicker ?? handleSelectTicker}
@@ -1746,139 +1344,6 @@ export default function SummaryDashboard({
           onPick={onSelectTickerForChart}
           className="bg-slate-900 border border-slate-800 rounded-3xl p-4 sm:p-6 shadow-2xl"
         />
-      )}
-
-      {/* Mobile / Tap Dynamics Modal for Daily Dynamics (Suben / Bajan) */}
-      {mobileDynamicsModal && (
-        <div 
-          className="m-sheet fixed inset-0 z-50 bg-black/80 backdrop-blur-sm flex items-end sm:items-center justify-center p-0 sm:p-4 animate-in fade-in duration-200"
-          onClick={() => setMobileDynamicsModal(null)}
-        >
-          <div 
-            className={`w-full max-w-md rounded-t-3xl sm:rounded-3xl border shadow-2xl p-5 max-h-[85vh] flex flex-col transition-all animate-in slide-in-from-bottom duration-200 ${
-              theme === "light" 
-                ? "bg-white border-slate-200 text-slate-900" 
-                : "bg-slate-900 border-slate-700/80 text-white"
-            }`}
-            onClick={(e) => e.stopPropagation()}
-          >
-            {/* Header */}
-            <div className="flex items-center justify-between pb-3 border-b border-slate-700/50 mb-3">
-              <div className="flex items-center gap-2.5">
-                {mobileDynamicsModal === "up" ? (
-                  <div className="p-2 rounded-xl bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
-                    <ArrowUpRight size={20} />
-                  </div>
-                ) : (
-                  <div className="p-2 rounded-xl bg-rose-500/10 text-rose-400 border border-rose-500/20">
-                    <ArrowDownRight size={20} />
-                  </div>
-                )}
-                <div>
-                  <h4 className="font-bold text-sm leading-tight flex items-center gap-1.5">
-                    <span>
-                      {mobileDynamicsModal === "up" 
-                        ? (language === "ES" ? "Posiciones que Suben" : "Gaining Positions")
-                        : (language === "ES" ? "Posiciones que Bajan" : "Losing Positions")}
-                    </span>
-                    <span className={`text-xs px-2 py-0.5 rounded-full font-mono font-bold ${
-                      mobileDynamicsModal === "up" 
-                        ? "bg-emerald-500/10 text-emerald-400 border border-emerald-500/20" 
-                        : "bg-rose-500/10 text-rose-400 border border-rose-500/20"
-                    }`}>
-                      {mobileDynamicsModal === "up" ? upCount : downCount}
-                    </span>
-                  </h4>
-                  <span className={`text-xs font-mono font-bold ${mobileDynamicsModal === "up" ? "text-emerald-400" : "text-rose-400"}`}>
-                    {mobileDynamicsModal === "up"
-                      ? `${totalUpValue > 0 ? "+" : ""}${formatStockValue(totalUpValue)} (${totalUpPercent >= 0 ? "+" : ""}${totalUpPercent.toFixed(2)}%)`
-                      : `${formatStockValue(totalDownValue)} (${totalDownPercent.toFixed(2)}%)`}
-                  </span>
-                </div>
-              </div>
-
-              <button
-                onClick={() => setMobileDynamicsModal(null)}
-                className={`p-2 rounded-xl border transition-colors ${
-                  theme === "light" 
-                    ? "bg-slate-100 hover:bg-slate-200 border-slate-200 text-slate-600" 
-                    : "bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-300"
-                }`}
-                aria-label={language === "ES" ? "Cerrar" : "Close"}
-              >
-                <X size={16} />
-              </button>
-            </div>
-
-            {/* Positions List */}
-            <div className="overflow-y-auto flex-1 custom-scrollbar space-y-2 pr-1 py-1">
-              {(mobileDynamicsModal === "up" ? sortedUpPositions : sortedDownPositions).length === 0 ? (
-                <p className="text-xs text-slate-400 italic py-8 text-center">
-                  {mobileDynamicsModal === "up"
-                    ? (language === "ES" ? "Sin posiciones en verde hoy" : "No gaining positions today")
-                    : (language === "ES" ? "Sin posiciones en rojo hoy" : "No losing positions today")}
-                </p>
-              ) : (
-                (mobileDynamicsModal === "up" ? sortedUpPositions : sortedDownPositions).map((p, idx) => {
-                  return (
-                    <div 
-                      key={`${p.ticker}-${idx}`}
-                      onClick={() => {
-                        handleSelectTicker(p.ticker);
-                        setMobileDynamicsModal(null);
-                      }}
-                      className={`flex items-center justify-between p-3 rounded-2xl border transition-all cursor-pointer ${
-                        theme === "light"
-                          ? "bg-slate-50 hover:bg-slate-100/80 border-slate-200/80"
-                          : "bg-slate-950/60 hover:bg-slate-800/80 border-slate-800/80"
-                      }`}
-                    >
-                      <div className="min-w-0 pr-2">
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-bold font-mono text-sm truncate">
-                            {p.ticker}
-                          </span>
-                          <span className="text-[10px] text-slate-400 font-medium px-1.5 py-0.5 rounded bg-slate-800/40 border border-slate-700/30">
-                            {p.shares} {language === "ES" ? "acc." : "shs."}
-                          </span>
-                        </div>
-                        {p.name && (
-                          <p className="text-[11px] text-slate-400 truncate max-w-[180px] sm:max-w-[220px]">
-                            {p.name}
-                          </p>
-                        )}
-                      </div>
-
-                      <div className="text-right shrink-0 font-mono">
-                        <div className={`text-sm font-extrabold ${mobileDynamicsModal === "up" ? "text-emerald-400" : "text-rose-400"}`}>
-                          {mobileDynamicsModal === "up" ? "+" : ""}{formatStockValue(p.dailyPnL)}
-                        </div>
-                        <div className={`text-[11px] font-bold ${mobileDynamicsModal === "up" ? "text-emerald-500/90" : "text-rose-500/90"}`}>
-                          {p.chgPct !== undefined ? `${p.chgPct >= 0 ? "+" : ""}${p.chgPct.toFixed(2)}%` : ""}
-                        </div>
-                      </div>
-                    </div>
-                  );
-                })
-              )}
-            </div>
-
-            {/* Footer */}
-            <div className="pt-3 border-t border-slate-700/40 mt-2 flex items-center justify-between text-[11px] text-slate-400">
-              <span>{language === "ES" ? "Toca una acción para ver su gráfico" : "Tap a stock to view its chart"}</span>
-              <button
-                onClick={() => setMobileDynamicsModal(null)}
-                className={`px-3.5 py-1.5 rounded-xl text-xs font-semibold ${
-                  theme === "light"
-                    ? "bg-slate-900 text-white hover:bg-slate-800"
-                    : "bg-white text-slate-900 hover:bg-slate-100"
-                }`}
-              >
-                {language === "ES" ? "Cerrar" : "Close"}
-              </button>
-            </div>
-          </div>
-        </div>
       )}
 
     </div>

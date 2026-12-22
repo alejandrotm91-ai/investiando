@@ -1,3 +1,6 @@
+/* La primera capa: sus !important ganan a los de cualquier otra regla. La usa desktop.css para vestir las vistas
+   antiguas sin pelear con las reglas de tema claro de este archivo. */
+@layer design;
 @import "tailwindcss";
 /* Tipografías servidas desde el propio dominio (antes, Google Fonts) */
 @font-face { font-family: "Inter"; font-style: normal; font-display: swap; font-weight: 100 900; src: url("../node_modules/@fontsource-variable/inter/files/inter-latin-ext-wght-normal.woff2") format("woff2"); unicode-range: U+0100-02BA, U+02BD-02C5, U+02C7-02CC, U+02CE-02D7, U+02DD-02FF, U+0304, U+0308, U+0329, U+1D00-1DBF, U+1E00-1E9F, U+1EF2-1EFF, U+2020, U+20A0-20AB, U+20AD-20C0, U+2113, U+2C60-2C7F, U+A720-A7FF; }
@@ -483,8 +486,7 @@
 
 /* Light Mode Overrides for Summary Dashboard Cards (to match targeted focus mode) */
 .light #summary-section > div:first-child,
-.light #summary-section > div:nth-of-type(1),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#summary-section:nth-of-type(3) > div:nth-of-type(1) {
+.light #summary-section > div:nth-of-type(1) {
   background: transparent !important;
   background-color: transparent !important;
   border-color: transparent !important;
@@ -516,9 +518,7 @@
 
 .light .metrics-subcard,
 .light #summary-section .metrics-subcard,
-.light #summary-section > div:first-child > div:nth-child(2) div.bg-\[\#121420\]\/30,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#summary-section:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2) > div:not(.donut-stage),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#summary-section:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1):not(.donut-stage) {
+.light #summary-section > div:first-child > div:nth-child(2) div.bg-\[\#121420\]\/30 {
   background-color: #ffffff !important;
   border-color: var(--theme-border) !important;
 }
@@ -541,19 +541,11 @@
 }
 
 .light .bg-\[\#0f111a\]\/40,
-.light .bg-\[\#0f111a\]\/80,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div#portfolio-projections-section:nth-of-type(4) {
+.light .bg-\[\#0f111a\]\/80 {
   background: transparent !important;
   background-color: transparent !important;
   border-color: var(--theme-border) !important;
   box-shadow: none !important;
-}
-
-/* Light mode card styling for selected summary card and holdings section card to match ticker card background (#fcfbf9) */
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div:nth-of-type(1) {
-  background-color: #fcfbf9 !important;
-  border-color: #e5e3da !important;
 }
 
 
@@ -585,9 +577,7 @@
 /* Holdings Mode Toggle (Basis, Valuation, Health, Financials) in Light Mode */
 .light #holdings-mode-toggle,
 .light .simulator-mode-toggle,
-.light #simulator-mode-toggle,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2) > div#holdings-mode-toggle:nth-of-type(1),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#simulator-section:nth-of-type(3) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) {
+.light #simulator-mode-toggle {
   background-color: var(--theme-sidebar) !important;
   background: var(--theme-sidebar) !important;
   border-color: var(--theme-border) !important;
@@ -596,22 +586,19 @@
 
 .light #holdings-mode-toggle button,
 .light #simulator-mode-toggle button,
-.light .simulator-mode-toggle button,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#simulator-section:nth-of-type(3) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) button {
+.light .simulator-mode-toggle button {
   color: var(--theme-text-muted) !important;
 }
 
 .light #holdings-mode-toggle button:hover,
 .light #simulator-mode-toggle button:hover,
-.light .simulator-mode-toggle button:hover,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#simulator-section:nth-of-type(3) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) button:hover {
+.light .simulator-mode-toggle button:hover {
   color: var(--theme-text-bright) !important;
 }
 
 .light #holdings-mode-toggle button.font-extrabold,
 .light #simulator-mode-toggle button.font-extrabold,
-.light .simulator-mode-toggle button.font-extrabold,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#simulator-section:nth-of-type(3) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) button.font-extrabold {
+.light .simulator-mode-toggle button.font-extrabold {
   color: #0a0d1a !important;
   box-shadow: 0 2px 8px rgba(92, 109, 253, 0.25) !important;
 }
@@ -620,9 +607,7 @@
 .light .holdings-view-toggle,
 .light #holdings-view-toggle,
 .light .simulator-view-toggle,
-.light #simulator-view-toggle,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(2),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#simulator-section:nth-of-type(3) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(2) {
+.light #simulator-view-toggle {
   background-color: var(--theme-sidebar) !important;
   background: var(--theme-sidebar) !important;
   border-color: var(--theme-border) !important;
@@ -632,9 +617,7 @@
 .light .holdings-view-toggle button.active-view-mode,
 .light #holdings-view-toggle button.active-view-mode,
 .light .simulator-view-toggle button.active-view-mode,
-.light #simulator-view-toggle button.active-view-mode,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(2) > button.active-view-mode,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#simulator-section:nth-of-type(3) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(2) > button.active-view-mode {
+.light #simulator-view-toggle button.active-view-mode {
   background-color: #ffffff !important;
   color: var(--theme-text-bright) !important;
   border-color: var(--theme-border) !important;
@@ -644,9 +627,7 @@
 .light .holdings-view-toggle button.inactive-view-mode,
 .light #holdings-view-toggle button.inactive-view-mode,
 .light .simulator-view-toggle button.inactive-view-mode,
-.light #simulator-view-toggle button.inactive-view-mode,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(2) > button.inactive-view-mode,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#simulator-section:nth-of-type(3) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(2) > button.inactive-view-mode {
+.light #simulator-view-toggle button.inactive-view-mode {
   background-color: transparent !important;
   color: var(--theme-text-muted) !important;
 }
@@ -654,29 +635,21 @@
 .light .holdings-view-toggle button.inactive-view-mode:hover,
 .light #holdings-view-toggle button.inactive-view-mode:hover,
 .light .simulator-view-toggle button.inactive-view-mode:hover,
-.light #simulator-view-toggle button.inactive-view-mode:hover,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(2) > button.inactive-view-mode:hover,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#simulator-section:nth-of-type(3) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(2) > button.inactive-view-mode:hover {
+.light #simulator-view-toggle button.inactive-view-mode:hover {
   color: var(--theme-text-bright) !important;
   background-color: #e5e2d8 !important;
 }
 
 /* Specific Light Mode overrides for requested cards to have beautiful white backgrounds and crisp details */
-.light #portfolio-projections-section,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#simulator-section:nth-of-type(3) > div#portfolio-projections-section:nth-of-type(4) {
+.light #portfolio-projections-section {
   background-color: var(--theme-bg) !important;
   border-color: transparent !important;
   box-shadow: none !important;
 }
 
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div#ticker-performance-comparator-card:nth-of-type(3),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div:nth-of-type(5) > div:nth-of-type(1),
 .light #portfolio-projections-section .grid > div,
 .light #simulator-section .grid > div,
 .light #simulator-section > div,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div#portfolio-projections-section:nth-of-type(4) > div:nth-of-type(1),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div#portfolio-projections-section:nth-of-type(4) > div:nth-of-type(2),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#simulator-section:nth-of-type(3) > div:nth-of-type(1),
 .light #simulator-section > div:first-child,
 .light #simulator-section .bg-slate-900 {
   background-color: var(--theme-card) !important; /* Pure white background #ffffff */
@@ -685,8 +658,6 @@
   box-shadow: 0 10px 30px -10px rgba(58, 55, 48, 0.08), 0 1px 3px rgba(58, 55, 48, 0.02) !important;
 }
 
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div:nth-of-type(5) > div:nth-of-type(1) .text-white,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div:nth-of-type(5) .text-white,
 .light #ticker-performance-comparator-card .text-white,
 .light #portfolio-projections-section .text-white,
 .light #simulator-section .text-white {
@@ -698,10 +669,6 @@
   color: var(--theme-text) !important;
 }
 
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div:nth-of-type(5) > div:nth-of-type(1) .text-slate-400,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div:nth-of-type(5) > div:nth-of-type(1) .text-slate-500,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div:nth-of-type(5) .text-slate-400,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div:nth-of-type(5) .text-slate-500,
 .light #portfolio-projections-section .text-slate-400,
 .light #portfolio-projections-section .text-slate-500,
 .light #portfolio-projections-section .text-slate-600,
@@ -713,17 +680,7 @@
 
 .light #simulator-section .bg-slate-800,
 .light #simulator-section .bg-\[\#121420\]\/60,
-.light #simulator-section .bg-\[\#121420\],
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#simulator-section:nth-of-type(3) > div#portfolio-projections-section:nth-of-type(4) > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(3),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div#portfolio-projections-section:nth-of-type(4) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(3),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div#portfolio-projections-section:nth-of-type(4) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div#portfolio-projections-section:nth-of-type(4) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(1),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div#portfolio-projections-section:nth-of-type(4) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(1),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#summary-section:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#summary-section:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1):not(.donut-stage),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#summary-section:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(2):not(.donut-stage),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#summary-section:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(3):not(.donut-stage),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#summary-section:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(4):not(.donut-stage) {
+.light #simulator-section .bg-\[\#121420\] {
   background-color: #f7f5ef !important;
 }
 .light #portfolio-projections-section .bg-\[\#121420\]\/60,
@@ -745,10 +702,6 @@
   color: var(--theme-text) !important;
 }
 
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div:nth-of-type(5) .border-slate-900\/60,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div:nth-of-type(5) .border-slate-900,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div:nth-of-type(5) .border-slate-800\/60,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div:nth-of-type(5) .border-slate-800\/80,
 .light #ticker-performance-comparator-card .border-slate-900\/60,
 .light #portfolio-projections-section .border-slate-900\/60,
 .light #portfolio-projections-section .border-slate-900,
@@ -761,7 +714,6 @@
 }
 
 /* Background for year and timeframe selectors inside white cards */
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div:nth-of-type(5) .bg-\[\#121420\],
 .light #ticker-performance-comparator-card .bg-\[\#121420\],
 .light #portfolio-projections-section .bg-\[\#121420\],
 .light #simulator-section .bg-\[\#121420\] {
@@ -770,7 +722,6 @@
 }
 
 /* Selected active button backgrounds for inner toggles in light mode */
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div:nth-of-type(5) .bg-\[\#1c1e29\],
 .light #portfolio-projections-section .bg-\[\#1c1e29\],
 .light #simulator-section .bg-\[\#1c1e29\] {
   background-color: var(--theme-card) !important;
@@ -779,7 +730,6 @@
 }
 
 /* Style for active inputs inside light mode cards */
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#holdings-section:nth-of-type(3) > div:nth-of-type(5) input,
 .light #portfolio-projections-section input,
 .light #simulator-section input {
   color: var(--theme-text-bright) !important;
@@ -793,36 +743,11 @@
   color: var(--theme-text) !important;
 }
 
-/* Specific Light Mode overrides for requested RSI gauges to match the light cream background */
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(3) > div:nth-of-type(1) > span:nth-of-type(2),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(3) > div:nth-of-type(3) > div:nth-of-type(1) > span:nth-of-type(2),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(3) > div:nth-of-type(1) > span:nth-of-type(2),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(3) > div:nth-of-type(1) > span:nth-of-type(2),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(3) > div:nth-of-type(3) > div:nth-of-type(1) > span:nth-of-type(2),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(4) > div:nth-of-type(3) > div:nth-of-type(1) > span:nth-of-type(2),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(5) > div:nth-of-type(3) > div:nth-of-type(1) > span:nth-of-type(2),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(6) > div:nth-of-type(3) > div:nth-of-type(1) > span:nth-of-type(2),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(8) > div:nth-of-type(3) > div:nth-of-type(1) > span:nth-of-type(2) {
-  background-color: var(--theme-bg) !important;
-  border-color: var(--theme-border) !important;
-  color: var(--theme-text) !important;
-}
-
-/* Specific Light Mode overrides for the requested metrics inner cards (Weighted P/E, FWD P/E, PEG, Beta) to have light cream background */
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#summary-section:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1):not(.donut-stage),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#summary-section:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(2):not(.donut-stage),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#summary-section:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(3):not(.donut-stage),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#summary-section:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(4):not(.donut-stage) {
-  background-color: var(--theme-sidebar) !important;
-  border-color: var(--theme-border) !important;
-}
-
 /* Light Mode override for progress bar remaining/background track */
 .light .bg-slate-800\/60,
 .light #simulator-section .bg-slate-800\/60,
 .light #portfolio-projections-section .bg-slate-800\/60,
-.light #summary-section .bg-slate-800\/60,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#simulator-section:nth-of-type(3) > div#portfolio-projections-section:nth-of-type(4) > div:nth-of-type(2) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) {
+.light #summary-section .bg-slate-800\/60 {
   background-color: #e2e8f0 !important;
 }
 
@@ -902,14 +827,6 @@ tfoot tr, .light tfoot tr {
   color: var(--theme-text-bright) !important;
 }
 
-/* User-requested selectors for light mode adaptation */
-div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#superinvestor-cards-grid:nth-of-type(3) > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > span:nth-of-type(1),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#superinvestor-cards-grid:nth-of-type(3) > div:nth-of-type(2) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > span:nth-of-type(1) {
-  background-color: rgba(16, 185, 129, 0.12) !important;
-  color: #047857 !important;
-  border-color: rgba(16, 185, 129, 0.35) !important;
-}
-
 /* Light mode styling for all superinvestor card badges */
 .light .superinvestor-card .bg-emerald-500\/15 {
   background-color: rgba(16, 185, 129, 0.12) !important;
@@ -977,44 +894,6 @@ div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-
   border-color: rgba(59, 130, 246, 0.35) !important;
 }
 
-/* User-requested selectors for light mode adaptation */
-div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) > span:nth-of-type(2),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) > span:nth-of-type(2) {
-  background-color: var(--theme-sidebar) !important;
-  border-color: var(--theme-border) !important;
-  color: var(--theme-text) !important;
-}
-
-
-div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(2),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(2) {
-  background-color: var(--theme-sidebar) !important;
-  border-color: var(--theme-border) !important;
-  color: var(--theme-text) !important;
-}
-
-div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(3) > div:nth-of-type(1),
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(3) > div:nth-of-type(1) {
-  background-color: var(--theme-sidebar) !important;
-  border-color: var(--theme-border) !important;
-  color: var(--theme-text-bright) !important;
-}
-
-/* Light mode overrides for Superinvestors Banner & Top Control Bar */
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) {
-  background-color: #ffffff !important;
-  border-color: var(--theme-border) !important;
-  box-shadow: 0 4px 20px -3px rgba(58, 55, 48, 0.05), 0 2px 6px -1px rgba(58, 55, 48, 0.03) !important;
-}
-
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) h2 {
-  color: var(--theme-text-bright) !important;
-}
-
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) p {
-  color: var(--theme-text-muted) !important;
-}
-
 /* Barra de controles de Superinvestors (antes con un selector por posición que también ponía en
    blanco la franja de Global Indices en Market y la de las pestañas de Your Portfolio) */
 .light .superinvestors-control-bar {
@@ -1046,8 +925,7 @@ div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-
 
 /* Light Mode Overrides for Performance Metrics Panel Block Background */
 .light #performance-metrics-panel,
-.light div#summary-section > div#performance-metrics-panel,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#summary-section:nth-of-type(3) > div#performance-metrics-panel:nth-of-type(2) {
+.light div#summary-section > div#performance-metrics-panel {
   background: transparent !important;
   background-color: transparent !important;
   border-color: transparent !important;
@@ -1085,8 +963,7 @@ div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-
 }
 
 /* Light Mode Overrides for Market Dashboard Header & Controls */
-.light .market-header-card,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) {
+.light .market-header-card {
   background: #ffffff !important;
   background-color: #ffffff !important;
   border-color: var(--theme-border) !important;
@@ -1168,7 +1045,6 @@ div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-
 .light div#index-card-dji,
 .light div#index-card-ixic,
 .light div#index-card-rut,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) > div#index-card-gspc:nth-of-type(1),
 .light .index-card {
   background: #ffffff !important;
   background-color: #ffffff !important;
@@ -1213,8 +1089,7 @@ div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-
 
 /* Light Mode Overrides for Holdings Position Cards */
 .light .holding-card,
-.light .holding-banner-card,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2) > div {
+.light .holding-banner-card {
   background: #ffffff !important;
   background-color: #ffffff !important;
   background-image: none !important;
@@ -1223,8 +1098,7 @@ div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-
 }
 
 .light .holding-card:hover,
-.light .holding-banner-card:hover,
-.light div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2) > div:hover {
+.light .holding-banner-card:hover {
   background: #fcfbf9 !important;
   background-color: #fcfbf9 !important;
   background-image: none !important;
@@ -1463,20 +1337,6 @@ body {
 
 .animate-ticker:hover {
   animation-play-state: paused;
-}
-
-/* Ensure sector distribution card uses full vertical space without scroll constraint */
-div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#simulator-section:nth-of-type(3) > div#portfolio-projections-section:nth-of-type(4) > div:nth-of-type(2) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(2) {
-  max-height: none !important;
-  overflow-y: visible !important;
-}
-
-div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div#simulator-section:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(1) > span:nth-of-type(2),
-div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(5) > div:nth-of-type(3) > div:nth-of-type(1) > span:nth-of-type(2),
-div#root:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > main:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(3) > div:nth-of-type(1) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(1) > div:nth-of-type(2) > div:nth-of-type(6) > div:nth-of-type(3) > div:nth-of-type(1) > span:nth-of-type(2) {
-  background-color: #e2e8f0 !important;
-  color: #0f172a !important;
-  border-color: #cbd5e1 !important;
 }
 
 

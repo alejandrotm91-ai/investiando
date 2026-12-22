@@ -51,7 +51,7 @@ html{scroll-behavior:smooth}
 .lp-card-hover{transition:transform .25s ease, border-color .25s ease}
 .lp-card-hover:hover{transform:translateY(-3px);border-color:var(--accent-line) !important}
 .lp-h{font-family:'Space Grotesk',sans-serif;font-weight:700;letter-spacing:-0.02em}
-.lp-mono{font-family:'JetBrains Mono',ui-monospace,monospace}
+.lp-mono{font-variant-numeric:tabular-nums}
 .lp-hide-sm{display:flex}
 @media (max-width: 760px){.lp-hide-sm{display:none !important}}
 @media (max-width: 520px){.lp-hide-xs{display:none !important}.lp-nav-pad{padding:12px 16px !important}}
@@ -265,7 +265,7 @@ export default function LandingShowcase({ language, theme, onThemeChange, onLang
                   <span className="lp-mono" style={{ marginLeft: 10, fontSize: 12, color: "var(--muted)" }}>{t("Your Portfolio", "Tu Portafolio")}</span>
                 </div>
                 <div style={{ padding: 20, display: "flex", flexDirection: "column", gap: 16 }}>
-                  <div style={{ display: "flex", gap: 4, padding: 4, borderRadius: 14, border: "1px solid var(--line)", background: "var(--card)", fontSize: 11, fontWeight: 700, letterSpacing: ".06em", textTransform: "uppercase" }}>
+                  <div style={{ display: "flex", gap: 4, padding: 4, borderRadius: 14, border: "1px solid var(--line)", background: "var(--card)", fontSize: 11, fontWeight: 700, letterSpacing: ".06em" }}>
                     {[t("Summary", "Resumen"), t("Holdings", "Posiciones"), t("Simulation", "Simulación"), t("Analysis", "Análisis")].map((x, i) => (
                       <span key={x} style={{ flex: 1, textAlign: "center", padding: "9px 4px", borderRadius: 10, background: i === 0 ? "var(--selected)" : "transparent", color: i === 0 ? "var(--text)" : "var(--muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
                         {x}
@@ -275,7 +275,7 @@ export default function LandingShowcase({ language, theme, onThemeChange, onLang
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12 }}>
                     {/* Valor de la cartera con su distribución (como la tarjeta Portfolio Distribution de Summary) */}
                     <div style={{ padding: 16, borderRadius: 16, background: "var(--card-2)", border: "1px solid var(--line)", minWidth: 0 }}>
-                      <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: ".08em", color: "var(--muted)", textTransform: "uppercase", whiteSpace: "nowrap" }}>{t("Portfolio value", "Valor de la cartera")}</div>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: "var(--muted)", whiteSpace: "nowrap" }}>{t("Portfolio value", "Valor de la cartera")}</div>
                       <div>
                         <div style={{ display: "flex", flexWrap: "wrap", gap: 4, marginTop: 8 }}>
                           <span style={{ fontSize: 10, fontWeight: 700, padding: "3px 7px", borderRadius: 999, color: "var(--up-text)", border: "1px solid var(--accent-line)", whiteSpace: "nowrap" }}>{t("Growth Compounder", "Compounder")}</span>
@@ -300,7 +300,7 @@ export default function LandingShowcase({ language, theme, onThemeChange, onLang
                               return el;
                             });
                           })()}
-                          <text x="60" y="56" textAnchor="middle" style={{ fontSize: 8, fontWeight: 700, letterSpacing: ".08em", fill: "var(--muted)" }}>{t("TOTAL", "TOTAL")}</text>
+                          <text x="60" y="56" textAnchor="middle" style={{ fontSize: 8, fontWeight: 700, fill: "var(--muted)" }}>{t("TOTAL", "TOTAL")}</text>
                           <text x="60" y="70" textAnchor="middle" className="lp-mono" style={{ fontSize: 13, fontWeight: 700, fill: "var(--up-text)" }}>$121.1k</text>
                         </svg>
                         <div style={{ display: "flex", flexDirection: "column", gap: 5, minWidth: 0, flex: 1 }}>
@@ -321,7 +321,7 @@ export default function LandingShowcase({ language, theme, onThemeChange, onLang
                       </div>
                     </div>
                     <div style={{ padding: 16, borderRadius: 16, background: "var(--card-2)", border: "1px solid var(--line)", display: "flex", flexDirection: "column", minWidth: 0 }}>
-                      <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: ".08em", color: "var(--muted)", textTransform: "uppercase" }}>{t("Vs S&P 500 · YTD", "Vs S&P 500 · en el año")}</div>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: "var(--muted)" }}>{t("Vs S&P 500 · YTD", "Vs S&P 500 · en el año")}</div>
                       {/* Rentabilidad en el año frente a los índices (como el gráfico Benchmark de Summary) */}
                       <div style={{ flex: 1, display: "flex", flexDirection: "column", justifyContent: "center", gap: 8, marginTop: 8 }}>
                         <svg viewBox="0 0 300 150" style={{ width: "100%", height: "auto", display: "block", overflow: "visible" }} aria-hidden="true">
@@ -382,7 +382,7 @@ export default function LandingShowcase({ language, theme, onThemeChange, onLang
                   <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(190px, 1fr))", gap: 12 }}>
                     {/* Valor futuro de la cartera (como la tarjeta Portfolio Future Value de Summary) */}
                     <div style={{ padding: 16, borderRadius: 16, background: "var(--card-2)", border: "1px solid var(--line)", minWidth: 0 }}>
-                      <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: ".08em", color: "var(--muted)", textTransform: "uppercase", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t("Portfolio future value", "Valor futuro de la cartera")}</div>
+                      <div style={{ fontSize: 11, fontWeight: 700, color: "var(--muted)", whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>{t("Portfolio future value", "Valor futuro de la cartera")}</div>
                       <div style={{ display: "flex", flexDirection: "column", marginTop: 6 }}>
                         {[
                           { l: t("52wk High", "Máx. 52 sem."), v: "$164,870", p: "+36.1%" },
@@ -400,7 +400,7 @@ export default function LandingShowcase({ language, theme, onThemeChange, onLang
                     {/* Múltiplo P/E histórico (como Valuation Multiples de Stock Explorer) */}
                     <div style={{ padding: 16, borderRadius: 16, background: "var(--card-2)", border: "1px solid var(--line)", minWidth: 0 }}>
                       <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6 }}>
-                        <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: ".08em", color: "var(--muted)", textTransform: "uppercase", whiteSpace: "nowrap" }}>{t("P/E", "PER")} · NVDA</div>
+                        <div style={{ fontSize: 11, fontWeight: 700, color: "var(--muted)", whiteSpace: "nowrap" }}>{t("P/E", "PER")} · NVDA</div>
                         <span className="lp-mono" style={{ fontSize: 10, fontWeight: 700, padding: "3px 7px", borderRadius: 8, background: "var(--selected)", color: "var(--text)" }}>5Y</span>
                       </div>
                       <div style={{ display: "flex", alignItems: "baseline", gap: 8, marginTop: 6 }}>
@@ -596,7 +596,7 @@ export default function LandingShowcase({ language, theme, onThemeChange, onLang
                     <rect x="0" y="34" width="300" height="24" fill="var(--accent-soft)" />
                     <line x1="0" y1="46" x2="300" y2="46" stroke="var(--muted)" strokeWidth="1.5" strokeDasharray="5 5" />
                     <path className="lp-rv-line" d="M0,60 L25,52 L50,56 L75,40 L100,44 L125,30 L150,36 L175,48 L200,42 L225,26 L250,20 L275,30 L300,24" fill="none" stroke="var(--accent-text)" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" />
-                    <text x="296" y="72" textAnchor="end" fontSize="11" fontFamily="JetBrains Mono, monospace" fill="var(--muted)">{t("median P/E", "P/E mediano")}</text>
+                    <text x="296" y="72" textAnchor="end" fontSize="11"  fill="var(--muted)">{t("median P/E", "PER mediano")}</text>
                   </svg>
                 </article>
               </div>

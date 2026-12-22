@@ -184,17 +184,17 @@ export default function EtfInside({ ticker, language, onSelectTicker, quiet }: P
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             <Tile
-              label="P/E"
+              label={isES ? "PER" : "P/E"}
               value={lt.pe != null ? `${lt.pe.toFixed(1)}x` : "—"}
               sub={data.yahoo?.ratios?.pe != null ? (isES ? `Yahoo: ${data.yahoo.ratios.pe.toFixed(1)}x` : `Yahoo: ${data.yahoo.ratios.pe.toFixed(1)}x`) : undefined}
               hint={isES ? "Precio total ÷ beneficio total de las empresas del fondo (media armónica ponderada); las empresas en pérdidas no entran." : "Total price ÷ total earnings of the fund's companies (weighted harmonic mean); loss-making companies are excluded."}
             />
-            <Tile label={isES ? "P/E previsto" : "Forward P/E"} value={lt.forwardPe != null ? `${lt.forwardPe.toFixed(1)}x` : "—"} sub={isES ? "Con el BPA estimado" : "On estimated EPS"} />
+            <Tile label={isES ? "PER previsto" : "Forward P/E"} value={lt.forwardPe != null ? `${lt.forwardPe.toFixed(1)}x` : "—"} sub={isES ? "Con el BPA estimado" : "On estimated EPS"} />
             <Tile
               label="PEG"
               value={fmt(lt.peg, 2)}
               sub={isES ? `BPA +${fmt(lt.epsGrowth3y, 1, "%")} anual (3 años)` : `EPS +${fmt(lt.epsGrowth3y, 1, "%")} a year (3 yrs)`}
-              hint={isES ? "P/E ÷ crecimiento anual del BPA de los últimos 3 años, ponderado por peso." : "P/E ÷ weighted 3-year annual EPS growth."}
+              hint={isES ? "PER ÷ crecimiento anual del BPA de los últimos 3 años, ponderado por peso." : "P/E ÷ weighted 3-year annual EPS growth."}
             />
             <Tile label={isES ? "Crec. ventas (3a)" : "Revenue growth (3y)"} value={fmt(lt.revenueGrowth3y, 1, "%")} sub={isES ? "Anual, ponderado" : "Annual, weighted"} />
             <Tile label={isES ? "Margen operativo" : "Operating margin"} value={fmt(lt.operatingMargin, 1, "%")} sub={`ROIC ${fmt(lt.roic, 1, "%")}`} />
@@ -289,7 +289,7 @@ export default function EtfInside({ ticker, language, onSelectTicker, quiet }: P
                   <th className="text-left font-bold py-1.5 pr-1 sm:pr-2">{isES ? "Empresa" : "Company"}</th>
                   <th className="text-right font-bold py-1.5 px-1 sm:px-2">{isES ? "Peso" : "Weight"}</th>
                   <th className="text-right font-bold py-1.5 px-1 sm:px-2">P/E</th>
-                  <th className="text-right font-bold py-1.5 px-1 sm:px-2 hidden sm:table-cell">{isES ? "P/E prev." : "Fwd P/E"}</th>
+                  <th className="text-right font-bold py-1.5 px-1 sm:px-2 hidden sm:table-cell">{isES ? "PER prev." : "Fwd P/E"}</th>
                   <th className="text-right font-bold py-1.5 px-1 sm:px-2 hidden sm:table-cell">{isES ? "BPA 3a" : "EPS 3y"}</th>
                   <th className="text-right font-bold py-1.5 pl-1 sm:pl-2">Score</th>
                 </tr>

@@ -3,25 +3,30 @@ import type { Position } from "../../types";
 import { CompanyLogo } from "../HoldingsTable";
 import { money, pct, toneOf, type Lang } from "./Lists";
 
-/** Cabecera del Resumen en el teléfono: el valor en grande, el día, las cifras clave y qué mueve hoy la cartera. */
+/** Cabecera del Resumen (teléfono y ordenador): el valor en grande, el día, las cifras clave y qué mueve hoy la cartera. */
 export default function PortfolioHero({
-  value, day, dayPct, total, totalPct, cost, cash, dividends, margin, positions, language, onPick,
+  value, day, dayPct, total, totalPct, cost, cash, dividends, margin, marginMonthly = 0, positions, language, onPick,
 }: {
-  value: number; day: number; dayPct: number; total: number; totalPct: number; cost: number; cash: number; dividends: number; margin: number;
+  value: number; day: number; dayPct: number; total: number; totalPct: number; cost: number; cash: number; dividends: number; margin: number; marginMonthly?: number;
   positions: Position[];
   language: Lang;
   onPick: (ticker: string) => void;
 }) {
   const es = language === "ES";
-  const movers = positions.filter((p) => !p.isCash && p.dailyPnL !== 0).sort((a, b) => Math.abs(b.dailyPnL) - Math.abs(a.dailyPnL)).slice(0, 12);
+  const movers = positions.filter((p) => !p.isCash && p.dailyPnL !== 0).sort((a, b) => Math.abs(b.dailyPnL) - Math.abs(a.dailyPnL));
+  const up = movers.filter((p) => p.dailyPnL > 0);
+  const down = movers.filter((p) => p.dailyPnL < 0);
+  const sum = (l: Position[]) => l.reduce((a, p) => a + p.dailyPnL, 0);
+  const gains = sum(up);
+  const losses = sum(down);
   const [int, cents] = value < 1e6 ? value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).split(".") : [money(value).slice(1), null];
-  const stats: [string, string][] = [
+  const stats: [string, string, string?][] = [
     [es ? "Dividendos/año" : "Dividends/yr", money(dividends)],
-    [es ? "Efectivo" : "Cash", money(cash)],
-    ...(margin > 0 ? [[es ? "Margen" : "Margin", money(margin)] as [string, string]] : []),
+    [es ? "Efectivo" : "Cash", money(cash), value > 0 && cash > 0 ? `${((cash / value) * 100).toFixed(0)}%` : undefined],
+    ...(margin > 0 ? [[es ? "Margen" : "Margin", money(margin), marginMonthly > 0 ? `≈ ${money(marginMonthly)}/${es ? "mes" : "mo"}` : undefined] as [string, string, string?]] : []),
   ];
   return (
-    <section className="hero md:hidden" id="mobile-portfolio-hero">
+    <section className="hero" id="portfolio-hero">
       <div className="hero-top">
         <div>
           <p className="hero-value"><small>$</small>{int}{cents && <small>.{cents}</small>}</p>
@@ -42,18 +47,25 @@ export default function PortfolioHero({
         </dl>
       </div>
       <dl className="hero-stats">
-        {stats.map(([l, v]) => (
+        {stats.map(([l, v, note]) => (
           <div key={l}>
             <dt>{l}</dt>
-            <dd>{v}</dd>
+            <dd>{v}{note && <em className="hero-note">{note}</em>}</dd>
           </div>
         ))}
       </dl>
       {movers.length > 0 && (
         <>
-          <h2 className="m-h">{es ? "Lo que mueve la cartera hoy" : "Moving the portfolio today"}</h2>
+          <div className="hero-day-head">
+            <h2 className="m-h">{es ? "Lo que mueve la cartera hoy" : "Moving the portfolio today"}</h2>
+            <p className="hero-balance">
+              <span data-tone="up">{up.length} {es ? (up.length === 1 ? "sube" : "suben") : "up"} <b>{money(gains, { sign: true, cents: false })}</b></span>
+              <i aria-hidden="true"><i style={{ width: `${(gains / (gains - losses || 1)) * 100}%` }} /></i>
+              <span data-tone="down">{down.length} {es ? (down.length === 1 ? "baja" : "bajan") : "down"} <b>{money(losses, { cents: false })}</b></span>
+            </p>
+          </div>
           <div className="hero-movers">
-            {movers.map((p, i) => (
+            {movers.slice(0, 12).map((p, i) => (
               <button key={`${p.ticker}-${i}`} type="button" onClick={() => onPick(p.ticker)}>
                 <span><CompanyLogo ticker={p.ticker} name={p.name} size="sm" /><b>{p.ticker}</b></span>
                 <strong data-tone={toneOf(p.dailyPnL)}>{money(p.dailyPnL, { sign: true, cents: false })}</strong>

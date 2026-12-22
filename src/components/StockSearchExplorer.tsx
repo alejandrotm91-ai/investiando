@@ -1112,37 +1112,7 @@ export default function StockSearchExplorer({
       
       {/* 1. TOP HERO & SEARCH BAR */}
       <div id="stock-search-card" className="m-bare bg-theme-card border border-theme-border p-6 rounded-2xl shadow-lg relative z-30">
-        {/* Subtle background ambient glow (contained so it doesn't cause overflow on viewport) */}
-        <div className="absolute inset-0 rounded-2xl overflow-hidden pointer-events-none">
-          <div className="absolute top-0 right-0 w-96 h-96 bg-emerald-500/5 rounded-full blur-3xl -mr-20 -mt-20" />
-        </div>
         
-        <div className="max-lg:hidden relative z-10 flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 mb-1">
-              <div className="p-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
-                <Search size={18} />
-              </div>
-              <h2 className="text-xl md:text-2xl font-display font-black tracking-wide uppercase text-theme-text-bright">
-                {language === "EN" ? "STOCK FINDER & VALUATION ENGINE" : "BUSCADOR DE ACCIONES & ANÁLISIS FUNDAMENTAL"}
-              </h2>
-            </div>
-            <p className="text-xs text-theme-text-muted">
-              {language === "EN"
-                ? "Search any public ticker worldwide for real-time quotes, deep fundamental ratios, and financial statements."
-                : "Busca cualquier acción global para ver cotizaciones en tiempo real, múltiplos de valoración y estados financieros."}
-            </p>
-          </div>
-
-          {/* Quick Stats Pill */}
-          <div className="flex items-center gap-2 bg-theme-input px-3.5 py-1.5 rounded-xl border border-theme-border text-xs">
-            <Sparkles size={14} className="text-emerald-400 animate-pulse" />
-            <span className="font-semibold text-theme-text-bright">
-              {language === "EN" ? "Live Market Connect" : "Conexión en Vivo"}
-            </span>
-          </div>
-        </div>
-
         {/* SEARCH INPUT BAR */}
         <div className="lg:mt-5 relative z-40" ref={searchContainerRef}>
           <div className="relative flex items-center">
@@ -1255,7 +1225,7 @@ export default function StockSearchExplorer({
         <div className="py-24 bg-theme-card border border-theme-border rounded-2xl flex flex-col items-center justify-center gap-4 text-theme-text-muted shadow-md">
           <RefreshCw size={36} className="animate-spin text-emerald-400" />
           <span className="text-xs font-bold uppercase tracking-widest text-theme-text-bright">
-            {language === "EN" ? `LOADING METRICS FOR ${selectedTicker}...` : `CARGANDO DATOS DE ${selectedTicker}...`}
+            {language === "EN" ? `Loading ${selectedTicker}…` : `Cargando ${selectedTicker}…`}
           </span>
         </div>
       ) : errorDetails && !stockData ? (
@@ -1395,7 +1365,7 @@ export default function StockSearchExplorer({
                       <span>({formatPercent(stockData.changePct)})</span>
                     </div>
                     <span className="text-[10px] uppercase font-bold text-theme-text-muted">
-                      {!stockData.marketState || stockData.marketState === "REGULAR" ? (language === "EN" ? "TODAY" : "HOY") : language === "EN" ? "AT CLOSE" : "AL CIERRE"}
+                      {!stockData.marketState || stockData.marketState === "REGULAR" ? (language === "EN" ? "today" : "hoy") : language === "EN" ? "at close" : "al cierre"}
                     </span>
                   </div>
 
@@ -1455,7 +1425,7 @@ export default function StockSearchExplorer({
             </div>
 
             {/* 52-WEEK RANGE VISUAL PROGRESS BAR */}
-            <div className="mt-6 pt-5 border-t border-theme-border/60">
+            <div id="range-52w" className="mt-6 pt-5 border-t border-theme-border/60">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs mb-2">
                 <span className="font-bold text-theme-text-muted uppercase tracking-wider text-[10px] flex items-center gap-1.5">
                   <Activity size={12} className="text-emerald-400" />
@@ -1488,7 +1458,7 @@ export default function StockSearchExplorer({
               </div>
 
               {/* Barra: posición del precio en el rango de 52 semanas */}
-              <div className="relative w-full h-2.5 bg-theme-input rounded-full overflow-hidden border border-theme-border">
+              <div className="relative w-full h-2.5 bg-theme-input rounded-full overflow-hidden border border-theme-border" style={{ "--p": `${Math.max(0, Math.min(100, athProgressMetrics.athScorePct))}%` } as any}>
                 <div 
                   className="h-full bg-gradient-to-r from-blue-500 via-indigo-500 to-emerald-400 rounded-full transition-all duration-700"
                   style={{ width: `${Math.max(0, Math.min(100, athProgressMetrics.athScorePct))}%` }}
@@ -2257,7 +2227,7 @@ export default function StockSearchExplorer({
                       <span className="font-mono font-bold text-theme-text-bright">{formatCurrency(stockData.trailingEps)}</span>
                     </div>
                     <div className="flex justify-between items-center py-1">
-                      <span className="text-theme-text-muted">{language === "EN" ? "Forward EPS" : "EPS Proyectado"}</span>
+                      <span className="text-theme-text-muted">{language === "EN" ? "Forward EPS" : "BPA previsto"}</span>
                       <span className="font-mono font-bold text-theme-text-bright">{formatCurrency(stockData.forwardEps)}</span>
                     </div>
                   </div>

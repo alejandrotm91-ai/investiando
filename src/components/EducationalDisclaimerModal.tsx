@@ -82,7 +82,7 @@ export default function EducationalDisclaimerModal({
         <div className="h-px w-full bg-slate-800/80 -my-1" />
 
         {/* DISCLAIMER POINTS */}
-        <div className="space-y-4 text-xs sm:text-[13px] leading-relaxed text-slate-300/95 font-sans">
+        <div className="space-y-4 text-xs sm:text-[13px] leading-relaxed text-slate-300 font-sans">
           {/* Point 1 */}
           <div className="flex items-start gap-2.5">
             <span className="w-1.5 h-1.5 rounded-full bg-slate-400 shrink-0 mt-2" />
@@ -153,9 +153,9 @@ export default function EducationalDisclaimerModal({
           id="accept-educational-disclaimer-btn"
           type="button"
           onClick={onAccept}
-          className="w-full py-3.5 px-6 rounded-xl bg-slate-100 hover:bg-white text-slate-950 font-mono font-bold text-sm text-center shadow-lg shadow-black/40 transition-all hover:scale-[1.005] active:scale-[0.99] cursor-pointer mt-1"
+          className="w-full py-3.5 px-6 rounded-xl bg-emerald-500 text-slate-950 font-bold text-sm text-center shadow-lg shadow-black/40 transition-all hover:scale-[1.005] active:scale-[0.99] cursor-pointer mt-1"
         >
-          {isES ? "Entendido, Continuar a la Terminal" : "I Understand, Continue"}
+          {isES ? "Entendido, continuar" : "I understand, continue"}
         </button>
       </div>
     </div>

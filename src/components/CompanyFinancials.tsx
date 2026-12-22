@@ -629,7 +629,7 @@ export function CompanyFinancials({
             {isDropdownOpen && (
               <div className="absolute top-full right-0 mt-2 w-48 bg-theme-card border border-theme-border rounded-xl shadow-2xl z-50 overflow-hidden max-h-60 overflow-y-auto">
                 <div className="px-3 py-2 text-[10px] uppercase text-theme-text-muted font-bold bg-theme-sidebar/90 sticky top-0 backdrop-blur-sm border-b border-theme-border">
-                  {language === "ES" ? "TICKERS DISPONIBLES" : "AVAILABLE TICKERS"}
+                  {language === "ES" ? "Tickers disponibles" : "Available tickers"}
                 </div>
                 {tickers
                   .filter(t => t.includes(searchInput) || searchInput === selectedTicker)
@@ -1085,7 +1085,7 @@ export function CompanyFinancials({
                         </span>
                       </div>
                       <span className={`text-xs mt-1 ${
-                        dcfResult.intrinsicValuePerShare > currentPrice ? "text-emerald-700 dark:text-emerald-400/80" : "text-rose-700 dark:text-rose-400/80"
+                        dcfResult.intrinsicValuePerShare > currentPrice ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400"
                       }`}>
                         {dcfResult.intrinsicValuePerShare > currentPrice 
                           ? (language === "EN" ? "Upside Potential" : "Potencial de Alza")

@@ -42,8 +42,8 @@ const COMPOUNDING_COMPARISONS: AssetComparison[] = [
     totalReturn: "+360%",
     multiple: "4.6x",
     cagr: "6.5%",
-    color: "text-rose-300",
-    badgeBg: "bg-rose-500/20 text-rose-300",
+    color: "text-rose-400",
+    badgeBg: "bg-rose-500/20 text-rose-400",
     dotColor: "bg-rose-400",
     lesson: {
       es: "Foso de marca inquebrantable y 60+ años de dividendos crecientes.",
@@ -289,7 +289,7 @@ export default function WelcomePlatformModal({
                 {isES ? "Simular" : "Simulate"}
               </h3>
             </div>
-            <p className="text-[11.5px] text-slate-300/90 leading-relaxed">
+            <p className="text-[11.5px] text-slate-300 leading-relaxed">
               {isES
                 ? "Diseña portafolios y prueba tesis de inversión sin riesgo. Evalúa cómo interactúan tus activos antes de ejecutar órdenes en tu cuenta de corretaje."
                 : "Build portfolios and stress-test investment theses risk-free. See how your assets compound together before placing real orders in your brokerage."}
@@ -307,7 +307,7 @@ export default function WelcomePlatformModal({
               </h3>
             </div>
             {isES ? (
-              <div className="text-[11.5px] text-slate-300/90 leading-relaxed flex flex-col gap-1">
+              <div className="text-[11.5px] text-slate-300 leading-relaxed flex flex-col gap-1">
                 <p>Estima el valor intrínseco para comprar con margen de seguridad:</p>
                 <ul className="space-y-0.5 pl-0.5 text-[11px] text-slate-300">
                   <li className="flex items-start gap-1">
@@ -321,7 +321,7 @@ export default function WelcomePlatformModal({
                 </ul>
               </div>
             ) : (
-              <div className="text-[11.5px] text-slate-300/90 leading-relaxed flex flex-col gap-1">
+              <div className="text-[11.5px] text-slate-300 leading-relaxed flex flex-col gap-1">
                 <p>Estimate intrinsic Fair Value to invest with an objective margin of safety:</p>
                 <ul className="space-y-0.5 pl-0.5 text-[11px] text-slate-300">
                   <li className="flex items-start gap-1">
@@ -347,7 +347,7 @@ export default function WelcomePlatformModal({
                 {isES ? "Disciplina y Tiempo" : "Patience & Compounding"}
               </h3>
             </div>
-            <p className="text-[11.5px] text-slate-300/90 leading-relaxed">
+            <p className="text-[11.5px] text-slate-300 leading-relaxed">
               {isES ? (
                 <>
                   El mercado premia a quien piensa en <span className="text-emerald-400 font-bold">años</span>, no en <span className="text-rose-400 font-bold">días</span>. <strong className="text-white font-bold">La clave no es predecir el corto plazo,</strong> <span className="text-emerald-400 font-semibold">sino dejar que el interés compuesto multiplique tu capital.</span>

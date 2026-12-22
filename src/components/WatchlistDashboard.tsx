@@ -1,8 +1,8 @@
 import React, { useState, useEffect, useMemo } from "react";
 import { fetchFinancialsForTickers } from "../utils/financialsCache";
 import { isUsQuoteWindow } from "../utils/market";
-import { Plus, Trash2, Search, TrendingUp, TrendingDown, Eye, AlertCircle, RefreshCw, DollarSign, Scale, BarChart3, HeartPulse, FileText } from "lucide-react";
-import { buildScores, getRawFeatures, overrideFeaturesWithFinancials } from "../utils/engine";
+import { Plus, Trash2, Search, Eye, AlertCircle, RefreshCw, DollarSign, Scale, BarChart3, HeartPulse, FileText } from "lucide-react";
+import { getRawFeatures, overrideFeaturesWithFinancials } from "../utils/engine";
 import { getStockScore } from "../utils/stockScoresMatrix";
 import { getTickerSector, CompanyLogo, HealthMetricsTooltip, getDividendPerShare } from "./HoldingsTable";
 import { usePhone } from "../lib/useMediaQuery";
@@ -471,14 +471,6 @@ export default function WatchlistDashboard({
     <div className="space-y-6">
       {/* Header card */}
       <div className="m-bare flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#0a0c14]/40 border border-slate-900/40 p-6 rounded-2xl relative">
-        <div className="max-lg:hidden">
-          <h2 className="text-xl font-display font-bold text-white tracking-wide uppercase flex items-center gap-2">
-            <Eye className="text-blue-400" size={20} />
-            {t.title}
-          </h2>
-          <p className="text-xs text-slate-400 mt-1">{t.desc}</p>
-        </div>
-
         {/* Input Form with Autocomplete Dropdown suggestions */}
         <div className="relative max-w-md w-full">
           <form onSubmit={handleAddTicker} className="flex gap-2 w-full">
@@ -655,7 +647,7 @@ export default function WatchlistDashboard({
               </section>
             ) : (
               <div className="overflow-x-auto pb-32 min-h-[350px]">
-                <table className="w-full text-left border-collapse">
+                <table id="watchlist-table" className="w-full text-left border-collapse">
                 <thead>
                   <tr className="border-b border-slate-900 bg-slate-900/30 text-[10px] uppercase font-bold tracking-wider text-slate-500">
                     <th className="py-4 px-6">{t.colSymbol}</th>

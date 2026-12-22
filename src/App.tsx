@@ -4,8 +4,9 @@ import { getMarketStatus, isUsQuoteWindow } from "./utils/market";
 import HoldingsTable, { registerTickerProfiles, activityKey } from "./components/HoldingsTable";
 import SuperinvestorSoldPanel from "./components/SuperinvestorSoldPanel";
 import { loadFundScores } from "./utils/etf";
-import Sidebar from "./components/Sidebar";
-import { TopTickersMarquee } from "./components/TopTickersMarquee";
+import { DesktopNav, DesktopTopBar, PageHead, PortfolioTitle } from "./components/desktop/DesktopShell";
+import CommandPalette, { type Command } from "./components/desktop/CommandPalette";
+import { money, pct, toneOf } from "./components/mobile/Lists";
 import { MobileHeader, MobileTabBar, MoreSheet, PortfolioSheet } from "./components/mobile/MobileShell";
 import { useAppShell } from "./lib/useMediaQuery";
 import { placeFromHash, useAppHistory, type AppPlace } from "./lib/appNav";
@@ -18,32 +19,38 @@ import { fetchFinancialsForTickers, getAllCachedFinancials } from "./utils/finan
 import { 
   BarChart3, 
   Briefcase, 
-  Award, 
   Sparkles, 
-  BrainCircuit, 
   Activity, 
   RefreshCw, 
-  Layers, 
-  ShieldAlert,
-  LogIn,
-  ArrowLeft,
+  Layers,
   ArrowRight,
-  FileText,
   Compass,
-  Scale,
   Edit2,
   Trash2,
   Plus,
-  PlusCircle,
-  Check,
   X,
-  Calculator,
   HelpCircle,
-  Sliders
+  Sliders,
+  TrendingUp,
+  TrendingDown,
+  Eye,
+  CalendarDays,
+  Users,
+  UserRound,
+  Search,
+  Moon,
+  Sun,
+  Languages
 } from "lucide-react";
 
 
 const LOCAL_STORAGE_KEY = "stock_tracker_user_holdings";
+
+/** Cambio del día de una cartera en %, frente a su valor al cierre anterior. */
+const dayPctOf = (d: PortfolioData | null): number | null => {
+  const base = d ? d.totals.mktValue - d.totals.dailyPnL : 0;
+  return d && base > 0 ? (d.totals.dailyPnL / base) * 100 : null;
+};
 
 // Default 12-position High-Quality Compounders portfolio (max 14% single-position weight)
 export const DEFAULT_COMPOUNDERS_HOLDINGS: Holding[] = [
@@ -187,8 +194,7 @@ export default function App() {
   // User Portfolios (Maximum 2 portfolios per user)
   const [userPortfolios, setUserPortfolios] = useState<UserPortfolio[]>([]);
   const [activeUserPortfolioId, setActiveUserPortfolioId] = useState<string>("");
-  const [editingPortfolioNameId, setEditingPortfolioNameId] = useState<string | null>(null);
-  const [tempPortfolioName, setTempPortfolioName] = useState<string>("");
+  const [paletteOpen, setPaletteOpen] = useState(false); // buscador global (⌘K)
 
   const [portfolioData, setPortfolioData] = useState<PortfolioData | null>(null);
   const [userPortfolioData, setUserPortfolioData] = useState<PortfolioData | null>(null);
@@ -936,7 +942,6 @@ export default function App() {
     if (user?.email) {
       saveUserCloudData(user.email, { portfolios: updated });
     }
-    setEditingPortfolioNameId(null);
   };
 
   const handleDeletePortfolio = (portfolioId: string) => {
@@ -1155,6 +1160,23 @@ export default function App() {
     }
   };
 
+  const openOwnPortfolio = () => { setSelectedPortfolioId("user"); handleSidebarTabChange("portfolios"); };
+  const openInvestors = () => { setSelectedPortfolioId("superinvestors"); handleSidebarTabChange("portfolios"); };
+
+  // Buscador global: ⌘K / Ctrl K en cualquier parte y "/" fuera de un campo de texto
+  useEffect(() => {
+    if (!user) return;
+    const onKey = (e: KeyboardEvent) => {
+      const typing = e.target instanceof HTMLElement && (e.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName));
+      if ((e.key.toLowerCase() === "k" && (e.metaKey || e.ctrlKey) && !e.altKey && !e.shiftKey) || (e.key === "/" && !typing && !e.metaKey && !e.ctrlKey)) {
+        e.preventDefault();
+        setPaletteOpen((v) => (e.key === "/" ? true : !v));
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [!!user]);
+
   const startAddPortfolio = () => {
     // Plan gratuito: una cartera
     if (!isPro && userPortfolios.length >= 1) {
@@ -1194,6 +1216,80 @@ export default function App() {
     };
   })();
 
+  // Cabecera de cada pantalla en ordenador: el título va sobre el fondo, sin caja
+  const headData = displayPortfolioData || portfolioData;
+  const ownPortfolio = sidebarTab === "portfolios" && selectedPortfolioId === "user";
+  const headDay = dayPctOf(headData);
+  const headValue = headData && activeTab !== "summary" && (
+    <>
+      <b>{money(headData.totals.mktValue)}</b>
+      {headDay !== null && <span className="mr-pill" data-tone={toneOf(headDay)}>{money(headData.totals.dailyPnL, { sign: true, cents: false })} · {pct(headDay)}</span>}
+      {es ? "hoy" : "today"}
+    </>
+  );
+  const desktopHead = (() => {
+    if (sidebarTab === "stocks") return null; // el título es la propia acción
+    if (sidebarTab === "portfolios") {
+      const back = { onBack: mobileHead.onBack, backLabel: es ? "Superinversores" : "Superinvestors" };
+      if (selectedPortfolioId === "superinvestors")
+        return <PageHead title={mobileHead.title} sub={es ? "Las carteras de los grandes gestores, según su último 13F en la SEC" : "Portfolios of the great managers, from their latest SEC 13F"} />;
+      if (!ownPortfolio) {
+        const si = SUPERINVESTORS[selectedPortfolioId];
+        return <PageHead {...back} title={mobileHead.title} sub={si && <>{si.fund} · 13F {si.period}</>} />;
+      }
+      if (activeTab === "aireport") return <PageHead title={mobileHead.title} onBack={mobileHead.onBack} backLabel={es ? "Posiciones" : "Holdings"} />;
+      const count = activeUserPortfolio.holdings.filter((h) => !h.isCash && h.ticker !== "CASH" && h.ticker !== "MARGIN_PAID").length;
+      return (
+        <div id="portfolio-management-bar">
+          <PageHead
+            title={userPortfolios.length ? (
+              <PortfolioTitle
+                portfolios={userPortfolios}
+                activeId={activeUserPortfolioId}
+                language={language}
+                onSelect={handleSelectUserPortfolio}
+                onRename={handleRenamePortfolio}
+                onDelete={(p) => { setPortfolioToDelete(p); setDeleteConfirmChecked(false); }}
+                onAdd={startAddPortfolio}
+              />
+            ) : es ? "Tu portafolio" : "Your portfolio"}
+            sub={userPortfolios.length > 0 && (headValue || <>{count} {es ? (count === 1 ? "posición" : "posiciones") : count === 1 ? "position" : "positions"}</>)}
+          >
+            {userPortfolios.length > 0 && <button type="button" className="dk-btn" onClick={() => setShowEditModal(true)}><Edit2 size={15} />{es ? "Editar posiciones" : "Edit positions"}</button>}
+          </PageHead>
+        </div>
+      );
+    }
+    const subs: Partial<Record<SidebarTabType, [string, string]>> = {
+      watchlist: ["Empresas que sigues, con su precio, valoración y salud", "Companies you follow, with price, valuation and health"],
+      earnings: ["Quién publica cada día y cómo sale frente a lo esperado", "Who reports each day and how it lands versus estimates"],
+      support: ["Escríbenos o consulta las dudas frecuentes", "Write to us or check the common questions"],
+      account: ["Tu plan, tu seguridad y tus datos", "Your plan, your security and your data"],
+    };
+    const day = new Date().toLocaleDateString(es ? "es-ES" : "en-US", { weekday: "long", day: "numeric", month: "long" });
+    return <PageHead title={mobileHead.title} sub={sidebarTab === "market" ? day.charAt(0).toUpperCase() + day.slice(1) : subs[sidebarTab]?.[es ? 0 : 1]} />;
+  })();
+
+  const paletteCommands: Command[] = !paletteOpen ? [] : [
+    { id: "market", label: es ? "Mercado" : "Market", icon: TrendingUp, keywords: "indices sectores mapa sectors heatmap cripto crypto oil", run: () => handleSidebarTabChange("market") },
+    ...([["summary", "Resumen", "Summary", "benchmark"], ["holdings", "Posiciones", "Holdings", "cartera portfolio portafolio"], ["whatif", "Simulación", "Simulation", "que pasaria what if"], ["analysis", "Análisis", "Analysis", "bogle"]] as const).map(([id, a, b, k]) => ({
+      id: `pf-${id}`, label: `${es ? "Tu portafolio" : "Your portfolio"}: ${es ? a : b}`, icon: Briefcase, keywords: `${a} ${b} ${k}`, run: () => { openOwnPortfolio(); setActiveTab(id as TabType); },
+    })),
+    ...userPortfolios.filter((p) => p.id !== activeUserPortfolioId).map((p) => ({ id: `sw-${p.id}`, label: `${es ? "Cambiar a" : "Switch to"} ${p.name}`, icon: Layers, keywords: "cartera portfolio", run: () => { openOwnPortfolio(); handleSelectUserPortfolio(p.id); } })),
+    ...(userPortfolios.length ? [{ id: "edit", label: es ? "Editar posiciones" : "Edit positions", icon: Edit2, keywords: "comprar vender añadir buy sell add", run: () => { openOwnPortfolio(); setShowEditModal(true); } }] : []),
+    { id: "stocks", label: es ? "Buscador de acciones" : "Stock explorer", icon: Search, keywords: "fundamental finanzas valoracion valuation", run: () => handleSidebarTabChange("stocks") },
+    { id: "dip", label: "Dip Finder", icon: TrendingDown, keywords: "barato oportunidades cheap value", run: () => handleSidebarTabChange("dipfinder") },
+    { id: "watch", label: es ? "Seguimiento" : "Watchlist", icon: Eye, keywords: "lista favoritos watchlist", run: () => handleSidebarTabChange("watchlist") },
+    { id: "earn", label: es ? "Resultados" : "Earnings", icon: CalendarDays, keywords: "calendario calendar earnings", run: () => handleSidebarTabChange("earnings") },
+    { id: "inv", label: es ? "Superinversores" : "Superinvestors", icon: Users, keywords: "13f gurus", run: openInvestors },
+    ...Object.entries(SUPERINVESTORS).map(([k, v]) => ({ id: `si-${k}`, label: v.name, icon: Users, keywords: v.fund, only: true, run: () => { setSelectedPortfolioId(k); handleSidebarTabChange("portfolios"); } })),
+    { id: "theme", label: theme === "light" ? (es ? "Cambiar a tema oscuro" : "Switch to dark theme") : es ? "Cambiar a tema claro" : "Switch to light theme", icon: theme === "light" ? Moon : Sun, keywords: "tema theme modo mode dark light oscuro claro", run: () => setTheme(theme === "light" ? "dark" : "light") },
+    { id: "lang", label: es ? "Switch to English" : "Cambiar a español", icon: Languages, keywords: "idioma language ingles english español", run: () => setLanguage(es ? "EN" : "ES") },
+    { id: "account", label: es ? "Mi cuenta" : "Account", icon: UserRound, keywords: "plan contraseña password", run: () => handleSidebarTabChange("account") },
+    { id: "help", label: es ? "Ayuda y soporte" : "Help and support", icon: HelpCircle, keywords: "faq contacto contact", run: () => handleSidebarTabChange("support") },
+    { id: "tour", label: es ? "Recorrido guiado" : "Guided tour", icon: Compass, keywords: "guia tour", run: () => setShowWalkthrough(true) },
+  ];
+
   // Páginas legales públicas (/terms, /privacy, /refunds), con o sin sesión
   const legalKind = typeof window !== "undefined" ? legalKindFromPath(window.location.pathname) : null;
   if (legalKind) return <LegalPage kind={legalKind} language={language} theme={theme} />;
@@ -1203,7 +1299,7 @@ export default function App() {
       <div className="min-h-screen bg-slate-950 text-slate-100 flex flex-col items-center justify-center gap-4">
         <Activity className="animate-pulse text-emerald-400" size={36} />
         <span className="text-xs font-mono font-bold uppercase tracking-widest text-slate-500">
-          {language === "EN" ? "Loading Terminal..." : "Cargando Terminal..."}
+          {language === "EN" ? "Loading…" : "Cargando…"}
         </span>
       </div>
     );
@@ -1227,20 +1323,25 @@ export default function App() {
   return (
     <div className="min-h-screen bg-theme-bg text-theme-text flex flex-col lg:flex-row overflow-x-clip lg:overflow-hidden w-full max-w-full">
       
-      {/* 1. DESKTOP SIDEBAR */}
-      <div className="hidden lg:block w-64 h-screen sticky top-0 flex-shrink-0">
-        <Sidebar
-          activeTab={sidebarTab}
-          onTabChange={handleSidebarTabChange}
+      {/* 1. BARRA LATERAL (ordenador) */}
+      {!appShell && (
+        <DesktopNav
+          tab={sidebarTab}
+          portfolioId={selectedPortfolioId}
+          dayPct={dayPctOf(userPortfolioData)}
           language={language}
-          onLanguageChange={setLanguage}
+          onLanguage={setLanguage}
           theme={theme}
-          onThemeChange={setTheme}
-          selectedPortfolioId={selectedPortfolioId}
-          onPortfolioSelect={setSelectedPortfolioId}
-          onStartWalkthrough={() => setShowWalkthrough(true)}
+          onTheme={setTheme}
+          onGo={handleSidebarTabChange}
+          onPortfolio={openOwnPortfolio}
+          onInvestors={openInvestors}
+          onTour={() => setShowWalkthrough(true)}
+          onGuide={() => { setIsManualWelcome(true); setShowWelcomeModal(true); }}
+          userName={user.name || user.email || "Investor"}
+          userEmail={user.email || ""}
         />
-      </div>
+      )}
 
       {/* 3. CONTENT FRAME (RIGHT PANELS) */}
       <div id="main-content-scroll-container" className="flex-1 flex flex-col min-w-0 overflow-x-clip lg:h-screen lg:overflow-y-auto lg:overflow-x-hidden">
@@ -1255,68 +1356,20 @@ export default function App() {
           />
         )}
 
-        {/* GLOBAL HEADER/NAVBAR */}
-        <header className="border-b border-theme-border bg-theme-card/80 backdrop-blur-md sticky top-0 z-40 px-4 sm:px-6 py-2.5 hidden lg:flex items-center justify-between gap-4 shadow-md min-w-0">
-          {/* Top 50 Market Cap Tickers Scrolling Marquee */}
-          {!appShell && <TopTickersMarquee />}
-
-
-
-          {/* Market open & User settings */}
-          <div className="flex items-center gap-3 flex-shrink-0">
-            <div className="hidden sm:flex items-center gap-2 bg-theme-input border border-theme-border px-3 py-1.5 rounded-full">
-              <div className={`w-1.5 h-1.5 rounded-full ${marketOpen ? "bg-theme-green animate-pulse" : "bg-theme-red"}`}></div>
-              <span className={`text-[9px] font-bold tracking-wider uppercase ${marketOpen ? "text-theme-green" : "text-theme-red"}`}>
-                {marketOpen 
-                  ? (language === "EN" ? "MARKET OPEN" : "MERCADO ABIERTO") 
-                  : (language === "EN" ? "MARKET CLOSED" : "MERCADO CERRADO")}
-              </span>
-            </div>
-
-            <button
-              onClick={() => {
-                setShowWalkthrough(true);
-              }}
-              className="p-2 rounded-xl border border-theme-border bg-theme-input hover:bg-theme-card-hover text-theme-text-muted hover:text-theme-text-bright transition-all cursor-pointer flex items-center gap-1.5"
-              title={language === "EN" ? "Interactive Tour" : "Tour Guiado"}
-            >
-              <Sparkles size={14} className="text-emerald-400" />
-              <span className="hidden xl:inline text-[11px] font-bold text-slate-300">
-                {language === "EN" ? "Tour" : "Guía"}
-              </span>
-            </button>
-
-            <button
-              onClick={() => {
-                setIsManualWelcome(true);
-                setShowWelcomeModal(true);
-              }}
-              className="p-2 rounded-xl border border-theme-border bg-theme-input hover:bg-theme-card-hover text-theme-text-muted hover:text-theme-text-bright transition-all cursor-pointer"
-              title={language === "EN" ? "Platform Guide & Mission" : "Guía y Propósito de la Plataforma"}
-            >
-              <HelpCircle size={14} className="text-emerald-400" />
-            </button>
-
-            <button
-              onClick={triggerManualRefresh}
-              disabled={refreshing || loading}
-              className="p-2 rounded-xl border border-theme-border bg-theme-input hover:bg-theme-card-hover text-theme-text-muted hover:text-theme-text-bright transition-all cursor-pointer disabled:opacity-50"
-              title={language === "EN" ? "Sync quotes" : "Sincronizar cotizaciones"}
-            >
-              <RefreshCw size={14} className={`${refreshing ? "animate-spin text-theme-green" : ""}`} />
-            </button>
-
-            <div className="flex items-center gap-2.5">
-              <span className="text-xs font-semibold text-theme-text-muted hidden md:block">{user?.name || user?.email || "Investor"}</span>
-              <div className="w-8 h-8 rounded-full border border-theme-border bg-theme-green/10 flex items-center justify-center shadow-md text-theme-green font-mono text-xs font-bold" title={user?.email || ""}>
-                {(user?.name || user?.email || "IN").split(" ").map((n: string) => n ? n[0] : "").filter(Boolean).join("").substring(0, 2).toUpperCase() || "IN"}
-              </div>
-            </div>
-          </div>
-        </header>
+        {!appShell && (
+          <DesktopTopBar
+            language={language}
+            marketOpen={marketOpen}
+            refreshing={refreshing || loading}
+            onRefresh={triggerManualRefresh}
+            onSearch={() => setPaletteOpen(true)}
+            onPick={openTicker}
+          />
+        )}
 
         {/* CORE CONTAINER */}
         <main className="flex-1 px-4 sm:px-6 lg:px-8 pt-2 pb-6 lg:py-6 w-full max-w-[1580px] mx-auto">
+          {!appShell && desktopHead}
           <ErrorBoundary resetKey={`${sidebarTab}|${selectedPortfolioId}|${activeTab}`} language={language}>
           <Suspense fallback={<ViewLoading language={language} />}>
           <div>
@@ -1330,166 +1383,12 @@ export default function App() {
                 />
               ) : selectedPortfolioId === "user" ? (
                 <div className="space-y-6">
-                  {/* USER MULTI-PORTFOLIO TABS (UP TO 2 PORTFOLIOS) */}
-                  <div id="portfolio-management-bar" className="max-lg:hidden bg-[#0f111a]/40 border border-slate-900/40 p-4 sm:p-5 rounded-2xl flex flex-col md:flex-row items-start md:items-center justify-between gap-3 shadow-lg backdrop-blur-md">
-                    <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
-                      <span className={`text-[11px] font-bold uppercase tracking-wider mr-1 hidden sm:inline ${
-                        theme === "light" ? "text-[#787366]" : "text-slate-400"
-                      }`}>
-                        {language === "EN" ? "Your Portfolios:" : "Tus Portafolios:"}
-                      </span>
-                          
-                        {userPortfolios.map((portfolio, idx) => {
-                          const isActive = portfolio.id === activeUserPortfolioId;
-                          const isEditingThis = editingPortfolioNameId === portfolio.id;
-
-                          return (
-                            <div
-                              key={`${portfolio.id || "portfolio"}-${idx}`}
-                              className={`flex items-center rounded-xl p-1 transition-all border ${
-                                isActive
-                                  ? theme === "light"
-                                    ? "bg-white border-emerald-600 shadow-md shadow-emerald-500/10 text-[#1b1917]"
-                                    : "bg-slate-900/90 border-emerald-500/60 shadow-md shadow-emerald-500/10 text-white"
-                                  : theme === "light"
-                                    ? "bg-[#ebe8df] border-[#ded9cb] text-[#787366] hover:text-[#1b1917] hover:border-slate-300"
-                                    : "bg-slate-950/50 border-slate-800/80 text-slate-400 hover:text-white hover:border-slate-700"
-                              }`}
-                            >
-                              {isEditingThis ? (
-                                <div className="flex items-center gap-1 px-2 py-0.5">
-                                  <input
-                                    type="text"
-                                    value={tempPortfolioName}
-                                    onChange={(e) => setTempPortfolioName(e.target.value)}
-                                    onKeyDown={(e) => {
-                                      if (e.key === "Enter") handleRenamePortfolio(portfolio.id, tempPortfolioName);
-                                      if (e.key === "Escape") setEditingPortfolioNameId(null);
-                                    }}
-                                    autoFocus
-                                    className={`text-xs rounded px-2 py-1 font-bold focus:outline-none w-36 border ${
-                                      theme === "light"
-                                        ? "bg-white text-[#1b1917] border-emerald-600"
-                                        : "bg-slate-950 text-white border-emerald-500"
-                                    }`}
-                                  />
-                                  <button
-                                    type="button"
-                                    onClick={() => handleRenamePortfolio(portfolio.id, tempPortfolioName)}
-                                    className={`p-1 cursor-pointer ${theme === "light" ? "text-emerald-700 hover:text-emerald-800" : "text-emerald-400 hover:text-emerald-300"}`}
-                                    title={language === "EN" ? "Save name" : "Guardar nombre"}
-                                  >
-                                    <Check size={14} />
-                                  </button>
-                                  <button
-                                    type="button"
-                                    onClick={() => setEditingPortfolioNameId(null)}
-                                    className={`p-1 cursor-pointer ${theme === "light" ? "text-[#787366] hover:text-[#1b1917]" : "text-slate-500 hover:text-slate-400"}`}
-                                    title={language === "EN" ? "Cancel" : "Cancelar"}
-                                  >
-                                    <X size={14} />
-                                  </button>
-                                </div>
-                              ) : (
-                                <div className="flex items-center">
-                                  <button
-                                    type="button"
-                                    onClick={() => handleSelectUserPortfolio(portfolio.id)}
-                                    className="flex items-center gap-2 px-3 py-1.5 text-xs font-bold cursor-pointer"
-                                  >
-                                    <span className={`w-2 h-2 rounded-full ${
-                                      isActive 
-                                        ? theme === "light" ? "bg-emerald-600" : "bg-emerald-400 animate-pulse" 
-                                        : "bg-slate-400"
-                                    }`} />
-                                    <span className="truncate max-w-[130px] sm:max-w-[180px]">
-                                      {idx + 1}. {portfolio.name}
-                                    </span>
-                                    <span className={`text-[10px] font-mono font-medium px-1.5 py-0.5 rounded border ${
-                                      theme === "light"
-                                        ? "bg-[#f7f5ef] text-[#787366] border-[#ded9cb]"
-                                        : "bg-slate-950/80 text-slate-400 border-slate-800"
-                                    }`}>
-                                      {portfolio.holdings.length} {language === "EN" ? "pos" : "activos"}
-                                    </span>
-                                  </button>
-
-                                  {/* Actions for Active Portfolio */}
-                                  {isActive && (
-                                    <div className={`flex items-center gap-0.5 pr-1.5 border-l pl-1.5 ${
-                                      theme === "light" ? "border-[#ded9cb]" : "border-slate-800/80"
-                                    }`}>
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setEditingPortfolioNameId(portfolio.id);
-                                          setTempPortfolioName(portfolio.name);
-                                        }}
-                                        className={`p-1 rounded transition-colors cursor-pointer ${
-                                          theme === "light" ? "text-[#787366] hover:text-emerald-700" : "text-slate-400 hover:text-emerald-400"
-                                        }`}
-                                        title={language === "EN" ? "Rename portfolio" : "Renombrar portafolio"}
-                                      >
-                                        <Edit2 size={12} />
-                                      </button>
-
-                                      <button
-                                        type="button"
-                                        onClick={() => {
-                                          setPortfolioToDelete(portfolio);
-                                          setDeleteConfirmChecked(false);
-                                        }}
-                                        className={`p-1 rounded transition-colors cursor-pointer ${
-                                          theme === "light" ? "text-[#787366] hover:text-rose-600" : "text-slate-500 hover:text-rose-400"
-                                        }`}
-                                        title={language === "EN" ? "Delete portfolio" : "Eliminar portafolio"}
-                                      >
-                                        <Trash2 size={12} />
-                                      </button>
-                                    </div>
-                                  )}
-                                </div>
-                              )}
-                            </div>
-                          );
-                        })}
-
-                        {/* Option to create Portfolio if fewer than 2 exist */}
-                        {userPortfolios.length < 2 && (
-                          <button
-                            id="add-portfolio-btn"
-                            type="button"
-                            onClick={startAddPortfolio}
-                            className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold border border-dashed transition-all cursor-pointer shadow-sm ${
-                              theme === "light"
-                                ? "text-emerald-800 hover:text-emerald-900 bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-600/50 hover:border-emerald-600"
-                                : "text-emerald-400 hover:text-emerald-300 bg-emerald-500/10 hover:bg-emerald-500/20 border-emerald-500/40 hover:border-emerald-500/70"
-                            }`}
-                            title={language === "ES" ? "+ Añadir cartera" : "+ Add Portfolio"}
-                            aria-label={language === "ES" ? "+ Añadir cartera" : "+ Add Portfolio"}
-                          >
-                            <Plus size={14} className="shrink-0" />
-                            <span>{language === "ES" ? "+ Añadir cartera" : "+ Add Portfolio"}</span>
-                          </button>
-                        )}
-                      </div>
-
-                      <div className={`text-[11px] font-mono flex items-center gap-1.5 self-end md:self-center ${
-                        theme === "light" ? "text-[#787366]" : "text-slate-500"
-                      }`}>
-                        <span>{language === "EN" ? "Capacity:" : "Capacidad:"}</span>
-                        <span className={`font-bold ${theme === "light" ? "text-[#1b1917]" : "text-slate-300"}`}>
-                          {userPortfolios.length} / 2 {language === "EN" ? "Portfolios" : "Portafolios"}
-                        </span>
-                      </div>
-                    </div>
-
                     {/* EMPTY STATE OR TABS DASHBOARD */}
                     {loading && !portfolioData && activeUserPortfolio.holdings.length > 0 ? (
                       <div className="py-24 flex flex-col items-center justify-center gap-4 text-theme-text-muted">
                         <Activity className="animate-pulse text-theme-green" size={36} />
                         <span className="text-xs font-bold uppercase tracking-widest pulse-subtle">
-                          {language === "EN" ? "SYNCING INVESTIANDO TERMINAL..." : "SINCRONIZANDO TERMINAL..."}
+                          {language === "EN" ? "Loading your portfolio…" : "Cargando tu cartera…"}
                         </span>
                       </div>
                     ) : userPortfolios.length === 0 || activeUserPortfolio.holdings.length === 0 || !portfolioData ? (
@@ -1657,14 +1556,6 @@ export default function App() {
 
                         {activeTab === "aireport" && portfolioData && (
                           <>
-                          <button
-                            type="button"
-                            onClick={() => setActiveTab("holdings")}
-                            className="max-lg:hidden flex items-center gap-2 text-xs font-bold text-emerald-500 hover:text-emerald-400 transition-colors cursor-pointer mb-4 group w-fit"
-                          >
-                            <ArrowLeft size={14} className="transform group-hover:-translate-x-1 transition-transform" />
-                            {language === "EN" ? "Back to Holdings" : "Volver a Posiciones"}
-                          </button>
                           <ProGate language={language} theme={theme} feature="portfolio" title={language === "EN" ? "AI portfolio report" : "Informe de cartera con IA"}>
                             <PortfolioAIReport
                               portfolio={portfolioData}
@@ -1682,20 +1573,11 @@ export default function App() {
                   <div className="py-24 flex flex-col items-center justify-center gap-4 text-theme-text-muted">
                     <Activity className="animate-pulse text-theme-green" size={36} />
                     <span className="text-xs font-bold uppercase tracking-widest pulse-subtle">
-                      {language === "EN" ? "SYNCING SUPERINVESTOR DATA..." : "SINCRONIZANDO DATOS..."}
+                      {language === "EN" ? "Loading the portfolio…" : "Cargando la cartera…"}
                     </span>
                   </div>
                 ) : portfolioData ? (
                   <div className="space-y-6">
-                    {/* BACK BUTTON FOR INDIVIDUAL SUPERINVESTOR */}
-                    <button
-                      onClick={() => setSelectedPortfolioId("superinvestors")}
-                      className="max-lg:hidden flex items-center gap-2 text-xs font-bold text-emerald-400 hover:text-emerald-300 transition-colors cursor-pointer mb-2 group w-fit"
-                    >
-                      <ArrowLeft size={14} className="transform group-hover:-translate-x-1 transition-transform" />
-                      {language === "EN" ? "BACK TO SUPERINVESTORS" : "VOLVER A SUPERINVERSORES"}
-                    </button>
-
                     {/* CORE INTERACTIVE TABS BAR FOR SUPERINVESTOR */}
                     <div className={`m-tabs pb-2 border-b ${theme === "light" ? "border-[#ded9cb]/80" : "border-slate-900/60"} flex justify-center w-full mb-5 sm:mb-6`}>
                       <div 
@@ -1890,7 +1772,7 @@ export default function App() {
         </main>
 
         {/* PERSISTENT FOOTER */}
-        <footer className="hidden lg:flex border-t border-slate-900/60 bg-[#0f111a]/40 py-5 px-6 flex-col sm:flex-row items-center justify-between text-[10px] text-slate-600 font-medium tracking-wide uppercase mt-auto">
+        <footer className="dk-foot hidden lg:flex border-t border-slate-900/60 bg-[#0f111a]/40 py-5 px-6 flex-col sm:flex-row items-center justify-between text-[10px] text-slate-600 font-medium tracking-wide uppercase mt-auto">
           <div className="flex flex-wrap justify-center gap-x-4 gap-y-1">
             <span>© {new Date().getFullYear()} investiando.app</span>
             <span>{language === "ES" ? "Datos: SEC EDGAR · Yahoo Finance · Nasdaq" : "Data: SEC EDGAR · Yahoo Finance · Nasdaq"}</span>
@@ -1911,7 +1793,7 @@ export default function App() {
             portfolioId={selectedPortfolioId}
             language={language}
             onGo={handleSidebarTabChange}
-            onPortfolio={() => { setSelectedPortfolioId("user"); handleSidebarTabChange("portfolios"); }}
+            onPortfolio={openOwnPortfolio}
             moreOpen={mobileSheet === "more"}
             onMore={() => setMobileSheet("more")}
           />
@@ -1925,7 +1807,7 @@ export default function App() {
               theme={theme}
               onTheme={setTheme}
               onGo={handleSidebarTabChange}
-              onInvestors={() => { setSelectedPortfolioId("superinvestors"); handleSidebarTabChange("portfolios"); }}
+              onInvestors={openInvestors}
               onTour={() => setShowWalkthrough(true)}
               onGuide={() => { setIsManualWelcome(true); setShowWelcomeModal(true); }}
               userName={user.name || user.email || "Investor"}
@@ -1947,6 +1829,8 @@ export default function App() {
           )}
         </>
       )}
+
+      {paletteOpen && <CommandPalette onClose={() => setPaletteOpen(false)} commands={paletteCommands} positions={userPortfolioData?.positions ?? []} language={language} onTicker={openTicker} />}
 
       {/* EDIT MODAL DIALOG */}
       {showEditModal && (

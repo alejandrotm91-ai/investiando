@@ -1,5 +1,5 @@
 import React, { useState } from "react";
-import { HelpCircle, Mail, Send, CheckCircle, ChevronDown, ChevronUp, BookOpen, MessageSquare } from "lucide-react";
+import { Mail, Send, CheckCircle, ChevronDown, ChevronUp, BookOpen } from "lucide-react";
 
 interface FAQItem {
   q: string;
@@ -64,17 +64,6 @@ export default function SupportDashboard({ language }: { language: "EN" | "ES" }
 
   return (
     <div className="space-y-6">
-      {/* Title block */}
-      <div className="max-lg:hidden flex flex-col md:flex-row md:items-center justify-between gap-4 bg-[#0a0c14]/40 border border-slate-900/40 p-6 rounded-2xl">
-        <div>
-          <h2 className="text-xl font-display font-bold text-white tracking-wide uppercase flex items-center gap-2">
-            <HelpCircle className="text-blue-400" size={20} />
-            {t.title}
-          </h2>
-          <p className="text-xs text-slate-400 mt-1">{t.desc}</p>
-        </div>
-      </div>
-
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         {/* Contact form ticket */}
         <div className="bg-[#0f111a]/80 backdrop-blur-md border border-slate-900/60 p-6 rounded-2xl flex flex-col justify-between">
