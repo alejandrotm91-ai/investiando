@@ -16,8 +16,11 @@ import { htmlToText } from "./earnings";
 import { fetchFilingText, foreignFilingsList, isBudgetError } from "./sync";
 import {
   annualFactsFromForeign, isForeignFiler, reportsInUsd, quarterEndFor, docPriority, statementsScore, statementsExcerpt,
-  EXTRACT_SCHEMA, EXTRACT_SYSTEM, validateExtraction, factsFrom6K, type Extraction, type ExtractedPeriod,
+  EXTRACT_SCHEMA, EXTRACT_SYSTEM, validateExtraction, factsFrom6K, LOCAL_CURRENCY_SCORE, reportingCurrency, type Extraction, type ExtractedPeriod,
 } from "./foreignCore";
+import { localGaap, scoreAccounts, SCORE_ACCOUNTS_VERSION } from "./scoreAccounts";
+import { fillExtensionCapex } from "./capex";
+import { normalizeCompanyFacts } from "./normalize";
 
 const DAY = 86400000;
 const HISTORY_DAYS = 3 * 366 + 100; // ~12 trimestres
@@ -25,13 +28,44 @@ const MAX_DOC_BYTES = 10_000_000;
 
 export { isForeignFiler };
 
-function accnsIn(cf: CompanyFacts): Set<string> {
+function accnsIn(cf: CompanyFacts, onlyAccounts = false): Set<string> {
   const s = new Set<string>();
-  for (const ns of Object.values(cf.facts || {}))
+  for (const [name, ns] of Object.entries(cf.facts || {})) {
+    if (onlyAccounts && name !== "us-gaap" && name !== "ifrs-full") continue;
     for (const node of Object.values(ns))
       for (const list of Object.values(node.units || {}))
         for (const f of list) s.add(f.accn);
+  }
   return s;
+}
+
+/**
+ * Cuentas en su moneda, solo para el score de salud (scoreAccounts.ts), en sec_meta `score:TICKER`. `latest`:
+ * registro del último 20-F/40-F; si es el de las guardadas no se rehacen (la empresa se resincroniza a diario).
+ */
+async function saveScoreAccounts(db: D1Database, ticker: string, cik: number, facts: CompanyFacts["facts"], latest: string, ua?: string): Promise<void> {
+  const currency = reportingCurrency(facts);
+  if (!currency) return;
+  const merged: CompanyFacts = { cik, entityName: ticker, facts: localGaap(facts, currency) };
+  // Capex con etiqueta propia (Alibaba, PDD). Modifica `merged`
+  const { annual } = normalizeCompanyFacts(merged);
+  await fillExtensionCapex(db, ticker, merged, { annual, quarterly: [] }, (f) => fetchFilingText(cik, f, "instance", ua), currency);
+  const accounts = scoreAccounts(facts, merged.facts, currency);
+  if (!accounts) return;
+  // Sin conexiones para leer más capex en esta ejecución: se guarda, pero se completa en la siguiente
+  const done = fetchBudgetLeft() >= 8;
+  await db
+    .prepare("INSERT INTO sec_meta (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
+    .bind(`score:${ticker}`, JSON.stringify({ ...accounts, v: SCORE_ACCOUNTS_VERSION, latest: done ? latest : null }), Date.now())
+    .run();
+}
+
+async function scoreAccountsUpToDate(db: D1Database, ticker: string, latest: string): Promise<boolean> {
+  const row = await db
+    .prepare("SELECT json_extract(value, '$.latest') AS latest, json_extract(value, '$.v') AS v FROM sec_meta WHERE key = ?")
+    .bind(`score:${ticker}`)
+    .first<{ latest: string | null; v: number }>();
+  return row?.latest === latest && row.v === SCORE_ACCOUNTS_VERSION;
 }
 
 /**
@@ -46,18 +80,25 @@ export async function foreignCompanyFacts(
   ua?: string
 ): Promise<{ cf: CompanyFacts; forms: Map<string, string> }> {
   // 20-F/40-F presentados que companyfacts aún no recoge (NU: el de 2025 faltaba en diciembre de 2026)
-  const have = new Set(all.flatMap((cf) => [...accnsIn(cf)]));
+  // Solo para el score: un informe del que companyfacts solo trae la portada cuenta como no leído (Aeroméxico)
+  const onlyScore = LOCAL_CURRENCY_SCORE.has(ticker);
+  const have = new Set(all.flatMap((cf) => [...accnsIn(cf, onlyScore)]));
   const since = new Date(Date.now() - 2 * 366 * DAY).toISOString().slice(0, 10);
   const filings = await foreignFilingsList(cik, since, ua).catch((e) => {
     if (isBudgetError(e)) throw e;
     return [];
   });
-  for (const f of filings.filter((f) => /^(20|40)-F/.test(f.form) && !have.has(f.accn)).slice(0, 2)) {
+  const annuals = filings.filter((f) => /^(20|40)-F/.test(f.form));
+  const latest = annuals[0]?.accn ?? "";
+  const upToDate = onlyScore && !!latest && (await scoreAccountsUpToDate(db, ticker, latest));
+  let unread = false;
+  for (const f of upToDate ? [] : annuals.filter((f) => !have.has(f.accn)).slice(0, 2)) {
     const xml = await fetchFilingText(cik, f, "instance", ua).catch((e) => {
       if (isBudgetError(e)) throw e;
       return null;
     });
     if (xml) all.push({ cik, entityName: all[0]?.entityName ?? ticker, facts: parseXbrlInstance(xml, { accn: f.accn, form: f.form, filed: f.filed }, ["us-gaap", "ifrs-full"]) });
+    else unread = true;
   }
   const merged: CompanyFacts["facts"] = {};
   for (const cf of all)
@@ -84,7 +125,14 @@ export async function foreignCompanyFacts(
   }
   // Seguimiento diario de sus 6-K (runForeignCron), solo si el 20-F está en dólares: con cuentas en
   // otra moneda (Canadian National en CAD, Ferrovial en EUR) los 6-K se rechazarían todos
-  const usd = reportsInUsd(merged);
+  // Con el último informe sin leer se quedan las guardadas y se reintenta en la siguiente sincronización
+  if (onlyScore && latest && !upToDate && !unread)
+    await saveScoreAccounts(db, ticker, cik, merged, latest, ua).catch((e) => {
+      if (isBudgetError(e)) throw e;
+      console.warn("score accounts", ticker, e);
+    });
+  // Aeroméxico publica en dólares, pero su ADR no es una acción: fuera de los modelos, como el resto de la lista
+  const usd = !onlyScore && reportsInUsd(merged);
   if (usd)
     await db
       .prepare("INSERT INTO sec_meta (key, value, updated_at) VALUES (?, ?, 0) ON CONFLICT(key) DO UPDATE SET value = excluded.value")

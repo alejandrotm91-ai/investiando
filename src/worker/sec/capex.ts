@@ -51,7 +51,8 @@ export async function fillExtensionCapex(
   ticker: string,
   merged: CompanyFacts,
   current: { annual: SecPeriod[]; quarterly: SecPeriod[] },
-  fetchInstance: (f: Filing) => Promise<string | null>
+  fetchInstance: (f: Filing) => Promise<string | null>,
+  currency = "USD" // moneda del informe (scoreAccounts.ts: cuentas en otra moneda)
 ): Promise<{ annual: SecPeriod[]; quarterly: SecPeriod[] } | null> {
   const all = [...current.annual, ...current.quarterly];
   // Sin capex en ningún periodo (bancos, aseguradoras): no aplica
@@ -74,7 +75,7 @@ export async function fillExtensionCapex(
     changed = true;
     const xml = await fetchInstance(filing).catch(() => null);
     if (!xml) continue;
-    const byTag = parseExtensionFacts(xml, filing, isCapexName);
+    const byTag = parseExtensionFacts(xml, filing, isCapexName, currency);
     // Solo si hay una única etiqueta de capex en el informe (si hay varias, no se sabe cuál es el total)
     if (byTag.size !== 1) continue;
     const facts = [...byTag.values()][0];

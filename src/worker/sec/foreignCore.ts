@@ -61,14 +61,44 @@ export const IFRS_TO_GAAP: Record<string, string> = {
 const ANNUAL_FORMS: Record<string, string> = { "20-F": "10-K", "20-F/A": "10-K/A", "40-F": "10-K", "40-F/A": "10-K/A" };
 
 /**
- * Cifras del 20-F/40-F (companyfacts o XBRL del propio informe) como cifras us-gaap de un "10-K".
- * Solo unidades en dólares. Devuelve además accn → formulario real.
+ * Extranjeras muy seguidas con cuentas en otra moneda que sí llevan score de salud (casi todo son
+ * porcentajes, que no dependen de la moneda). Lista cerrada: el resto sigue sin nota. Sus cifras van
+ * aparte (sec_meta `score:TICKER`, saveScoreAccounts en foreign.ts) y solo las lee scores.ts: nunca
+ * llegan al DCF, Bogle, los múltiplos ni el Dip Finder.
  */
-export function annualFactsFromForeign(facts: CompanyFacts["facts"]): { gaap: CompanyFacts["facts"]["us-gaap"]; forms: Map<string, string> } {
+export const LOCAL_CURRENCY_SCORE = new Set(["TSM", "ASML", "BABA", "BIDU", "PDD", "SPOT", "ONON", "CNI", "FER", "GDS", "TME", "KOF", "AERO", "LKFT"]);
+
+const REVENUE_TAGS = new Set(["Revenue", "RevenueFromContractsWithCustomers", "Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "ProfitLoss", "NetIncomeLoss", "ProfitLossAttributableToOwnersOfParent"]);
+
+/**
+ * Moneda de las cuentas anuales: la que tiene más ejercicios distintos con ingresos o beneficio (la conversión de
+ * cortesía a dólares de TSMC o Baidu es solo del último año de cada informe; en empate, la que no es el dólar).
+ */
+export function reportingCurrency(facts: CompanyFacts["facts"]): string | null {
+  const n = new Map<string, Set<string>>();
+  const annual = (f: SecFact) => !!ANNUAL_FORMS[f.form] || (f.form.startsWith("6-K") && !!f.start && ts(f.end) - ts(f.start) > 340 * DAY);
+  for (const ns of ["ifrs-full", "us-gaap"])
+    for (const [tag, node] of Object.entries(facts[ns] ?? {})) {
+      if (!REVENUE_TAGS.has(tag)) continue;
+      for (const [unit, list] of Object.entries(node.units || {})) {
+        if (!/^[A-Z]{3}$/.test(unit)) continue;
+        for (const f of list) if (annual(f)) n.set(unit, (n.get(unit) ?? new Set()).add(`${tag}|${f.start}|${f.end}`));
+      }
+    }
+  return [...n].sort((a, b) => b[1].size - a[1].size || Number(a[0] === "USD") - Number(b[0] === "USD"))[0]?.[0] ?? null;
+}
+
+/**
+ * Cifras del 20-F/40-F (companyfacts o XBRL del propio informe) como cifras us-gaap de un "10-K".
+ * Solo las de `currency` (por defecto, dólares), que normalize.ts recibe con la unidad "USD": con otra
+ * moneda, el resultado es para saveScoreAccounts y nada más. Devuelve además accn → formulario real.
+ * `with6K`: también las cifras de los 6-K que traen XBRL (Canadian National: su 40-F no lo trae).
+ */
+export function annualFactsFromForeign(facts: CompanyFacts["facts"], currency = "USD", with6K = false): { gaap: CompanyFacts["facts"]["us-gaap"]; forms: Map<string, string> } {
   const gaap: CompanyFacts["facts"]["us-gaap"] = {};
   const forms = new Map<string, string>();
   const add = (tag: string, unit: string, f: SecFact) => {
-    const form = ANNUAL_FORMS[f.form];
+    const form = ANNUAL_FORMS[f.form] ?? (with6K && f.form.startsWith("6-K") ? (f.start && ts(f.end) - ts(f.start) > 340 * DAY ? "10-K" : "10-Q") : undefined);
     if (!form || typeof f.val !== "number") return;
     // Cifras por acción imposibles (NU 2020: el número de acciones etiquetado como BPA diluido)
     if (unit === "USD/shares" && Math.abs(f.val) > 10000) return;
@@ -78,15 +108,21 @@ export function annualFactsFromForeign(facts: CompanyFacts["facts"]): { gaap: Co
     const list = ((gaap[tag] ||= { units: {} }).units[unit] ||= []);
     if (!list.some((x) => x.start === f.start && x.end === f.end && x.accn === f.accn)) list.push({ ...f, form });
   };
-  const usable = (u: string) => u === "USD" || u === "USD/shares" || u === "shares";
+  const unitOf = (u: string) => (u === currency ? "USD" : u === `${currency}/shares` ? "USD/shares" : u === "shares" ? u : null);
   for (const [tag, node] of Object.entries(facts["ifrs-full"] ?? {})) {
     const to = IFRS_TO_GAAP[tag];
     if (!to) continue;
-    for (const [unit, list] of Object.entries(node.units || {})) if (usable(unit)) for (const f of list) add(to, unit, f);
+    for (const [u, list] of Object.entries(node.units || {})) {
+      const unit = unitOf(u);
+      if (unit) for (const f of list) add(to, unit, f);
+    }
   }
   // 20-F en us-gaap (algunas extranjeras): mismas etiquetas, solo cambia el formulario
   for (const [tag, node] of Object.entries(facts["us-gaap"] ?? {}))
-    for (const [unit, list] of Object.entries(node.units || {})) if (usable(unit)) for (const f of list) add(tag, unit, f);
+    for (const [u, list] of Object.entries(node.units || {})) {
+      const unit = unitOf(u);
+      if (unit) for (const f of list) add(tag, unit, f);
+    }
   return { gaap, forms };
 }
 

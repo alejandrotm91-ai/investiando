@@ -41,6 +41,8 @@ export interface ScoreFlags {
   marginsImproving?: boolean;
   earningsVolatility?: number;
   epsRevisionPositive?: boolean;
+  /** Extranjera con cuentas en otra moneda (TSMC, ASML…): moneda y cierre del último ejercicio, el que se puntúa. */
+  accounts?: { currency: string; period: string };
 }
 
 const num = (v: any): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);

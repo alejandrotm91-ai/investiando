@@ -165,7 +165,8 @@ export async function generateAiPortfolio(body: AiPortfolioRequest, waitUntil?: 
 
   // Universo y ranking
   const rows = (await getServerBenchmarkRows(waitUntil)).filter(
-    (r) => (r.quote?.marketCap ?? 0) > MIN_CAP && (r.quote?.price ?? 0) > 0 && specs.every((s) => !s.require || s.require(r))
+    // Sin las extranjeras que solo tienen score (cuentas en otra moneda)
+    (r) => !r.flags?.accounts && (r.quote?.marketCap ?? 0) > MIN_CAP && (r.quote?.price ?? 0) > 0 && specs.every((s) => !s.require || s.require(r))
   );
   const scores = rankScores(rows, keys);
   const byScore = (a: BenchmarkRow, b: BenchmarkRow) => (scores.get(b.symbol) ?? 0) - (scores.get(a.symbol) ?? 0);

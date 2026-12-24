@@ -575,6 +575,8 @@ Mide si el negocio es bueno, estable y crece, comparado con las empresas de su s
 
 **Comparables**: su sector GICS (`gicsSector`) entre las 300 empresas del universo (`peer` en la referencia); con menos de 6, todo el mercado. Financials se divide en dos grupos: los que prestan o aseguran (`balanceSheetFin`: bancos, aseguradoras, gestoras con balance de aseguradora como KKR y Apollo) y el resto (pagos, bolsas y datos, corredurías, gestoras).
 
+**Extranjeras con cuentas en otra moneda** (TSMC, ASML, Alibaba… lista cerrada `LOCAL_CURRENCY_SCORE`): sus ejercicios del 20-F/40-F en su moneda, sin trimestres (los márgenes, el ROIC y la deuda son del último ejercicio, no de 12 meses). Crecimiento en su moneda. Valoración: PER y PER previsto de Yahoo; EV/EBITDA y flujo libre con la capitalización pasada a la moneda de las cuentas. Se puntúan contra las mismas comparables y no sirven de comparable. Cálculo en `src/worker/sec/scoreAccounts.ts`.
+
 **Referencia** (`GET /api/scores/benchmarks`, `src/worker/scores.ts`): todas las empresas con estados de la SEC en D1 (~420; sin GOOG ni BRK-A), con precio, capitalización y PER de Yahoo y beta de 5 años mensual frente al SPY. Cada 6 h, guardada en `quote_cache` (`SCOREBENCH2`; al cambiar las métricas hay que cambiar la clave). Una empresa de la referencia tiene el mismo score en todas las vistas; una de fuera se mide con sus estados y la misma fórmula (`completeFeatures`). Lo desconocido queda vacío y no cuenta.
 
 **Métricas** (`src/utils/scoreMetrics.ts`; TTM con 4 trimestres seguidos, si no el último ejercicio):

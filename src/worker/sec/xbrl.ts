@@ -67,10 +67,10 @@ export function parseXbrlInstance(xml: string, meta: { accn: string; form: strin
 const STD_PREFIX = new Set(["us-gaap", "dei", "srt", "xbrli", "xbrldi", "link", "xlink", "ix", "iso4217", "country", "ecd", "cyd", "stpr", "naics", "sic", "exch", "currency", "invest", "utr", "xsi", "xs"]);
 
 /**
- * Cifras en dólares, sin dimensiones y con duración, de las etiquetas propias de la empresa cuyo
+ * Cifras en dólares (o en `currency`), sin dimensiones y con duración, de las etiquetas propias de la empresa cuyo
  * nombre cumple `test`. Devuelve las cifras por etiqueta.
  */
-export function parseExtensionFacts(xml: string, meta: { accn: string; form: string; filed: string }, test: (tag: string) => boolean): Map<string, SecFact[]> {
+export function parseExtensionFacts(xml: string, meta: { accn: string; form: string; filed: string }, test: (tag: string) => boolean, currency = "USD"): Map<string, SecFact[]> {
   const { ctx, units } = contextsAndUnits(xml);
   const out = new Map<string, SecFact[]>();
   const factRe = /<([A-Za-z][\w-]*):(\w+)\b([^>]*?)(?:\/>|>([^<]*)<\/\1:\2>)/g;
@@ -78,7 +78,7 @@ export function parseExtensionFacts(xml: string, meta: { accn: string; form: str
     const [, prefix, tag, attrs, raw] = m;
     if (raw === undefined || STD_PREFIX.has(prefix) || !test(tag) || /xsi:nil="true"/.test(attrs)) continue;
     const c = ctx.get(attr(attrs, "contextRef") ?? "");
-    if (!c?.start || units.get(attr(attrs, "unitRef") ?? "") !== "USD") continue;
+    if (!c?.start || units.get(attr(attrs, "unitRef") ?? "") !== currency) continue;
     const val = Number(raw.trim());
     if (!Number.isFinite(val)) continue;
     const list = out.get(tag) ?? [];

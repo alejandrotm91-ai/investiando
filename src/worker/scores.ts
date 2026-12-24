@@ -2,17 +2,20 @@ import { Hono } from "hono";
 import { env as cfEnv } from "cloudflare:workers";
 import type { AppEnv } from "./env";
 import { getYahoo } from "./yahoo";
+import { sparkQuotes } from "./spark";
 import { rememberPayload, recallPayload } from "./quoteCache";
 import { computeScoreMetrics, gicsSector, type ScoreMarket } from "../utils/scoreMetrics";
 import { setScoreBenchmarks, type BenchmarkRow } from "../utils/scoreBenchmarks";
 import { TICKER_CLASSIFICATION } from "../data/tickerClassification";
+import { LOCAL_CURRENCY_SCORE } from "./sec/foreignCore";
+import type { ScoreAccounts } from "./sec/scoreAccounts";
 
 // Referencia del score de salud: las 15 métricas (scoreMetrics.ts) de todas las empresas con estados de
 // la SEC en D1, con precio, capitalización y PER de Yahoo y beta de 5 años de rentabilidades mensuales
 // frente al SPY. El navegador compara cada empresa con las de su sector (engine.ts).
 
 const TTL = 6 * 60 * 60 * 1000;
-const KEY = "SCOREBENCH2"; // cambiarla al cambiar las métricas: la guardada tendría las antiguas
+const KEY = "SCOREBENCH3"; // cambiarla al cambiar las métricas: la guardada tendría las antiguas
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 const SKIP = new Set(["GOOG", "BRK-A"]); // misma empresa que GOOGL / BRK-B
 
@@ -97,10 +100,39 @@ async function betas(tickers: string[]): Promise<Record<string, number>> {
   return out;
 }
 
+/**
+ * PER previsto de una extranjera. Yahoo divide a veces el precio en dólares entre un BPA en la moneda de las
+ * cuentas (Alibaba: 1,4 en lugar de 9,2): si no guarda proporción con el PER actual (de un tercio al triple),
+ * se pasa por el tipo de cambio y, si tampoco, queda sin dato.
+ */
+export function localForwardPe(forward: unknown, trailing: unknown, rate: number | null): number | null {
+  if (typeof forward !== "number" || !(forward > 0)) return null;
+  if (typeof trailing !== "number" || !(trailing > 0)) return null;
+  const ok = (x: number) => x > trailing / 3 && x < trailing * 3;
+  return ok(forward) ? forward : rate && ok(forward * rate) ? forward * rate : null;
+}
+
+interface Company { ticker: string; u: number; a: any[] | string; q: any[] | string; accounts?: { currency: string; period: string } }
+
+/** Extranjeras de LOCAL_CURRENCY_SCORE: cuentas anuales en su moneda (sec/scoreAccounts.ts). Se puntúan, pero no son comparables de nadie. */
+async function localCurrencyCompanies(db: D1Database): Promise<Company[]> {
+  const res = await db.prepare("SELECT key, value FROM sec_meta WHERE key >= 'score:' AND key < 'score;'").all<{ key: string; value: string }>();
+  return (res.results ?? []).flatMap(({ key, value }) => {
+    const ticker = key.slice("score:".length);
+    if (!LOCAL_CURRENCY_SCORE.has(ticker)) return [];
+    const s = JSON.parse(value) as ScoreAccounts;
+    return [{ ticker, u: 0, a: s.annual, q: [], accounts: { currency: s.currency, period: s.period } }];
+  });
+}
+
 async function build(db: D1Database): Promise<void> {
-  const res = await db.prepare(SQL).all<{ ticker: string; u: number; a: string; q: string }>();
-  const comp = (res.results ?? []).filter((r) => !SKIP.has(r.ticker));
+  const [res, local] = await Promise.all([db.prepare(SQL).all<{ ticker: string; u: number; a: string; q: string }>(), localCurrencyCompanies(db).catch(() => [])]);
+  const own = new Set(local.map((r) => r.ticker));
+  const comp: Company[] = [...(res.results ?? []).filter((r) => !SKIP.has(r.ticker) && !own.has(r.ticker)), ...local];
   const tickers = comp.map((r) => r.ticker);
+  // Cambio de esas monedas (unidades por dólar): la capitalización de Yahoo está en dólares
+  const fx = [...new Set(local.map((r) => r.accounts!.currency))].filter((c) => c !== "USD").map((c) => `${c}=X`);
+  const fxQuotes = fx.length ? await sparkQuotes(fx, "5d") : {};
 
   // Precio, capitalización y PER (Yahoo, grupos de 100)
   const quotes: Record<string, any> = {};
@@ -117,19 +149,24 @@ async function build(db: D1Database): Promise<void> {
   );
   const beta = await betas(tickers);
 
+  const rowsOf = (x: any[] | string) => (typeof x === "string" ? JSON.parse(x || "[]") : x ?? []);
   const rows: BenchmarkRow[] = comp.map((r) => {
     const q = quotes[r.ticker];
     const cls = TICKER_CLASSIFICATION[r.ticker] || TICKER_CLASSIFICATION[r.ticker.replace("-", ".")];
+    const cur = r.accounts?.currency ?? "USD";
+    // Con las cuentas en otra moneda, la capitalización se pasa a ella; sin cambio, EV/EBITDA y flujo libre quedan sin dato
+    const rate = cur === "USD" ? 1 : (fxQuotes[`${cur}=X`]?.regularMarketPrice ?? null);
     const market: ScoreMarket = {
       sector: cls?.sector ?? null,
       subsector: cls?.subsector ?? null,
       price: q?.regularMarketPrice ?? null,
-      marketCap: q?.marketCap ?? null,
+      marketCap: q?.marketCap && rate ? q.marketCap * rate : null,
       trailingPE: q?.trailingPE ?? null,
-      forwardPE: q?.forwardPE ?? null,
+      forwardPE: r.accounts ? localForwardPe(q?.forwardPE, q?.trailingPE, rate) : (q?.forwardPE ?? null),
       beta: beta[r.ticker] ?? null,
     };
-    const { metrics, flags } = computeScoreMetrics(JSON.parse(r.a || "[]"), JSON.parse(r.q || "[]"), market);
+    const { metrics, flags } = computeScoreMetrics(rowsOf(r.a), rowsOf(r.q), market);
+    if (r.accounts) flags.accounts = r.accounts;
     const divYield = typeof q?.trailingAnnualDividendYield === "number" ? Number((q.trailingAnnualDividendYield * 100).toFixed(2)) : null;
     return {
       symbol: r.ticker,

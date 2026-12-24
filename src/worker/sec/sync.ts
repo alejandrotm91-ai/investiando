@@ -15,6 +15,7 @@ import { fillExtensionCapex } from "./capex";
 import { fillClassEps } from "./classEps";
 import { SEC_UNIVERSE } from "./universe";
 import { foreignCompanyFacts, isForeignFiler } from "./foreign";
+import { LOCAL_CURRENCY_SCORE } from "./foreignCore";
 import { hit } from "../security/rateLimit";
 
 export interface SecFinancials {
@@ -217,6 +218,7 @@ export async function syncCompany(db: D1Database, ticker: string, ua?: string): 
   const id = await resolveCik(db, t, ua);
   if (!id) throw new Error(`${t}: no figura en EDGAR`);
   const inUniverse = SEC_UNIVERSE.some((u) => u.ticker === t) ? 1 : 0;
+  let notUsd = false;
   try {
     const ciks = [id.cik, ...(PREV_CIKS.get(t) ?? [])];
     const all = (await Promise.all(ciks.map((c) => fetchFacts(c, ua)))).filter((x): x is CompanyFacts => !!x);
@@ -259,7 +261,8 @@ export async function syncCompany(db: D1Database, ticker: string, ua?: string): 
       });
       if (classEps.result) ({ annual, quarterly } = classEps.result);
     }
-    if (annual.length === 0 && quarterly.length === 0) throw new Error(`${t}: sin 10-K/10-Q normalizables${foreignForms ? " (empresa extranjera: su 20-F/40-F no está en dólares)" : ""}`);
+    notUsd = LOCAL_CURRENCY_SCORE.has(t) && annual.length === 0 && quarterly.length === 0;
+    if (annual.length === 0 && quarterly.length === 0) throw new Error(`${t}: sin 10-K/10-Q normalizables${foreignForms ? (LOCAL_CURRENCY_SCORE.has(t) ? " (empresa extranjera: solo score de salud)" : " (empresa extranjera: su 20-F/40-F no está en dólares)") : ""}`);
     const latest = [...annual, ...quarterly].sort((a, b) => (b.filed || "").localeCompare(a.filed || ""))[0];
     const lastPeriod = [quarterly[0]?.date, annual[0]?.date].filter(Boolean).sort().pop() ?? null;
     const now = Date.now();
@@ -286,6 +289,8 @@ export async function syncCompany(db: D1Database, ticker: string, ua?: string): 
       )
       .bind(t, id.cik, id.name, inUniverse, Date.now(), String(e?.message || e).slice(0, 500))
       .run();
+    // Cuentas en otra moneda: fuera lo guardado antes de comprobarlo (Baidu: la conversión de cortesía a dólares)
+    if (notUsd) await db.prepare("UPDATE sec_companies SET annual = NULL, quarterly = NULL WHERE ticker = ? AND annual IS NOT NULL").bind(t).run();
     throw e;
   }
 }

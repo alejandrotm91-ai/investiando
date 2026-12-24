@@ -158,7 +158,7 @@ export default function ScoreExplain({ row, target, onTarget, onClose, onOpen, l
       {target === "health"
         ? <HealthBreakdown row={row} data={data} fund={fund} es={es} language={language} onTarget={onTarget} />
         : data && <Metrics items={data.factors[target]} factor={target} raw={row.raw} es={es} language={language} />}
-      <Notes data={data} fund={fund} target={target} es={es} />
+      <Notes data={data} fund={fund} accounts={fund ? undefined : row.raw.accounts} target={target} es={es} />
     </div>
   );
 
@@ -351,7 +351,19 @@ function Metrics({ items, factor, raw, es, language }: { items: MetricExplanatio
   );
 }
 
-function Notes({ data, fund, target, es }: { data: ScoreExplanation | null; fund: boolean; target: ExplainTarget; es: boolean }) {
+/** Moneda y ejercicio de las cuentas, en las extranjeras que se puntúan con las suyas (TSMC, ASML…). */
+function accountsNote(a: { currency: string; period: string }, es: boolean): string {
+  let currency = a.currency;
+  try {
+    currency = new Intl.DisplayNames([es ? "es" : "en"], { type: "currency" }).of(a.currency) ?? a.currency;
+  } catch { /* se queda el código */ }
+  const end = new Date(`${a.period}T00:00:00Z`).toLocaleDateString(es ? "es-ES" : "en-US", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+  return es
+    ? `Empresa extranjera: la nota usa su informe anual (ejercicio cerrado el ${end}). Moneda de sus cuentas: ${currency} (${a.currency}). Las demás empresas usan los últimos 12 meses.`
+    : `Foreign company: the score uses its annual report (fiscal year ended ${end}). Accounts currency: ${currency} (${a.currency}). Other companies use the last 12 months.`;
+}
+
+function Notes({ data, fund, accounts, target, es }: { data: ScoreExplanation | null; fund: boolean; accounts?: { currency: string; period: string }; target: ExplainTarget; es: boolean }) {
   const asOf = getScoreBenchmarkAsOf();
   const date = asOf && !Number.isNaN(Date.parse(asOf)) ? new Date(asOf).toLocaleDateString(es ? "es-ES" : "en-US", { day: "numeric", month: "short", year: "numeric" }) : null;
   return (
@@ -366,6 +378,7 @@ function Notes({ data, fund, target, es }: { data: ScoreExplanation | null; fund
             : "Each figure gets a score from 0 to 100 depending on how many it beats, and the score is their average by weight: 50 is the company in the middle.")}
         </p>
       )}
+      {accounts && <p>{accountsNote(accounts, es)}</p>}
       <p>
         {es ? "El score compara negocios; no predice lo que hará la acción." : "The score compares businesses; it does not predict what the stock will do."}
         {!fund && (es ? ` Datos: informes a la SEC y precios de Yahoo${date ? `, ${date}` : ""}.` : ` Data: SEC filings and Yahoo prices${date ? `, ${date}` : ""}.`)}
