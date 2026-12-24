@@ -249,7 +249,6 @@ export const SP500_SECTORS_TOP20: Record<string, {
       { symbol: "NEM", name: "Newmont Corporation" },
       { symbol: "CTVA", name: "Corteva, Inc." },
       { symbol: "DOW", name: "Dow Inc." },
-      { symbol: "DD", name: "DuPont de Nemours, Inc." },
       { symbol: "PPG", name: "PPG Industries, Inc." },
       { symbol: "ALB", name: "Albemarle Corporation" },
       { symbol: "NUE", name: "Nucor Corporation" },

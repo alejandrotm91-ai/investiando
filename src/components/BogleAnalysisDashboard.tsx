@@ -34,7 +34,7 @@ import {
   Award,
   FileSpreadsheet
 } from "lucide-react";
-import { TICKER_CLASSIFICATION } from "../data/tickerClassification";
+import { classificationOf } from "../data/tickerClassification";
 import ThreeStatementModel from "./ThreeStatementModel";
 
 interface BogleAnalysisDashboardProps {
@@ -150,8 +150,8 @@ export default function BogleAnalysisDashboard({
           const sym = pos.ticker.toUpperCase();
           const finData = fins[pos.ticker] || fins[sym] || fins[pos.ticker.replace(/\./g, "-")] || null;
           const inputs = buildBogleInputs(pos.ticker, sData, finData, pos.price || null);
-          if (!inputs.sector) inputs.sector = TICKER_CLASSIFICATION[sym]?.sector || "";
-          if (!inputs.industry) inputs.industry = TICKER_CLASSIFICATION[sym]?.subsector || "";
+          if (!inputs.sector) inputs.sector = classificationOf(sym)?.sector || "";
+          if (!inputs.industry) inputs.industry = classificationOf(sym)?.subsector || "";
           if (!sData?.name && pos.name) inputs.name = pos.name;
           map[pos.ticker] = inputs;
         });

@@ -12,14 +12,14 @@ export const SECTOR_MAP_TICKERS: Record<string, string[]> = {
   XLK: ["NVDA", "AAPL", "MSFT", "AVGO", "ORCL", "AMD", "PLTR", "CSCO", "IBM", "CRM", "MU", "LRCX", "AMAT", "INTU", "NOW", "TXN", "QCOM", "KLAC", "APH", "ADI", "ANET", "INTC", "ACN", "PANW", "CRWD", "ADBE", "SNPS", "CDNS", "DELL", "MSI"],
   XLF: ["BRK-B", "JPM", "V", "MA", "BAC", "WFC", "GS", "MS", "C", "AXP", "SCHW", "SPGI", "BLK", "PGR", "COF", "BX", "CB", "MRSH", "ICE", "CME", "KKR", "PNC", "USB", "AON", "MCO", "PYPL", "BNY", "APO", "TRV", "AJG"],
   XLY: ["AMZN", "TSLA", "HD", "MCD", "BKNG", "TJX", "LOW", "SBUX", "NKE", "ORLY", "ABNB", "MAR", "AZO", "CMG", "GM", "HLT", "RCL", "DASH", "ROST", "F", "DHI", "YUM", "EBAY", "LULU", "TSCO", "CCL", "EXPE", "GRMN", "LEN", "PHM"],
-  XLC: ["META", "GOOGL", "NFLX", "TMUS", "DIS", "T", "VZ", "CMCSA", "TTWO", "CHTR", "OMC", "LYV", "FOXA", "NWSA", "TKO", "MTCH"],
+  XLC: ["META", "GOOGL", "NFLX", "APP", "TMUS", "DIS", "T", "VZ", "CMCSA", "TTWO", "CHTR", "OMC", "LYV", "FOXA", "NWSA", "TKO", "MTCH"],
   XLV: ["LLY", "JNJ", "ABBV", "UNH", "MRK", "ABT", "TMO", "ISRG", "AMGN", "BSX", "PFE", "DHR", "GILD", "SYK", "VRTX", "MDT", "BMY", "CVS", "CI", "ELV", "MCK", "HCA", "ZTS", "REGN", "BDX", "COR", "EW", "IDXX"],
-  XLI: ["GE", "CAT", "RTX", "UBER", "HON", "UNP", "ETN", "BA", "DE", "GEV", "LMT", "PH", "TT", "ADP", "WM", "MMM", "GD", "NOC", "UPS", "CTAS", "TDG", "EMR", "ITW", "CSX", "HWM", "JCI", "NSC", "FDX", "PWR", "CARR"],
+  XLI: ["GE", "CAT", "RTX", "UBER", "HON", "UNP", "ETN", "BA", "DE", "GEV", "LMT", "PH", "TT", "ADP", "WM", "MMM", "GD", "NOC", "UPS", "CTAS", "TDG", "EMR", "ITW", "CSX", "HWM", "JCI", "NSC", "FDX", "PWR", "CARR", "DD"],
   XLP: ["WMT", "COST", "PG", "KO", "PM", "PEP", "MO", "MDLZ", "CL", "MNST", "TGT", "KMB", "KDP", "KR", "SYY", "GIS", "HSY", "STZ", "ADM", "KHC", "DG", "EL", "CHD", "DLTR"],
   XLE: ["XOM", "CVX", "COP", "EOG", "WMB", "KMI", "SLB", "PSX", "MPC", "OKE", "VLO", "OXY", "BKR", "FANG", "EQT", "TRGP", "DVN", "HAL", "EXE", "TPL", "APA"],
   XLU: ["NEE", "SO", "DUK", "CEG", "VST", "AEP", "SRE", "D", "EXC", "XEL", "PEG", "ETR", "PCG", "ED", "WEC", "NRG", "DTE", "AEE", "PPL", "EIX", "ES", "CNP", "FE", "ATO", "AWK"],
   XLRE: ["PLD", "AMT", "WELL", "EQIX", "SPG", "DLR", "O", "PSA", "CCI", "CBRE", "VICI", "CSGP", "EXR", "VTR", "IRM", "SBAC", "WY", "INVH", "ESS", "MAA", "KIM", "ARE"],
-  XLB: ["LIN", "SHW", "ECL", "APD", "NEM", "FCX", "CTVA", "VMC", "MLM", "DD", "NUE", "PPG", "IFF", "SW", "DOW", "LYB", "PKG", "IP", "BALL", "STLD", "AMCR", "AVY", "CF", "MOS", "ALB"],
+  XLB: ["LIN", "SHW", "ECL", "APD", "NEM", "FCX", "CTVA", "VMC", "MLM", "NUE", "PPG", "IFF", "SW", "DOW", "LYB", "PKG", "IP", "BALL", "STLD", "AMCR", "AVY", "CF", "MOS", "ALB"],
 };
 
 type Tf = "1D" | "1W" | "1M" | "YTD" | "1Y";

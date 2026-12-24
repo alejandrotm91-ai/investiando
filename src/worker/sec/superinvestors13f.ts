@@ -9,7 +9,7 @@ import { secFetch, cik10, fetchBudgetLeft, useFetchBudget, BudgetExhausted } fro
 import { parseInfoTable, parseCover, aggregatePositions, activityOf, titleCase, periodLabel, filingLabel, type F13Row, type F13Position } from "./thirteenF";
 import { CUSIP_SEED } from "./cusipSeed";
 import { normName } from "../nport";
-import { TICKER_CLASSIFICATION } from "../../data/tickerClassification";
+import { classificationOf } from "../../data/tickerClassification";
 import { applySuperinvestorUpdates, type SuperinvestorHolding, type SuperinvestorMeta } from "../../data/superinvestors";
 
 // Clave de src/data/superinvestors → CIK de quien presenta el 13F. Pershing Square presenta desde el
@@ -279,7 +279,7 @@ export async function latest13F(db: D1Database): Promise<Record<string, Investor
         continue;
       }
       const price = p.s > 0 ? +(p.v / p.s).toFixed(2) : 0;
-      const cls = TICKER_CLASSIFICATION[ticker] || TICKER_CLASSIFICATION[ticker.replace(/\./g, "-")];
+      const cls = classificationOf(ticker);
       holdings.push({
         ticker,
         company,
@@ -288,7 +288,7 @@ export async function latest13F(db: D1Database): Promise<Record<string, Investor
         reportedPrice: price,
         valueM: +(p.v / 1e6).toFixed(2),
         portfolioWeight: +((p.v / total) * 100).toFixed(3),
-        sector: seed?.[2] || cls?.sector || "",
+        sector: cls?.sector || seed?.[2] || "",
         activity: prev ? activityOf(prevPos.get(p.c), p) : undefined,
       } as SuperinvestorHolding);
     }

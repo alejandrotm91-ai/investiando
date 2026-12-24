@@ -23,7 +23,7 @@ import { pct, toneOf } from "./mobile/Lists";
 import PositionDetail from "./PositionDetail";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, LineChart, Line, ReferenceLine, BarChart, Bar, Cell } from "recharts";
 
-import { TICKER_CLASSIFICATION, SECTOR_SUBSECTORS } from "../data/tickerClassification";
+import { TICKER_CLASSIFICATION, SECTOR_SUBSECTORS, classificationOf } from "../data/tickerClassification";
 export { TICKER_CLASSIFICATION, SECTOR_SUBSECTORS };
 
 /** Importe corto para los ejes: $320k, $2.4M, $310B. */
@@ -138,9 +138,8 @@ export const OTHER_SECTOR = "Other";
 export const getTickerSector = (ticker: string, isCash: boolean): string => {
   if (isCash) return "Cash / USD";
   const upper = ticker.toUpperCase();
-  if (TICKER_CLASSIFICATION[upper]) {
-    return TICKER_CLASSIFICATION[upper].sector;
-  }
+  const cls = classificationOf(upper);
+  if (cls) return cls.sector;
   const live = liveProfiles.get(upper);
   if (live?.sector) return YAHOO_SECTOR[live.sector] ?? live.sector;
   return OTHER_SECTOR;
@@ -149,11 +148,8 @@ export const getTickerSector = (ticker: string, isCash: boolean): string => {
 export const getTickerSubsector = (ticker: string, isCash: boolean, language: "EN" | "ES" = "ES"): string => {
   if (isCash) return language === "EN" ? "Cash" : "Efectivo";
   const upper = ticker.toUpperCase();
-  if (TICKER_CLASSIFICATION[upper]) {
-    return language === "EN"
-      ? (TICKER_CLASSIFICATION[upper].subsector || TICKER_CLASSIFICATION[upper].subsector_es)
-      : (TICKER_CLASSIFICATION[upper].subsector_es || TICKER_CLASSIFICATION[upper].subsector);
-  }
+  const cls = classificationOf(upper);
+  if (cls) return language === "EN" ? cls.subsector || cls.subsector_es || "" : cls.subsector_es || cls.subsector;
   // Industria de Yahoo (en inglés) si la hay; si no, "Otros"
   const live = liveProfiles.get(upper);
   if (live?.industry) return live.industry;

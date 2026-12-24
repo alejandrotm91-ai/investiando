@@ -201,7 +201,7 @@ export const SECTOR_TOP_HOLDINGS: Record<string, SectorHoldingsConfig> = {
     etfTicker: "XLB",
     nameEN: "Materials",
     nameES: "Materiales",
-    totalTop10Weight: 65.6,
+    totalTop10Weight: 62.0,
     holdings: [
       { symbol: "LIN", name: "Linde plc", weight: 18.6, price: 442.50, returns: { "1D": 0.42, "1W": -0.20, "1M": 0.60, "YTD": 5.40, "1Y": 12.80 } },
       { symbol: "SHW", name: "Sherwin-Williams Co.", weight: 7.9, price: 358.40, returns: { "1D": 0.55, "1W": 0.10, "1M": 0.90, "YTD": 6.20, "1Y": 14.20 } },
@@ -212,7 +212,6 @@ export const SECTOR_TOP_HOLDINGS: Record<string, SectorHoldingsConfig> = {
       { symbol: "CTVA", name: "Corteva, Inc.", weight: 4.5, price: 56.80, returns: { "1D": 0.18, "1W": -0.40, "1M": 0.20, "YTD": 3.40, "1Y": 7.60 } },
       { symbol: "DOW", name: "Dow Inc.", weight: 4.3, price: 52.40, returns: { "1D": -0.32, "1W": -0.90, "1M": -0.60, "YTD": 2.10, "1Y": 5.40 } },
       { symbol: "PPG", name: "PPG Industries, Inc.", weight: 3.9, price: 134.20, returns: { "1D": 0.20, "1W": -0.25, "1M": 0.50, "YTD": 3.90, "1Y": 8.50 } },
-      { symbol: "DD", name: "DuPont de Nemours", weight: 3.6, price: 82.60, returns: { "1D": 0.15, "1W": -0.35, "1M": 0.30, "YTD": 3.20, "1Y": 7.20 } },
     ]
   },
   XLU: {

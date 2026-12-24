@@ -15,7 +15,7 @@ import { getSecFinancials, secForModels, normTicker } from "./sec/sync";
 import { sparkQuotes, type SparkQuote } from "./spark";
 import { latest13F } from "./sec/superinvestors13f";
 import { SUPERINVESTORS } from "../data/superinvestors";
-import { TICKER_CLASSIFICATION } from "../data/tickerClassification";
+import { classificationOf } from "../data/tickerClassification";
 import { gicsSector } from "../utils/scoreMetrics";
 import { DIP_BASE_VERSION, computeDipBase, scoreDip, liveStats, type ChartInput, type DipBase, type DipRow } from "./dipCore";
 import { SEC_UNIVERSE } from "./sec/universe";
@@ -44,7 +44,7 @@ async function fetchMonthlyChart(ticker: string): Promise<ChartInput | null> {
   };
 }
 
-const classOf = (t: string) => TICKER_CLASSIFICATION[t] || TICKER_CLASSIFICATION[t.replace(/-/g, ".")];
+const classOf = classificationOf;
 
 /** Calcula y guarda la base de una empresa. */
 export async function buildDipBase(db: D1Database, ticker: string): Promise<{ base: DipBase | null; error?: string }> {
@@ -200,11 +200,10 @@ async function computeRows(db: D1Database, tickers: string[], bases: Map<string,
   for (const t of tickers) {
     let b = bases.get(t)?.base;
     if (!b) continue;
-    // Bases calculadas antes de que su ticker tuviera clasificación
-    if (!b.sector) {
-      const s = gicsSector(classOf(t)?.sector);
-      if (s) b = { ...b, sector: s };
-    }
+    // Manda la clasificación actual: la base puede ser anterior a una corrección del sector
+    const cls = classOf(t);
+    const s = gicsSector(cls?.sector);
+    if (cls && s && (s !== b.sector || cls.subsector !== b.subsector)) b = { ...b, sector: s, subsector: cls.subsector };
     const q = prices.get(t);
     const price = q?.regularMarketPrice ?? b.priceAt ?? 0;
     if (!(price > 0)) continue;

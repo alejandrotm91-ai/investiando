@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import type { AppEnv } from "./env";
 import { rememberPayload, recallPayload } from "./quoteCache";
-import { TICKER_CLASSIFICATION } from "../data/tickerClassification";
+import { classificationOf } from "../data/tickerClassification";
 import { gicsSector } from "../utils/scoreMetrics";
 
 // Calendario de resultados de todo el mercado de EE. UU. (pestaña Earnings).
@@ -214,7 +214,7 @@ async function nasdaqSectors(waitUntil?: (p: Promise<unknown>) => void): Promise
 }
 
 function sectorOf(ticker: string, nq: Record<string, string>): string | null {
-  const fixed = TICKER_CLASSIFICATION[ticker]?.sector;
+  const fixed = classificationOf(ticker)?.sector;
   return gicsSector(fixed) ?? nq[ticker] ?? null;
 }
 

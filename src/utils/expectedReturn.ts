@@ -8,7 +8,7 @@
 // Sin datos: null (la posición no cuenta en la media).
 
 import { buildBogleInputs, computeBogle, defaultHurdle } from "./bogleEngine";
-import { TICKER_CLASSIFICATION } from "../data/tickerClassification";
+import { classificationOf } from "../data/tickerClassification";
 
 export type ReturnSource = "bogle" | "history";
 export interface ExpectedReturn {
@@ -41,8 +41,8 @@ export function expectedAnnualReturn(ticker: string, fin: any, stock: any, point
     try {
       const inputs = buildBogleInputs(sym, stock, fin, price ?? stock?.price ?? null);
       // Igual que la pestaña Analysis: sector de la clasificación si Yahoo no lo da (perfil cíclico/REIT)
-      if (!inputs.sector) inputs.sector = TICKER_CLASSIFICATION[sym]?.sector || "";
-      if (!inputs.industry) inputs.industry = TICKER_CLASSIFICATION[sym]?.subsector || "";
+      if (!inputs.sector) inputs.sector = classificationOf(sym)?.sector || "";
+      if (!inputs.industry) inputs.industry = classificationOf(sym)?.subsector || "";
       const res = computeBogle(inputs, { horizon: 5, hurdle: defaultHurdle(inputs.beta) });
       if (res && Number.isFinite(res.base.retorno_total)) return { rate: res.base.retorno_total, source: "bogle" };
     } catch {
