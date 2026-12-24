@@ -184,10 +184,12 @@ async function build(db: D1Database): Promise<void> {
     cache.at = Date.now() - TTL + 15 * 60 * 1000;
     return;
   }
-  cache = { rows, asOf, at: Date.now() };
+  // Sin una anterior con la que quedarse, se usa la que hay, pero también se reintenta en 15 minutos
+  const quoted = Object.keys(quotes).length > tickers.length / 2;
+  cache = { rows, asOf, at: quoted ? Date.now() : Date.now() - TTL + 15 * 60 * 1000 };
   setScoreBenchmarks(rows, asOf);
   // Solo se guarda si la mayoría tiene cotización (si Yahoo falla, se sigue sirviendo lo guardado)
-  if (Object.keys(quotes).length > tickers.length / 2) await rememberPayload(KEY, { rows, asOf }, 60 * 60 * 1000).catch(() => {});
+  if (quoted) await rememberPayload(KEY, { rows, asOf }, 60 * 60 * 1000).catch(() => {});
 }
 
 function refreshOnce(db: D1Database) {
