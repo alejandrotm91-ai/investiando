@@ -95,8 +95,8 @@ export const WALKTHROUGH_STEPS: WalkthroughStep[] = [
       ES: "Pestaña: Valoración",
     },
     description: {
-      EN: "Key valuation multiples (P/E, Forward P/E, PEG, EV/EBITDA, P/B) and intrinsic Fair Value calculated via 10-year DCF.",
-      ES: "Múltiplos clave (PER, PER previsto, PEG, EV/EBITDA, P/VC) y valor intrínseco por descuento de flujos (DCF) a 10 años.",
+      EN: "Key valuation multiples (P/E, Forward P/E, PEG, EV/EBITDA, P/B) and an intrinsic value that averages several methods, DCF included.",
+      ES: "Múltiplos clave (PER, PER previsto, PEG, EV/EBITDA, P/VC) y un valor intrínseco que promedia varios métodos, entre ellos el DCF.",
     },
     badge: {
       EN: "4. Valuation",
@@ -162,12 +162,12 @@ export const WALKTHROUGH_STEPS: WalkthroughStep[] = [
     id: "stock-research",
     targetSelector: ".dk-search, #stock-search-input-field, #stock-explorer-container",
     title: {
-      EN: "Stock Research & DCF Engine",
+      EN: "Stock Research & Valuation",
       ES: "Buscador y Análisis de Acciones",
     },
     description: {
-      EN: "Search any public stock to audit financial statements, Bogle compounder metrics, and calculate intrinsic DCF value.",
-      ES: "Analiza cualquier ticker global: estados contables, métricas Bogle y cálculo de valor intrínseco con la calculadora DCF.",
+      EN: "Search any public stock to audit financial statements, Bogle compounder metrics, and see its intrinsic value.",
+      ES: "Analiza cualquier ticker global: estados contables, métricas Bogle y su valor intrínseco.",
     },
     badge: {
       EN: "8. Research",

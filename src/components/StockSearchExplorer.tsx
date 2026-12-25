@@ -2408,13 +2408,13 @@ export default function StockSearchExplorer({
 
           {/* 8. VALUATION: múltiplos (y valor razonable), modelo de 3 estados y DCF, o motores de retorno */}
           {activeSubTab === "valuation" && stockData && (
-            <ProGate language={language} theme={theme} feature="valuation" title={language === "EN" ? `Valuation of ${stockData.symbol}: multiples, fair value, DCF and Bogle engines` : `Valoración de ${stockData.symbol}: múltiplos, valor razonable, DCF y motores de Bogle`}>
+            <ProGate language={language} theme={theme} feature="valuation" title={language === "EN" ? `Valuation of ${stockData.symbol}: multiples, intrinsic value and Bogle engines` : `Valoración de ${stockData.symbol}: múltiplos, valor intrínseco y motores de Bogle`}>
             <div className="space-y-6">
               <div className="flex justify-center">
                 <div data-toggle className="flex flex-wrap justify-center max-md:justify-start max-md:w-full bg-theme-input border border-theme-border rounded-xl p-0.5">
                   {([
                     { id: "multiples", label: language === "EN" ? "Multiples" : "Múltiplos", icon: Gauge },
-                    { id: "threestatements", label: language === "EN" ? "Intrinsic value (DCF)" : "Valor intrínseco (DCF)", icon: FileSpreadsheet },
+                    { id: "threestatements", label: language === "EN" ? "Intrinsic value" : "Valor intrínseco", icon: FileSpreadsheet },
                     { id: "bogle", label: language === "EN" ? "Engines of Return" : "Motores de Retorno", icon: BarChart3 },
                   ] as const).map((v) => {
                     const Icon = v.icon;

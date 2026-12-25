@@ -1,5 +1,7 @@
 // Textos (ES/EN) y formatos de la pantalla del DCF. El motor (utils/threeStatementModel.ts) solo da códigos y cifras.
-import type { DCFFlag, DcfBlock, DcfModel, DcfScenarioId } from "../../utils/threeStatementModel";
+import type { DCFFlag, DcfBlock, DcfScenarioId } from "../../utils/threeStatementModel";
+import type { IntrinsicValue } from "../../utils/intrinsicValue";
+import { methodName, methodWhy, skipWhy } from "./methodText";
 
 export const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFinite(v);
 /** Por acción: con céntimos hasta 1.000 $. */
@@ -33,8 +35,8 @@ export function localizePeriod(label: string, es: boolean): string {
 export function blockText(b: DcfBlock, t: string, es: boolean): { title: string; text: string } {
   const T: Record<DcfBlock, [string, string, string, string]> = {
     financial: [
-      `Un DCF no sirve para ${t}`, "En un banco, una aseguradora o una gestora el dinero de los clientes pasa por el balance: no se puede separar la deuda del negocio ni medir su caja libre. Se valoran mejor por múltiplos (PER y precio sobre valor contable) o con los tres motores de rentabilidad.",
-      `A DCF doesn't work for ${t}`, "At a bank, insurer or asset manager, customers' money runs through the balance sheet, so debt can't be separated from the business and free cash flow has no meaning. Multiples (P/E and price-to-book) or the three engines of return fit better."],
+      `Faltan datos para valorar ${t}`, "Un banco, una aseguradora o una gestora se valora por el beneficio que puede repartir, y no lo tiene en los últimos 12 meses.",
+      `Not enough data to value ${t}`, "A bank, insurer or asset manager is valued on the profit it can pay out, and it had none in the last 12 months."],
     reit: [
       `Un DCF no sirve para ${t}`, "En las inmobiliarias la amortización contable no refleja el valor de los edificios y la inversión depende de lo que compran y venden cada año. Se valoran por FFO y por dividendo.",
       `A DCF doesn't work for ${t}`, "In real estate, depreciation says little about what the buildings are worth, and investment depends on what is bought and sold each year. FFO and dividend yield fit better."],
@@ -52,9 +54,12 @@ export function blockText(b: DcfBlock, t: string, es: boolean): { title: string;
     debt_exceeds: [
       `La deuda de ${t} supera lo que valen sus flujos`, "Con estos supuestos, la caja que generaría no alcanza para pagar lo que debe, así que no queda valor para el accionista. No significa que valga cero: significa que el resultado depende casi por completo de que mejore. Prueba otros supuestos abajo.",
       `${t}'s debt is larger than its cash flows are worth`, "With these assumptions the cash it would generate doesn't cover what it owes, leaving nothing for shareholders. That doesn't mean it is worth zero; it means the result depends almost entirely on things improving. Try other assumptions below."],
+    burns_capital: [
+      `${t} necesita más capital del que genera`, "Con estos supuestos tendría que retener más de lo que gana, así que no quedaría nada que repartir. Prueba con un crecimiento menor o una rentabilidad mayor.",
+      `${t} needs more capital than it generates`, "With these assumptions it would have to retain more than it earns, leaving nothing to pay out. Try lower growth or a higher return."],
     foreign: [
-      `Sin DCF para ${t}`, "Publica sus cuentas en otra moneda, y mezclarlas con el precio en dólares daría una cifra falsa.",
-      `No DCF for ${t}`, "It reports in another currency, and mixing that with a dollar price would give a false figure."],
+      `Sin valor intrínseco para ${t}`, "Publica sus cuentas en otra moneda, y mezclarlas con el precio en dólares daría una cifra falsa.",
+      `No intrinsic value for ${t}`, "It reports in another currency, and mixing that with a dollar price would give a false figure."],
   };
   const [a, x, c, d] = T[b];
   return es ? { title: a, text: x } : { title: c, text: d };
@@ -74,6 +79,8 @@ export function flagText(f: DCFFlag, es: boolean): string {
     case "acquisition": return es ? "Compró otra empresa hace poco. El salto de ventas no se repetirá, así que el crecimiento sale de los años anteriores." : "It bought another company recently. That jump in sales won't repeat, so growth comes from earlier years.";
     case "leverage": return es ? "Tiene mucha deuda para lo que vale el negocio: un cambio pequeño en los supuestos mueve mucho el valor por acción." : "It carries a lot of debt for what the business is worth: small changes in the assumptions move the value per share a lot.";
     case "wacc_capped": return es ? `La rentabilidad exigida calculada era del ${n("raw")}; se usa el ${n("used")} para no salir de lo razonable (7-14%).` : `The required return came out at ${n("raw")}; ${n("used")} is used to stay in a sensible range (7-14%).`;
+    case "ke_capped": return es ? `La rentabilidad exigida calculada era del ${n("raw")}; se usa el ${n("used")} para no salir de lo razonable (8-14%).` : `The required return came out at ${n("raw")}; ${n("used")} is used to stay in a sensible range (8-14%).`;
+    case "return_reset": return es ? `Hoy gana un ${n("now")} sobre su capital, lejos de lo habitual. El modelo lo lleva al ${n("target")} en cinco años.` : `It earns ${n("now")} on its capital today, far from its usual level. The model moves it to ${n("target")} over five years.`;
     case "beta_missing": return es ? "Sin beta publicada: se le supone el riesgo medio del mercado." : "No published beta: average market risk is assumed.";
     case "beta_odd": return es ? `Su beta (${(v.b ?? 0).toFixed(2)}) es poco habitual. Se acerca a la media: ${(v.a ?? 0).toFixed(2)}.` : `Its beta (${(v.b ?? 0).toFixed(2)}) is unusual. It is pulled towards the average: ${(v.a ?? 0).toFixed(2)}.`;
     case "terminal_multiple": return es ? `Equivale a venderla en el año 10 a ${(v.x ?? 0).toFixed(0)} veces su EBITDA: es optimista.` : `It amounts to selling it in year 10 at ${(v.x ?? 0).toFixed(0)}× EBITDA: that is optimistic.`;
@@ -86,38 +93,54 @@ export function flagText(f: DCFFlag, es: boolean): string {
   }
 }
 
-/** Memoria de cálculo en texto, para copiar y pegar. */
-export function memoText(t: string, m: DcfModel, s: DcfScenarioId, es: boolean): string {
-  const v = m.valuation!, c = m.calibration!, a = m.assumptions!, k = m.anchor!;
-  const L = (x: string, y: string) => (es ? x : y);
+/** Memoria de cálculo en texto, para copiar y pegar: los métodos, la media y el detalle del DCF. */
+export function memoText(t: string, iv: IntrinsicValue, s: DcfScenarioId, es: boolean): string {
+  const m = iv.dcf, L = (x: string, y: string) => (es ? x : y);
   const row = (l: string, x: string) => `  ${l.padEnd(38)}${x}`;
+  const v = m.valuation, c = m.calibration, a = m.assumptions, k = m.anchor, e = m.equity;
+  const head = [
+    `${L("Valor intrínseco", "Intrinsic value")} — ${t} | ${L("Precio", "Price")} ${usd(v?.currentPrice)} | ${new Date().toISOString().slice(0, 10)} | ${L("Escenario", "Scenario")}: ${scenarioName(s, es)}`,
+    "", L("MÉTODOS", "METHODS"),
+    ...iv.methods.map((x) => row(methodName(x, es), x.value === null ? `— ${skipWhy(x, es)}` : `${usd(x.value)}  ${methodWhy(x, iv, !!e, es)}`)),
+    row(L("= Media", "= Average"), `${usd(iv.value)} (${iv.used})`),
+  ];
+  const tail = ["", L("No es una recomendación de inversión.", "Not investment advice.")];
+  if (m.block || !v || !c || !a || !k) return [...head, ...tail].join("\n");
+  const shares = row(L("Acciones diluidas", "Diluted shares"), `${(v.shares / 1e6).toLocaleString("en-US", { maximumFractionDigits: 0 })}M`);
+  const ke = row(L("Coste del capital propio", "Cost of equity"), `${pc(c.riskFreeRate, 2)} + ${c.betaAdjusted.toFixed(2)} × ${pc(c.equityRiskPremium)}`);
+  const basis = e
+    ? [
+        row(L("Beneficio de 12 meses", "12-month earnings"), big(e.earnings)),
+        row(L("Capital de partida", "Starting capital"), `${big(e.capital)}${e.light ? "" : L(" (patrimonio tangible)", " (tangible equity)")}`),
+        shares, "", L("SUPUESTOS", "ASSUMPTIONS"),
+        row(L("Crecimiento, años 1-5", "Growth, years 1-5"), pc(a.revenueGrowthRate)),
+        row(L("Rentabilidad del capital, hoy y año 5", "Return on capital, now and year 5"), `${pc(a.operatingMarginStart)} / ${pc(a.operatingMarginTarget)}`),
+        row(L("Crecimiento a perpetuidad", "Perpetual growth"), pc(v.terminalGrowthUsed)), ke, row(L("Descuento usado", "Discount rate used"), pc(a.discountRateWacc)),
+        "", L("LO QUE PUEDE REPARTIR (beneficio − capital retenido)", "WHAT IT CAN PAY OUT (earnings − retained capital)"),
+      ]
+    : [
+        row(L("Ventas", "Revenue"), big(k.revenue)),
+        row(L("Beneficio operativo (EBIT)", "Operating income (EBIT)"), `${big(k.operatingIncome)} (${pc(k.operatingMargin * 100)})`),
+        row(L("Amortizaciones / capex", "D&A / capex"), `${big(k.depreciationAmortization)} / ${big(k.capitalExpenditures)}`),
+        row(L("Deuda / caja", "Debt / cash"), `${big(v.totalDebt)} / ${big(v.totalCash)}`),
+        shares, "", L("SUPUESTOS", "ASSUMPTIONS"),
+        row(L("Crecimiento de ventas, años 1-5", "Revenue growth, years 1-5"), pc(a.revenueGrowthRate)),
+        row(L("Margen operativo en el año 5", "Operating margin in year 5"), pc(a.operatingMarginTarget)),
+        row(L("Capex / amortizaciones en el año 5", "Capex / D&A in year 5"), `${pc(a.capexPercentRevenue)} / ${pc(a.deprecPercentRevenue)}`),
+        row(L("Impuestos", "Tax rate"), pc(a.taxRateTarget)),
+        row(L("Crecimiento a perpetuidad", "Perpetual growth"), pc(v.terminalGrowthUsed)),
+        row("WACC", `${pc(a.discountRateWacc)} = ${pc(c.weightEquity)} × ${pc(c.costOfEquity)} + ${pc(c.weightDebt)} × ${pc(c.costOfDebtNet)}`),
+        ke, row("RONIC", pc(v.ronic * 100)),
+        "", L("FLUJOS (después de impuestos, antes de intereses)", "CASH FLOWS (after tax, before interest)"),
+      ];
   return [
-    `DCF — ${t} | ${L("Precio", "Price")} ${usd(v.currentPrice)} | ${new Date().toISOString().slice(0, 10)} | ${L("Escenario", "Scenario")}: ${scenarioName(s, es)}`,
-    "", L("PUNTO DE PARTIDA", "STARTING POINT") + ` (${k.isTTM ? L("últimos 12 meses", "last 12 months") : k.yearLabel})`,
-    row(L("Ventas", "Revenue"), big(k.revenue)),
-    row(L("Beneficio operativo (EBIT)", "Operating income (EBIT)"), `${big(k.operatingIncome)} (${pc(k.operatingMargin * 100)})`),
-    row(L("Amortizaciones / capex", "D&A / capex"), `${big(k.depreciationAmortization)} / ${big(k.capitalExpenditures)}`),
-    row(L("Deuda / caja", "Debt / cash"), `${big(v.totalDebt)} / ${big(v.totalCash)}`),
-    row(L("Acciones diluidas", "Diluted shares"), `${(v.shares / 1e6).toLocaleString("en-US", { maximumFractionDigits: 0 })}M`),
-    "", L("SUPUESTOS", "ASSUMPTIONS"),
-    row(L("Crecimiento de ventas, años 1-5", "Revenue growth, years 1-5"), pc(a.revenueGrowthRate)),
-    row(L("Margen operativo en el año 5", "Operating margin in year 5"), pc(a.operatingMarginTarget)),
-    row(L("Capex / amortizaciones en el año 5", "Capex / D&A in year 5"), `${pc(a.capexPercentRevenue)} / ${pc(a.deprecPercentRevenue)}`),
-    row(L("Impuestos", "Tax rate"), pc(a.taxRateTarget)),
-    row(L("Crecimiento a perpetuidad", "Perpetual growth"), pc(v.terminalGrowthUsed)),
-    row("WACC", `${pc(a.discountRateWacc)} = ${pc(c.weightEquity)} × ${pc(c.costOfEquity)} + ${pc(c.weightDebt)} × ${pc(c.costOfDebtNet)}`),
-    row(L("Coste del capital propio", "Cost of equity"), `${pc(c.riskFreeRate, 2)} + ${c.betaAdjusted.toFixed(2)} × ${pc(c.equityRiskPremium)}`),
-    row("RONIC", pc(v.ronic * 100)),
-    "", L("FLUJOS (después de impuestos, antes de intereses)", "CASH FLOWS (after tax, before interest)"),
-    ...v.years.map((y) => `  ${String(y.year).padStart(2)}  g ${pc(y.growth * 100).padEnd(7)} FCFF ${big(y.fcf).padEnd(10)} × ${y.discountFactor.toFixed(3)} = ${big(y.pv)}`),
+    ...head, "", `DCF — ${L("PUNTO DE PARTIDA", "STARTING POINT")} (${k.isTTM ? L("últimos 12 meses", "last 12 months") : k.yearLabel})`, ...basis,
+    ...v.years.map((y) => `  ${String(y.year).padStart(2)}  g ${pc(y.growth * 100).padEnd(7)} ${big(y.fcf).padEnd(10)} × ${y.discountFactor.toFixed(3)} = ${big(y.pv)}`),
     "", L("DEL FLUJO A LA ACCIÓN", "FROM CASH FLOW TO SHARE"),
     row(L("Años 1-10", "Years 1-10"), big(v.sumPvFcf)),
     row(L("Desde el año 11", "From year 11"), `${big(v.pvTerminalValue)} (${pc(v.pctTerminalValue, 0)})`),
-    row(L("Valor de la empresa", "Enterprise value"), big(v.enterpriseValue)),
-    row(L("− Deuda neta", "− Net debt"), big(v.netDebt)),
-    ...(v.minorityInterest ? [row(L("− Minoritarios", "− Minority interest"), big(v.minorityInterest))] : []),
-    row(L("= Valor por acción", "= Value per share"), `${usd(v.fairValuePerShare)} (${v.upsideDownsidePct >= 0 ? "+" : ""}${v.upsideDownsidePct.toFixed(1)}%)`),
-    "", ...v.flags.map((f) => `  ! ${flagText(f, es)}`),
-    "", L("No es una recomendación de inversión.", "Not investment advice."),
+    ...(e ? [] : [row(L("− Deuda neta", "− Net debt"), big(v.netDebt)), ...(v.minorityInterest ? [row(L("− Minoritarios", "− Minority interest"), big(v.minorityInterest))] : [])]),
+    row(L("= DCF por acción", "= DCF per share"), usd(v.fairValuePerShare)),
+    "", ...v.flags.map((f) => `  ! ${flagText(f, es)}`), ...tail,
   ].join("\n");
 }

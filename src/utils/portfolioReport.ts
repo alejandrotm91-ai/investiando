@@ -2,7 +2,7 @@
 // las cifras del informe en el navegador, con los mismos cálculos que el resto de la app:
 // - Score de salud: calculatePortfolioScoreFromMatrix (Holdings → Health).
 // - Valor razonable: BPA diluido TTM × PER mediano de 10 años (epsFairValue, Valuation de Holdings).
-// - DCF del escenario base (dcfPerShare) y objetivo medio de los analistas (Yahoo).
+// - valor intrínseco del escenario base (media de varios métodos, intrinsicValue.ts) y objetivo medio de los analistas (Yahoo).
 // - Rentabilidad esperada: Bogle a 5 años o historia del precio para fondos (expectedAnnualReturn).
 // - Rendimiento a 1 año con los pesos actuales frente al S&P 500 (VOO) y el Nasdaq-100 (QQQ)
 //   (/api/portfolio/chart, el mismo gráfico de Summary).
@@ -16,7 +16,8 @@ import { calculatePortfolioScoreFromMatrix, getFundScore } from "./stockScoresMa
 import { computeScoreMetrics, gicsSector } from "./scoreMetrics";
 import { completeFeatures, debtBrakeOf, getRawFeatures, subsectorOf } from "./engine";
 import { debtBrakeText } from "../components/HealthParts";
-import { dcfPerShare, epsFairValue, multipleStats } from "./holdingsValuation";
+import { epsFairValue, multipleStats } from "./holdingsValuation";
+import { intrinsicValue } from "./intrinsicValue";
 import { expectedAnnualReturn } from "./expectedReturn";
 import { getAnalystData } from "./analystData";
 import { getTickerSector, registerTickerProfiles } from "../components/HoldingsTable";
@@ -95,8 +96,8 @@ export interface PositionFacts {
     peMedian10y: number | null;
     fairValue: number | null;
     fairValueUpsidePct: number | null;
-    dcfBase: number | null;
-    dcfUpsidePct: number | null;
+    intrinsicValue: number | null;
+    intrinsicUpsidePct: number | null;
     analystTarget: number | null;
     analystUpsidePct: number | null;
     analystRecommendation: string | null;
@@ -367,27 +368,24 @@ export function buildReportFacts(positions: Position[], data: GatheredData, lang
       };
     }
 
-    // Valoración: valor razonable (PER mediano 10 años), DCF base y objetivo medio de los analistas
+    // Valoración: valor razonable (PER mediano 10 años), valor intrínseco del escenario base y objetivo medio de los analistas
     let fairValue: number | null = null;
     let peMedian: number | null = null;
-    let dcf: number | null = null;
+    let iv: number | null = null;
     if (!isFund) {
       fairValue = epsFairValue(d.points, "10Y")?.value ?? null;
       peMedian = multipleStats(d.points, "pe", "10Y")?.median ?? null;
-      // Sin DCF en el sector financiero: el modelo de flujos de caja no sirve para bancos y aseguradoras
-      if (sectorLabel !== "Financials") {
-        try {
-          dcf = dcfPerShare(fin?.annual, fin?.quarterly, stock, "base");
-        } catch {
-          dcf = null;
-        }
+      try {
+        iv = intrinsicValue(fin, stock, d.points || []).value;
+      } catch {
+        iv = null;
       }
     }
     const analyst = getAnalystData({ ...p, targetMeanPrice: p.targetMeanPrice ?? stock?.targetMeanPrice, recommendationKey: p.recommendationKey ?? stock?.recommendationKey });
     const fvUp = upside(fairValue, price);
-    const dcfUp = upside(dcf, price);
+    const ivUp = upside(iv, price);
     const anUp = upside(analyst.avgTarget, price);
-    const vl = isFund ? { label: "unknown" as ValuationLabel, signals: 0 } : valuationLabel([fvUp, dcfUp, anUp]);
+    const vl = isFund ? { label: "unknown" as ValuationLabel, signals: 0 } : valuationLabel([fvUp, ivUp, anUp]);
 
     let er: ReturnType<typeof expectedAnnualReturn> = null;
     try {
@@ -436,8 +434,8 @@ export function buildReportFacts(positions: Position[], data: GatheredData, lang
         peMedian10y: r1(peMedian),
         fairValue: r2(fairValue),
         fairValueUpsidePct: fvUp,
-        dcfBase: r2(dcf),
-        dcfUpsidePct: dcfUp,
+        intrinsicValue: r2(iv),
+        intrinsicUpsidePct: ivUp,
         analystTarget: r2(analyst.avgTarget),
         analystUpsidePct: anUp,
         analystRecommendation: analyst.recommendation,

@@ -312,7 +312,7 @@ export default function WelcomePlatformModal({
                 <ul className="space-y-0.5 pl-0.5 text-[11px] text-slate-300">
                   <li className="flex items-start gap-1">
                     <span className="text-emerald-400 font-bold">•</span>
-                    <span><strong>Modelo DCF:</strong> Descuento de FCF al WACC.</span>
+                    <span><strong>Valor intrínseco:</strong> la media de varios métodos, entre ellos el DCF.</span>
                   </li>
                   <li className="flex items-start gap-1">
                     <span className="text-emerald-400 font-bold">•</span>
@@ -326,7 +326,7 @@ export default function WelcomePlatformModal({
                 <ul className="space-y-0.5 pl-0.5 text-[11px] text-slate-300">
                   <li className="flex items-start gap-1">
                     <span className="text-emerald-400 font-bold">•</span>
-                    <span><strong>DCF Model:</strong> Multi-stage Discounted FCF at WACC.</span>
+                    <span><strong>Intrinsic value:</strong> the average of several methods, DCF included.</span>
                   </li>
                   <li className="flex items-start gap-1">
                     <span className="text-emerald-400 font-bold">•</span>

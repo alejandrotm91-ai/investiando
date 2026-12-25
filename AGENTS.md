@@ -523,13 +523,13 @@ PV_FCF_acumulado(g_f1, g_f2, WACC)  +  [FCF_10 × (1+g_t) / (WACC − g_t)] / (1
 
 **Manda esta sección.** Las §0–§10 son la memoria original (teoría general del DCF); donde no coincidan con esta tabla (tasas, fases, valor terminal, descuento), vale lo de aquí. Revisado el 25-12-2026 con las 420 empresas de la referencia y un repaso histórico 2019-2025.
 
-Entrada única: `runDcf(annual, quarterly, quote, escenario, propio?)` → `DcfModel`. La usan Stock Explorer, Análisis, Posiciones (vista Valoración y ficha) y el informe con IA.
+El **valor intrínseco** que muestra la app es la media de varios métodos (§11.7, `intrinsicValue()`), en Stock Explorer, Análisis, Posiciones (vista Valoración y ficha) y el informe con IA. El DCF es uno de ellos: `runDcf(annual, quarterly, quote, escenario, propio?)` → `DcfModel`.
 
 | Paso | Regla implementada |
 |---|---|
 | Fuente | Estados de la SEC (`src/worker/sec/`); Yahoo rellena huecos y da precio, beta y capitalización. Beneficio operativo: el publicado o, si no lo hay (J&J, Exxon, IBM, Nike), antes de impuestos + intereses. Capex = inmovilizado + software + intangibles, sin compras de intangibles que en realidad son adquisiciones (> 2× el resto y > 10 % de ventas: Synopsys con Ansys) |
 | Ancla | 12 meses = 4 últimos trimestres; una partida que falta en los trimestres sale del último ejercicio |
-| A quién no se valora (`block`) | Banca, seguros y gestoras (`financial`), inmobiliarias (`reit`), cuentas en otra moneda (`foreign`), sin datos o sin acciones: no hay DCF. Sin beneficio operativo (`no_profit`), sin capex publicado (`no_capex`) o con deuda mayor que el negocio (`debt_exceeds`): sin cifra, pero el usuario puede poner sus supuestos |
+| A quién no se valora (`block`) | Inmobiliarias (`reit`), cuentas en otra moneda (`foreign`), sin datos o sin acciones: no hay DCF. Financieras: §11.6; sin beneficio o sin acciones, `financial`; si crecer pide más capital del que ganan, `burns_capital`. Sin beneficio operativo (`no_profit`), sin capex publicado (`no_capex`) o con deuda mayor que el negocio (`debt_exceeds`): sin cifra, pero el usuario puede poner sus supuestos |
 | Crecimiento años 1–5 | Media de: anual medio de los ejercicios, últimos 12 meses y último trimestre interanual. Por encima del 40 % se recorta un 30 %; entre −10 % y 25 %. Compra reciente (fondo de comercio e intangibles suben > 10 % del activo en dos años): el de los ejercicios cerrados, si es menor (≥ 2 %). Cíclicas: el de los ejercicios, entre 0 % y 5 % |
 | Margen operativo | De hoy al punto medio entre hoy y la mediana de 3 ejercicios, en 5 años. Con un cargo puntual se parte del trimestre mediano. Cíclicas: mediana de todos los ejercicios (medio ciclo) |
 | Capex y amortizaciones | Capex: punto medio entre hoy y la media de 4 ejercicios. La amortización de intangibles comprados no exige reposición; el resto converge al 75 % del capex |
@@ -549,6 +549,49 @@ Tres estados: el balance proyectado cuadra por construcción (caja = previa + op
 **Validación** (307 empresas valoradas): valor ÷ precio mediano 0,87 en el escenario base (percentiles 25–75: 0,49–1,20), 0,57 en el bajista y 1,14 en el alcista; con el método anterior, 0,45 y un 10 % de empresas en 0 $. Coca-Cola a mano = motor = centro de la tabla de sensibilidad. El crecimiento implícito devuelve el precio en todas las que lo tienen. **No es una señal a corto plazo**: entre 2019 y 2025 la correlación de rango con el exceso de rentabilidad fue 0,018 a 12 meses y 0,045 a 24 (−0,006 y 0,004 antes).
 
 **Límites**: financieras de marca (Ford, GM, Deere, Caterpillar) salen bajas porque su deuda financia a clientes; las inversiones a largo plazo (Apple, ~2 % del valor) no están en la caja; más de la mitad del valor suele venir del año 11 en adelante. Los motores de Bogle (§12) siguen con 4,3 % y 5,5 % en su tasa exigida.
+
+### 11.6 Bancos, aseguradoras y demás financieras (`src/utils/equityDcf.ts`)
+
+El dinero de los clientes pasa por su balance: ni la deuda ni la caja libre significan lo mismo. Se descuenta **lo que pueden repartir a sus accionistas** (dividendos y recompras posibles), al coste del capital propio y sin restar deuda: su coste ya está en el beneficio. `DcfModel.equity` no es nulo; `opMargin…` es la rentabilidad del capital y `wacc`, el coste del capital propio.
+
+| Paso | Regla |
+|---|---|
+| Reparto | Beneficio neto − crecimiento × capital. Capital = patrimonio de los accionistas comunes sin fondo de comercio ni intangibles |
+| Rentabilidad del capital | De la de hoy, en 5 años, al punto medio entre hoy y la mediana de hasta 6 ejercicios. Aseguradoras que hoy ganan más de lo habitual: hasta esa mediana (su ciclo de precios se da la vuelta) |
+| Crecimiento años 1–5 | Media del crecimiento de los ingresos y del capital, entre 0 y 15 % y sin pasar de la rentabilidad del capital |
+| Descuento | CAPM, entre 8 % y 14 %, a mitad de año |
+| Años 6–10 y después | Igual que §11; en la perpetuidad retiene g ÷ RONIC, con RONIC = punto medio entre el descuento y la rentabilidad (máx. 25 %) |
+| Negocios ligeros (`light`: Visa, Moody's…) | Patrimonio tangible ≤ 0 o rentabilidad habitual > 40 %: capital = beneficio ÷ 0,40 |
+
+A mano = motor = centro de la tabla de sensibilidad en JPMorgan (359,35 $: gana 64.500 M con 319.700 M de capital; crece 8 %; 20,2 → 19,0 % de rentabilidad; descuento 9,7 %), Progressive y BlackRock.
+
+### 11.7 Valor intrínseco: media de los métodos (`src/utils/intrinsicValue.ts`)
+
+Media simple de los métodos que sirven para la empresa. Las reglas para incluir uno se fijan de antemano (nunca por la cifra que da) y ninguno usa el precio actual de la propia empresa. Hacen falta dos (`MIN_METHODS`); con uno se enseña su cifra, pero no hay valor.
+
+| Método | Cálculo | No cuenta si |
+|---|---|---|
+| `dcf` | §11 o §11.6 | `block` |
+| `history` | BPA de 12 meses × su PER mediano de 10 años (máx. 40). Inmobiliarias: caja operativa por acción × su múltiplo mediano | Sin beneficio, BPA casi nulo frente al previsto o sin historia |
+| `book` (solo bancos y aseguradoras) | Valor contable por acción × su precio/valor contable mediano de 10 años | Sin historia |
+| `peers` | BPA previsto × punto medio de los PER previstos medianos de su subsector y su sector (≥ 5 empresas, máx. 40; referencia del score). Inmobiliarias: EV/EBITDA − deuda | Sin previsión positiva o sin comparables |
+| `earnings` | BPA dentro de 5 años × (media de su PER habitual y el de comparables, máx. 30) + dividendos, al coste del capital propio. Crecimiento máx. 25 % (financieras, 12 %) | Como `history`; inmobiliarias |
+| `dividends` | Dividendos en dos fases, al coste del capital propio | Reparte < 40 % o > 100 % de lo que gana |
+
+- **Cíclicas**: el BPA se lleva a un año normal con la misma proporción de márgenes que el DCF (Micron: 63 $ previstos ya ajustados).
+- **Escenarios**: crecimiento −40 % / +25 % (mín. 2 pp) y múltiplos ±15 %. Los tres promedian los métodos que sirven en el base; un DCF que en el bajista no cubre la deuda cuenta como 0. Los controles del usuario solo mueven el DCF y, a través de él, la media.
+- Los comparables salen de la referencia del score: quien llame a `intrinsicValue` en el navegador necesita `useScoreBenchmarks` y su versión en las dependencias.
+
+**Validación** (426 empresas): 376 con valor; valor ÷ precio mediano 1,01 (percentiles 10-90: 0,58-1,66), 0,79 en el bajista y 1,22 en el alcista; financieras 1,10, inmobiliarias 0,89.
+
+**Repaso histórico 2019-2025** (14 fechas, sin `peers`: no hay previsiones guardadas de entonces). Correlación de rango con el exceso de rentabilidad a 12 y 24 meses, sobre las mismas empresas:
+
+| | DCF solo | Media |
+|---|---|---|
+| Todas | 0,034 / 0,073 | 0,024 / 0,066 |
+| Financieras | 0,019 / 0,070 | 0,111 / 0,200 |
+
+La media no predice mejor en general; en financieras sí. Reduce los valores extremos de un solo método, no convierte el valor en una señal de compra. `history`, `peers` y `earnings` comparten el BPA: si el beneficio de hoy no es representativo, los tres fallan a la vez.
 
 ---
 

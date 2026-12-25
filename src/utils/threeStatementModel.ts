@@ -11,6 +11,7 @@
 //  - Se descuenta el flujo libre ANTES de intereses (FCFF) al WACC, a mitad de cada año; la deuda se resta después.
 //  - La compensación en acciones (SBC) no se suma al flujo: es un coste real.
 
+import { calibrateEquity, discountEquity, type EquityBase } from "./equityDcf";
 import { classificationOf } from "../data/tickerClassification";
 import { LOCAL_CURRENCY_SCORE } from "../data/localCurrency";
 import { gicsSector } from "./scoreMetrics";
@@ -134,12 +135,12 @@ export interface DCFFlag {
   level: "ok" | "warn" | "bad";
   code:
     | "stale_quote" | "terminal_growth_capped" | "negative_fcff" | "terminal_heavy" | "ebitda_gap" | "terminal_multiple"
-    | "history_negative_fcf" | "low_margin" | "wacc_capped" | "beta_missing" | "beta_odd" | "leverage" | "margin_reset" | "one_off" | "acquisition" | ModelCalibration["notes"][number];
+    | "history_negative_fcf" | "low_margin" | "wacc_capped" | "ke_capped" | "return_reset" | "beta_missing" | "beta_odd" | "leverage" | "margin_reset" | "one_off" | "acquisition" | ModelCalibration["notes"][number];
   v?: Record<string, number>;
 }
 
 /** Por qué no se puede valorar una empresa con un DCF. */
-export type DcfBlock = "financial" | "reit" | "no_profit" | "no_capex" | "no_shares" | "no_data" | "debt_exceeds" | "foreign";
+export type DcfBlock = "financial" | "reit" | "no_profit" | "no_capex" | "no_shares" | "no_data" | "debt_exceeds" | "burns_capital" | "foreign";
 
 export interface DcfYear {
   year: number;
@@ -195,7 +196,7 @@ export interface ModelCalibration {
   latestQuarterYoY: number | null; // %
   growthRaw: number | null; // %
   growthNormalized: number; // %
-  growthRule: "none" | "cut" | "cap" | "floor" | "cyclical" | "acquisition" | "default";
+  growthRule: "none" | "cut" | "cap" | "floor" | "cyclical" | "acquisition" | "financial" | "default";
   grossMargin: number; // %
   opMargin: number; // % actual (12 meses)
   opMarginStart: number; // % punto de partida: el actual, sin cargos de un solo trimestre
@@ -1037,6 +1038,7 @@ export interface DCFExtras {
   marketEvEbitda?: number | null;
   historicalFcf?: number[]; // FCF históricos para detectar años negativos
   staleQuote?: boolean; // precio guardado: Yahoo no respondió
+  equity?: EquityBase | null; // bancos y demás financieras: caja para el accionista (equityDcf.ts)
 }
 
 /** Rentabilidad de lo que se reinvierte a perpetuidad: a medio camino entre la de hoy (hasta el 40 %) y el WACC. */
@@ -1051,7 +1053,8 @@ interface DcfCore { years: DcfYear[]; terminalFcf: number; terminalValue: number
  * parte del beneficio que se reinvierte, hasta g ÷ RONIC. Valor terminal: flujo del año 11 ÷ (WACC − g).
  * Todo se descuenta a mitad de año, porque el dinero entra a lo largo del año y no el 31 de diciembre.
  */
-function discount(projected: StatementPeriod[], a: ModelAssumptions, wacc: number, gT: number): DcfCore {
+function discount(projected: StatementPeriod[], a: ModelAssumptions, wacc: number, gT: number, equity?: EquityBase | null): DcfCore {
+  if (equity) return discountEquity(equity, { growth: a.revenueGrowthRate / 100, roeStart: a.operatingMarginStart / 100, roeTarget: a.operatingMarginTarget / 100, ke: wacc, gT });
   const tax = a.taxRateTarget / 100;
   const g1 = a.revenueGrowthRate / 100;
   const ronic = ronicOf(a.roic, wacc);
@@ -1096,7 +1099,7 @@ export function computeDCFValuation(
     flags.push({ level: "warn", code: "terminal_growth_capped", v: { g: (wacc - 0.03) * 100 } });
     gT = wacc - 0.03;
   }
-  const c = discount(projected, a, wacc, gT);
+  const c = discount(projected, a, wacc, gT, extras.equity);
   const sumPvFcf = c.ev - c.pvTerminal;
   const pctTerminalValue = c.ev > 0 ? (c.pvTerminal / c.ev) * 100 : NaN;
   const { totalDebt, totalCash, minorityInterest } = cal;
@@ -1116,13 +1119,13 @@ export function computeDCFValuation(
   const negatives = c.years.slice(0, 5).filter((y) => y.fcf <= 0).length;
   if (negatives) flags.push({ level: "bad", code: "negative_fcff", v: { n: negatives } });
   if (pctTerminalValue > 80) flags.push({ level: "warn", code: "terminal_heavy", v: { pct: pctTerminalValue } });
-  if (cal.opMarginTarget < 5) flags.push({ level: "warn", code: "low_margin", v: { m: cal.opMarginTarget } });
+  if (!extras.equity && cal.opMarginTarget < 5) flags.push({ level: "warn", code: "low_margin", v: { m: cal.opMarginTarget } });
   if (cal.opMarginStart !== cal.opMargin) flags.push({ level: "warn", code: "one_off", v: { reported: cal.opMargin, clean: cal.opMarginStart } });
   else if (a.scenario !== "custom" && Math.abs(cal.opMarginTarget - cal.opMargin) >= Math.max(3, Math.abs(cal.opMargin) * 0.2))
-    flags.push({ level: "warn", code: "margin_reset", v: { now: cal.opMargin, target: cal.opMarginTarget } });
+    flags.push({ level: "warn", code: extras.equity ? "return_reset" : "margin_reset", v: { now: cal.opMargin, target: cal.opMarginTarget } });
   if (cal.growthRule === "acquisition") flags.push({ level: "warn", code: "acquisition" });
   if (equityValue > 0 && netDebt > c.ev * 0.4) flags.push({ level: "warn", code: "leverage", v: { x: c.ev / equityValue } });
-  if (cal.waccRaw < cal.wacc - 0.06 || cal.waccRaw > cal.wacc + 0.06) flags.push({ level: "warn", code: "wacc_capped", v: { raw: cal.waccRaw, used: cal.wacc } });
+  if (cal.waccRaw < cal.wacc - 0.06 || cal.waccRaw > cal.wacc + 0.06) flags.push({ level: "warn", code: extras.equity ? "ke_capped" : "wacc_capped", v: { raw: cal.waccRaw, used: cal.wacc } });
   if (cal.beta === null) flags.push({ level: "warn", code: "beta_missing" });
   else if (cal.beta < 0.3 || cal.beta > 2.5) flags.push({ level: "warn", code: "beta_odd", v: { b: cal.beta, a: cal.betaAdjusted } });
   for (const code of cal.notes) flags.push({ level: "warn", code });
@@ -1133,7 +1136,7 @@ export function computeDCFValuation(
     [-1, -0.5, 0, 0.5, 1].map((dg) => {
       const w = wacc + dw / 100, g = gT + dg / 100;
       const valid = w > 0.03 && g <= w - 0.03 + 1e-9 && g >= 0;
-      const fv = valid ? perShare(discount(projected, a, w, g).ev) : NaN;
+      const fv = valid ? perShare(discount(projected, a, w, g, extras.equity).ev) : NaN;
       return { wacc: round1(w * 100), terminalGrowth: round1(g * 100), fairValue: Number.isFinite(fv) ? Math.max(0, fv) : NaN, valid: valid && Number.isFinite(fv) };
     })
   );
@@ -1220,6 +1223,8 @@ export interface DcfModel {
   assumptions: ModelAssumptions | null;
   projection: StatementPeriod[];
   valuation: DCFValuationResult | null;
+  /** Solo en financieras: beneficio y capital de partida. Aquí el "margen" es la rentabilidad del capital y el WACC, la del accionista. */
+  equity: EquityBase | null;
 }
 
 /** De los estados y la cotización al valor por acción. `block` dice por qué no hay valor, si no lo hay. */
@@ -1229,46 +1234,63 @@ export function runDcf(annual: any[] | undefined, quarterly: any[] | undefined, 
   const history = buildHistoricalStatements(a);
   const ttm = buildTTMStatementPeriod(q, a);
   const anchor = ttm || history[history.length - 1] || null;
-  if (!anchor || !quote) return { block: "no_data", history, ttm, anchor, calibration: null, assumptions: null, projection: [], valuation: null };
-  const calibration = calibrateModel(a, q, quote, anchor);
+  if (!anchor || !quote) return { block: "no_data", history, ttm, anchor, calibration: null, assumptions: null, projection: [], valuation: null, equity: null };
+  let calibration = calibrateModel(a, q, quote, anchor);
+  const eq = calibration.kind === "financial" ? calibrateEquity(cleanPeriods(a), cleanPeriods(q), calibration, /insurance/i.test(classificationOf(String(quote.symbol ?? ""))?.subsector ?? quote.profile?.industry ?? "")) : null;
+  if (eq) calibration = eq.calibration;
+  const equity = eq?.base ?? null;
   const assumptions = buildScenarioAssumptions(calibration, scenario, custom);
-  const projection = projectStatements(anchor, assumptions, 5);
+  const projection = calibration.kind === "financial" ? [] : projectStatements(anchor, assumptions, 5); // los estados de un banco no se proyectan así
   const valuation = computeDCFValuation(anchor, projection, assumptions, calibration, num(quote.price) ?? 0, {
     marketEvEbitda: num(quote.evEbitda) ?? num(quote.enterpriseToEbitda) ?? null,
-    historicalFcf: history.map((h) => h.freeCashFlow),
+    historicalFcf: equity ? undefined : history.map((h) => h.freeCashFlow),
+    equity,
     staleQuote: quote.isFallback === true,
   });
   const block: DcfBlock | null =
     LOCAL_CURRENCY_SCORE.has(String(quote.symbol ?? "")) || (quote.financialCurrency && quote.financialCurrency !== "USD") ? "foreign"
-    : calibration.kind === "financial" ? "financial"
+    : calibration.kind === "financial" && !equity ? "financial"
     : calibration.kind === "reit" ? "reit"
     : !(calibration.dilutedShares > 0) ? "no_shares"
     // Con supuestos propios sí: el usuario pone el margen o la inversión que la empresa no tiene o no publica
     : calibration.missing.includes("capex") && !(scenario === "custom" && assumptions.capexPercentRevenue > 0) ? "no_capex"
     : (scenario === "custom" ? assumptions.operatingMarginTarget : calibration.opMarginTarget) <= 0 ? "no_profit"
-    : !(valuation.fairValuePerShare > 0) ? "debt_exceeds"
+    : !(valuation.fairValuePerShare > 0) ? (equity ? "burns_capital" : "debt_exceeds")
     : null;
-  return { block, history, ttm, anchor, calibration, assumptions, projection, valuation };
+  return { block, history, ttm, anchor, calibration, assumptions, projection, valuation, equity };
 }
 
-/**
- * Crecimiento anual de ventas (años 1-5) que hace falta para justificar el precio, con el resto de supuestos
- * igual. null si ni un −20 % ni un 60 % anual lo explican.
- */
-export function impliedGrowth(m: DcfModel, price: number): number | null {
-  if (!m.anchor || !m.assumptions || !m.calibration || !(price > 0)) return null;
-  const { anchor, assumptions: as, calibration: cal } = m;
-  const wacc = as.discountRateWacc / 100;
-  const gT = Math.min(as.terminalGrowthRate / 100, wacc - 0.03);
-  const value = (g: number) => {
-    const x = { ...as, revenueGrowthRate: g };
-    return (discount(projectStatements(anchor, x, 5), x, wacc, gT).ev - cal.totalDebt + cal.totalCash - cal.minorityInterest) / as.dilutedShares;
-  };
-  let lo = -20, hi = 60;
+/** Busca el valor de un supuesto que iguala el DCF al precio. null si ni los extremos lo explican. */
+function solve(value: (x: number) => number, price: number, lo: number, hi: number): number | null {
   if (value(lo) > price || value(hi) < price) return null;
   for (let i = 0; i < 40; i++) {
     const mid = (lo + hi) / 2;
     if (value(mid) < price) lo = mid; else hi = mid;
   }
   return round1((lo + hi) / 2);
+}
+
+function valueWith(m: DcfModel, change: (v: number) => Partial<ModelAssumptions>) {
+  const { anchor, assumptions: as, calibration: cal } = m;
+  const wacc = as!.discountRateWacc / 100;
+  const gT = Math.min(as!.terminalGrowthRate / 100, wacc - 0.03);
+  return (v: number) => {
+    const x = { ...as!, ...change(v) };
+    return (discount(m.equity ? [] : projectStatements(anchor!, x, 5), x, wacc, gT, m.equity).ev - cal!.totalDebt + cal!.totalCash - cal!.minorityInterest) / as!.dilutedShares;
+  };
+}
+
+/**
+ * Crecimiento anual (años 1-5) que hace falta para justificar el precio, con el resto de supuestos igual. null si ni
+ * un −20 % ni un 60 % anual lo explican.
+ */
+export function impliedGrowth(m: DcfModel, price: number): number | null {
+  if (!m.anchor || !m.assumptions || !m.calibration || !(price > 0)) return null;
+  return solve(valueWith(m, (g) => ({ revenueGrowthRate: g })), price, -20, 60);
+}
+
+/** Bancos: rentabilidad del capital en el año 5 que justifica el precio (entre 0 y 60 %). */
+export function impliedReturn(m: DcfModel, price: number): number | null {
+  if (!m.equity || !m.assumptions || !m.calibration || !(price > 0)) return null;
+  return solve(valueWith(m, (x) => ({ operatingMarginTarget: x })), price, 0, 60);
 }

@@ -1,0 +1,241 @@
+// Valor intrínseco por acción: la media simple de todos los métodos que sirven para esa empresa (AGENTS.md §11.7).
+// Puerta única para Stock Explorer, Análisis, Posiciones, la ficha de cada posición y el informe con IA.
+//
+//  dcf        Caja futura. Empresas: flujo libre al WACC. Financieras: caja para el accionista (equityDcf.ts).
+//  history    Su múltiplo habitual: beneficio por acción × su PER mediano de 10 años (inmobiliarias: caja × P/OCF).
+//  peers      Comparables: beneficio previsto × PER previsto, entre la mediana de su grupo y la de su sector
+//             (inmobiliarias: EV/EBITDA).
+//  earnings   Beneficio dentro de 5 años × un PER de salida prudente, más los dividendos, traído a hoy.
+//  dividends  Dividendos descontados. Solo si reparte entre el 40 y el 100 % de lo que gana.
+//  book       Valor contable × su P/VC mediano. Solo bancos, aseguradoras y similares.
+//
+// Un método entra o se queda fuera por reglas sobre la empresa, fijadas antes de ver la cifra; nunca porque el
+// resultado parezca alto o bajo. Todos pesan lo mismo. El precio de hoy no interviene en ninguno.
+
+import { MIN_COST_OF_EQUITY } from "./equityDcf";
+import { runDcf, type DcfBlock, type DcfModel, type DcfScenarioId, type ModelDrivers } from "./threeStatementModel";
+import { buildBogleInputs } from "./bogleEngine";
+import { median, multipleStats } from "./holdingsValuation";
+import { getAllBenchmarks, getBenchmark, type BenchmarkRow } from "./scoreBenchmarks";
+import { classificationOf } from "../data/tickerClassification";
+import { computeScoreMetrics, gicsSector } from "./scoreMetrics";
+
+export type ValueMethodId = "dcf" | "history" | "peers" | "earnings" | "dividends" | "book";
+export type SkipReason =
+  | DcfBlock
+  | "no_eps" // sin beneficio por acción positivo
+  | "thin_eps" // gana, pero menos de la cuarta parte de lo previsto: un múltiplo sobre casi nada no dice nada
+  | "no_history" // sin historia suficiente de su múltiplo
+  | "no_forward" // sin previsión de beneficio positiva
+  | "no_peers" // menos de 5 comparables
+  | "no_growth"
+  | "no_cash" // inmobiliaria sin caja operativa
+  | "reit_eps" // inmobiliaria: el BPA no mide lo que gana
+  | "no_dividend"
+  | "low_payout"
+  | "high_payout"
+  | "no_book";
+
+export interface ValueMethod {
+  id: ValueMethodId;
+  value: number | null;
+  skip?: SkipReason;
+  /** Cifras con las que se explica: múltiplo, beneficio, crecimiento… */
+  v: Record<string, number>;
+  /** Comparables: nombre del grupo */
+  group?: string;
+}
+
+export interface IntrinsicValue {
+  value: number | null; // media de los métodos que sirven; null si no hay al menos dos
+  low: number | null;
+  high: number | null;
+  used: number;
+  methods: ValueMethod[]; // en orden de pantalla; los que no sirven, con `skip`
+  dcf: DcfModel;
+}
+
+/** Tope de los múltiplos históricos: por encima, el beneficio estaba hundido o el precio disparado. */
+const MAX_PE = 40;
+const MAX_EXIT_PE = 30;
+const MIN_PEERS = 5;
+/** Con un solo método no hay media: se enseña su cifra, pero no se da un valor intrínseco. */
+export const MIN_METHODS = 2;
+/** Un banco no gana mucho más rápido de lo que crece su capital. */
+const MAX_BANK_GROWTH = 12;
+
+const num = (v: any): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
+const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
+
+/** Bajista y alcista: los mismos cambios de crecimiento que el DCF, y múltiplos un 15 % más bajos o más altos. */
+const growthIn = (g: number, s: DcfScenarioId) => (s === "bear" ? g - Math.max(2, Math.abs(g) * 0.4) : s === "bull" ? g + Math.max(2, Math.abs(g) * 0.25) : g);
+const multipleIn = (m: number, s: DcfScenarioId) => (s === "bear" ? m * 0.85 : s === "bull" ? m * 1.15 : m);
+
+/**
+ * Comparables: a medio camino entre la mediana de su subsector (si hay al menos 5) y la de su sector. Solo con el
+ * subsector, unas pocas empresas en un momento raro mandaban (memorias en pico para Apple, PER de 200 en Internet).
+ * Bancos y aseguradoras se comparan solo entre ellos.
+ */
+function peersOf(symbol: string, metric: "forward_pe" | "ev_ebitda", isBank: boolean): { multiple: number; n: number; group: string; near: number } | null {
+  const me = classificationOf(symbol);
+  const sector = getBenchmark(symbol)?.sector ?? gicsSector(me?.sector);
+  if (!sector) return null;
+  const own = symbol.replace(".", "-");
+  const rows = getAllBenchmarks().filter((r) => r.peer !== false && r.symbol.replace(".", "-") !== own && r.sector === sector && !!r.flags?.balanceSheetFin === isBank);
+  const pick = (x: BenchmarkRow[]) => x.map((r) => num(r.metrics[metric])).filter((v): v is number => v !== null && v > 0 && v < 100);
+  const wide = pick(rows);
+  if (wide.length < MIN_PEERS) return null;
+  const near = me?.subsector ? pick(rows.filter((r) => classificationOf(r.symbol)?.subsector === me.subsector)) : [];
+  return near.length >= MIN_PEERS
+    ? { multiple: Math.min(MAX_PE, (median(near) + median(wide)) / 2), n: near.length, group: me!.subsector, near: 1 }
+    : { multiple: Math.min(MAX_PE, median(wide)), n: wide.length, group: sector, near: 0 };
+}
+
+const sum4 = (q: any[], k: string): number | null => {
+  const v = q.slice(0, 4).map((p) => num(p?.[k]));
+  return v.length === 4 && v.every((x) => x !== null) ? (v as number[]).reduce((s, x) => s + x, 0) : null;
+};
+
+/** EBITDA de 12 meses; si no viene hecho (Realty Income), beneficio + impuestos + intereses + amortizaciones. */
+function ebitda(q: any[], a: any[]): number | null {
+  const direct = sum4(q, "EBITDA") ?? num(a[0]?.EBITDA);
+  if (direct !== null) return direct;
+  const rows = sum4(q, "netIncome") !== null && sum4(q, "reconciledDepreciation") !== null ? q.slice(0, 4) : a.slice(0, 1);
+  const add = (k: string) => rows.reduce((s, p) => s + Math.abs(num(p?.[k]) ?? 0), 0);
+  const ni = rows.reduce((s, p) => s + (num(p?.netIncome) ?? NaN), 0);
+  return rows.length && Number.isFinite(ni) && add("reconciledDepreciation") > 0 ? ni + add("taxProvision") + add("interestExpense") + add("reconciledDepreciation") : null;
+}
+
+/**
+ * @param fin respuesta de /api/portfolio/financials (annual, quarterly, annualAll, medianas de PER)
+ * @param points serie de /api/valuation (para el P/VC de los bancos y el P/OCF de las inmobiliarias)
+ */
+export function intrinsicValue(fin: any, stock: any, points: any[] | null | undefined, scenario: DcfScenarioId = "base", custom?: ModelDrivers): IntrinsicValue {
+  const annual: any[] = fin?.annual ?? [], quarterly: any[] = fin?.quarterly ?? [];
+  const dcf = runDcf(annual, quarterly, stock, scenario, custom);
+  const symbol = String(stock?.symbol ?? "").toUpperCase();
+  const cal = dcf.calibration;
+  // Los supuestos propios solo mueven el DCF; los demás métodos se quedan en su caso base
+  const s: DcfScenarioId = scenario === "custom" ? "base" : scenario;
+  const done = (methods: ValueMethod[]): IntrinsicValue => {
+    const ok = methods.map((m) => m.value).filter((v): v is number => v !== null);
+    return { value: ok.length >= MIN_METHODS ? ok.reduce((x, y) => x + y, 0) / ok.length : null, low: ok.length ? Math.min(...ok) : null, high: ok.length ? Math.max(...ok) : null, used: ok.length, methods, dcf };
+  };
+  const out = (id: ValueMethodId, skip: SkipReason, v: Record<string, number> = {}): ValueMethod => ({ id, value: null, skip, v });
+  const put = (id: ValueMethodId, value: number, v: Record<string, number>, group?: string): ValueMethod => (value > 0 && Number.isFinite(value) ? { id, value, v, group } : out(id, "no_eps"));
+
+  const mDcf: ValueMethod = dcf.block ? out("dcf", dcf.block) : { id: "dcf", value: dcf.valuation!.fairValuePerShare, v: { growth: dcf.assumptions!.revenueGrowthRate, rate: dcf.assumptions!.discountRateWacc } };
+  // Los tres escenarios promedian los mismos métodos, los que sirven en el base: si no, uno que entra o sale podría dejar
+  // el bajista por encima. Un DCF que en el bajista se queda sin valor cuenta como 0.
+  if (s !== "base") {
+    const base = runDcf(annual, quarterly, stock, "base").block;
+    if (base && mDcf.value !== null) { mDcf.value = null; mDcf.skip = base; }
+    else if (!base && mDcf.value === null) { mDcf.value = 0; delete mDcf.skip; }
+  }
+  if (!cal || dcf.block === "foreign" || dcf.block === "no_data" || dcf.block === "no_shares") return done([mDcf]);
+
+  const cls = classificationOf(symbol);
+  const reit = cal.kind === "reit";
+  const flags = getBenchmark(symbol)?.flags ?? computeScoreMetrics(annual, quarterly, { sector: cls?.sector ?? stock?.profile?.sector, subsector: cls?.subsector }).flags;
+  const isBank = !!flags.balanceSheetFin;
+
+  const inputs = buildBogleInputs(symbol, stock, fin);
+  // BPA de partida: 12 meses o, en cíclicas y años con partidas extraordinarias, el normalizado (bogleEngine.ts).
+  // Sin cotización completa, el de la suma de los cuatro trimestres.
+  const eps0 = inputs.epsBase ?? sum4(quarterly, "dilutedEPS");
+  // Cíclica en un buen momento (Micron): el beneficio se lleva a su margen de medio ciclo, el mismo que usa el DCF
+  const cycle = cal.kind === "cyclical" && cal.opMarginStart > 0 && cal.opMarginTarget > 0 ? clamp(cal.opMarginTarget / cal.opMarginStart, 0, 1) : 1;
+  const eps = eps0 === null ? null : inputs.profile === "cyclical" ? eps0 : eps0 * cycle;
+  const fwd0 = num(stock?.forwardEps), fwd = fwd0 === null ? null : fwd0 * cycle;
+  const thin = eps !== null && eps > 0 && fwd !== null && eps < fwd * 0.25;
+  const hasEps = eps !== null && eps > 0 && !thin;
+  const norm = eps !== null && inputs.epsTTM && Math.abs(eps / inputs.epsTTM - 1) > 0.02 ? 1 : 0; // no es el de los últimos 12 meses
+  const noEps: SkipReason = thin ? "thin_eps" : "no_eps";
+  const g = inputs.epsGrowthModel;
+  const ke = clamp(cal.costOfEquity, MIN_COST_OF_EQUITY, 14) / 100;
+  const list = Array.isArray(points) ? points : [];
+  const last = (k: string) => num([...list].reverse().find((p) => num(p?.[k]) !== null)?.[k]);
+  const ownPe = inputs.peMedianHist;
+
+  // --- Su múltiplo habitual
+  let mHistory: ValueMethod;
+  if (reit) {
+    const stats = list.length ? multipleStats(list, "pocf", "10Y") : null, cash = last("ocfps");
+    mHistory = !stats || cash === null ? out("history", "no_history") : cash <= 0 ? out("history", "no_cash")
+      : put("history", cash * multipleIn(stats.median, s), { multiple: multipleIn(stats.median, s), base: cash, cash: 1 });
+  } else {
+    const m = ownPe === null ? null : multipleIn(Math.min(ownPe, MAX_PE), s);
+    mHistory = !hasEps ? out("history", noEps) : m === null ? out("history", "no_history")
+      : put("history", eps * m, { multiple: m, base: eps, norm, ...(ownPe! > MAX_PE ? { raw: ownPe! } : {}) });
+  }
+
+  // --- Comparables
+  let mPeers: ValueMethod;
+  const peerPe = reit ? null : peersOf(symbol, "forward_pe", isBank);
+  if (reit) {
+    const p = peersOf(symbol, "ev_ebitda", false), e = ebitda(quarterly, annual);
+    const m = p && multipleIn(p.multiple, s);
+    const value = p && e !== null ? (e * m! - cal.totalDebt + cal.totalCash - cal.minorityInterest) / cal.dilutedShares : null;
+    mPeers = !p ? out("peers", "no_peers") : value === null ? out("peers", "no_eps") : !(value > 0) ? (s === "bear" && value + (e! * (p.multiple - m!)) / cal.dilutedShares > 0 ? { id: "peers", value: 0, v: { multiple: m!, base: e!, n: p.n, near: p.near, ev: 1 }, group: p.group } : out("peers", "debt_exceeds")) : put("peers", value, { multiple: m!, base: e!, n: p.n, near: p.near, ev: 1 }, p.group);
+  } else {
+    const m = peerPe && multipleIn(peerPe.multiple, s);
+    mPeers = !peerPe ? out("peers", "no_peers") : fwd === null || fwd <= 0 ? out("peers", "no_forward") : put("peers", fwd * m!, { multiple: m!, base: fwd, n: peerPe.n, near: peerPe.near, norm: cycle < 0.98 ? 1 : 0 }, peerPe.group);
+  }
+
+  // --- Beneficio a 5 años
+  const d0 = num(stock?.dividendRate) ?? 0;
+  let mEarnings: ValueMethod;
+  if (reit) mEarnings = out("earnings", "reit_eps");
+  else if (!hasEps) mEarnings = out("earnings", noEps);
+  else if (g === null) mEarnings = out("earnings", "no_growth");
+  else {
+    // PER de salida: entre el suyo de siempre y el de sus comparables; como mucho 30, porque a los 5 años crecerá menos
+    const refs = [ownPe, peerPe?.multiple ?? null].filter((v): v is number => v !== null);
+    if (!refs.length) mEarnings = out("earnings", "no_history");
+    else {
+      const exit = multipleIn(Math.min(MAX_EXIT_PE, refs.reduce((x, y) => x + y, 0) / refs.length), s);
+      const gs = clamp(growthIn(isBank ? Math.min(g, MAX_BANK_GROWTH) : g, s), -10, 25) / 100;
+      const eps5 = eps * Math.pow(1 + gs, 5);
+      let pv = (eps5 * exit) / Math.pow(1 + ke, 5);
+      for (let t = 1; t <= 5; t++) pv += (d0 * Math.pow(1 + gs, t)) / Math.pow(1 + ke, t);
+      mEarnings = put("earnings", pv, { growth: gs * 100, base: eps5, multiple: exit, rate: ke * 100 });
+    }
+  }
+
+  // --- Dividendos
+  let mDividends: ValueMethod;
+  if (!(d0 > 0)) mDividends = out("dividends", "no_dividend");
+  else {
+    // Lo que gana de verdad por acción: en una inmobiliaria, su caja
+    const earns = reit ? last("ocfps") : hasEps ? eps : null;
+    const payout = earns !== null && earns > 0 ? d0 / earns : null;
+    if (payout === null) mDividends = out("dividends", noEps);
+    else if (payout < 0.4) mDividends = out("dividends", "low_payout", { payout: payout * 100 });
+    else if (payout > 1) mDividends = out("dividends", "high_payout", { payout: payout * 100 });
+    else {
+      const g0 = reit ? Math.min(cal.growthNormalized, 6) : (g ?? cal.growthNormalized);
+      const gs = clamp(growthIn(clamp(g0, 0, 12), s), -5, 14) / 100;
+      const gT = Math.min(cal.terminalGrowth / 100, ke - 0.03);
+      // Al madurar crece menos y puede repartir más: todo menos lo que necesita para crecer a gT
+      const roe = clamp((cal.roic ?? 0) / 100, ke, 0.4);
+      const mature = Math.max(payout, reit ? payout : Math.min(0.85, 1 - gT / ((ke + roe) / 2)));
+      let d = d0, e = d0 / payout, pv = 0;
+      for (let t = 1; t <= 10; t++) {
+        const gt = t <= 5 ? gs : gs + ((gT - gs) * (t - 5)) / 5;
+        e *= 1 + gt;
+        d = e * (t <= 5 ? payout : payout + ((mature - payout) * (t - 5)) / 5);
+        pv += d / Math.pow(1 + ke, t - 0.5);
+      }
+      pv += (e * (1 + gT) * mature) / (ke - gT) / Math.pow(1 + ke, 9.5);
+      mDividends = put("dividends", pv, { base: d0, payout: payout * 100, growth: gs * 100, rate: ke * 100, cash: reit ? 1 : 0 });
+    }
+  }
+
+  const methods = [mDcf, mHistory, mPeers, mEarnings, mDividends];
+  // --- Valor contable
+  if (isBank) {
+    const stats = list.length ? multipleStats(list, "pb", "10Y") : null, bv = last("bvps");
+    methods.splice(2, 0, !stats || bv === null || bv <= 0 ? out("book", "no_book") : put("book", bv * multipleIn(stats.median, s), { multiple: multipleIn(stats.median, s), base: bv }));
+  }
+  return done(methods);
+}

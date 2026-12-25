@@ -763,8 +763,8 @@ export default function PortfolioAIReport({
         <div className="text-[10px] mt-2" style={{ color: p.muted }}>
           {T(
             es,
-            "Valuation: median of fair value (EPS × 10-year median P/E), base-case DCF and analysts' average target vs price. Cheap ≥ +15%, expensive ≤ −15%.",
-            "Valoración: mediana del valor razonable (BPA × PER mediano de 10 años), el DCF base y el objetivo medio de los analistas frente al precio. Barata ≥ +15 %, cara ≤ −15 %."
+            "Valuation: median of fair value (EPS × 10-year median P/E), base-case intrinsic value and analysts' average target vs price. Cheap ≥ +15%, expensive ≤ −15%.",
+            "Valoración: mediana del valor razonable (BPA × PER mediano de 10 años), el valor intrínseco base y el objetivo medio de los analistas frente al precio. Barata ≥ +15 %, cara ≤ −15 %."
           )}
         </div>
       </section>

@@ -18,7 +18,7 @@ export type PositionsMode = "basis" | "valuation" | "health" | "financials";
 type BasisView = "day" | "total" | "weight" | "dividend" | "13f";
 type ValueView = "target" | "dcf" | "fair" | "multiples" | "ma";
 type SortKey = "value" | "metric" | "name";
-type Valued = Record<string, { dcf: number | null; fv: number | null; fvMultiple?: number | null } | undefined>;
+type Valued = Record<string, { iv: number | null; fv: number | null; fvMultiple?: number | null } | undefined>;
 
 interface Props {
   positions: Position[];
@@ -65,7 +65,7 @@ export default function MobilePositions(p: Props) {
     if (p.mode === "health") return p.scored.get(x.ticker.toUpperCase())?.scores?.balanced ?? null;
     if (p.mode === "valuation") {
       if (val === "target") return upside(getAnalystData(x).avgTarget, x.price);
-      if (val === "dcf") return upside(v(x.ticker)?.dcf, x.price);
+      if (val === "intrinsic") return upside(v(x.ticker)?.iv, x.price);
       if (val === "fair") return upside(v(x.ticker)?.fv, x.price);
       if (val === "ma") return x.twoHundredDayAverage ? (x.price / x.twoHundredDayAverage - 1) * 100 : null;
       const pe = p.multiplesOf(x).pe;
@@ -123,14 +123,14 @@ export default function MobilePositions(p: Props) {
       const d = getAnalystData(x);
       const mu = p.multiplesOf(x);
       const waiting = p.valLoading && !v(x.ticker);
-      const target = val === "target" ? d.avgTarget : val === "dcf" ? v(x.ticker)?.dcf : val === "fair" ? v(x.ticker)?.fv : val === "ma" ? x.twoHundredDayAverage : null;
+      const target = val === "target" ? d.avgTarget : val === "intrinsic" ? v(x.ticker)?.iv : val === "fair" ? v(x.ticker)?.fv : val === "ma" ? x.twoHundredDayAverage : null;
       if (val === "multiples")
         return <StockRow key={k} {...common} sub={`${es ? "PER previsto" : "Fwd P/E"} ${num(mu.fwdPe)} · PEG ${num(mu.peg, 2)}`} value={num(mu.pe)} valueSub={es ? "PER" : "P/E"} />;
       return (
         <StockRow
           key={k} {...common}
           sub={`${es ? "Precio" : "Price"} ${money(x.price, { cents: true })}`}
-          value={target ? money(target, { cents: target < 1000 }) : waiting && (val === "dcf" || val === "fair") ? "…" : "—"}
+          value={target ? money(target, { cents: target < 1000 }) : waiting && (val === "intrinsic" || val === "fair") ? "…" : "—"}
           pill={pct(m, 1)} tone={toneOf(m)}
         />
       );
@@ -175,18 +175,18 @@ export default function MobilePositions(p: Props) {
           <Chips
             label={es ? "Método de valoración" : "Valuation method"} value={val} onChange={setVal}
             options={[
-              { id: "target", label: es ? "Analistas" : "Analysts" }, { id: "dcf", label: "DCF" }, { id: "fair", label: es ? "Valor razonable" : "Fair value" },
+              { id: "target", label: es ? "Analistas" : "Analysts" }, { id: "intrinsic", label: es ? "Valor intrínseco" : "Intrinsic value" }, { id: "fair", label: es ? "Valor razonable" : "Fair value" },
               { id: "multiples", label: es ? "Múltiplos" : "Multiples" }, { id: "ma", label: es ? "Media 200" : "200-day" },
             ]}
           />
           <p className="mp-note">
             {val === "target" ? (es ? "Objetivo medio de los analistas y potencial frente al precio." : "Average analyst target and upside from the current price.")
-              : val === "dcf" ? (es ? "Valor por acción por flujos de caja descontados." : "Discounted cash flow value per share.")
+              : val === "intrinsic" ? (es ? "Media de varios métodos: caja futura, múltiplos, beneficios y dividendos." : "Average of several methods: future cash, multiples, earnings and dividends.")
               : val === "fair" ? (es ? "BPA de 12 meses × PER mediano del periodo." : "TTM EPS × median P/E of the period.")
               : val === "multiples" ? (es ? "Precio entre beneficios de los últimos 12 meses." : "Price to trailing 12-month earnings.")
               : (es ? "Media de 200 sesiones y distancia del precio." : "200-day average and distance to price.")}
           </p>
-          {val === "dcf" && (
+          {val === "intrinsic" && (
             <div data-toggle className="mp-seg">
               {(["bear", "base", "bull"] as DcfScenario[]).map((s) => (
                 <button key={s} type="button" aria-pressed={p.dcfScenario === s} onClick={() => p.onDcfScenario(s)}>

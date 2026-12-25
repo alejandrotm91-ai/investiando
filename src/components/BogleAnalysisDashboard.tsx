@@ -442,7 +442,7 @@ No constituye asesoría de inversión.`;
             }`}
           >
             <FileSpreadsheet size={14} />
-            <span>{phone ? (language === "EN" ? "Intrinsic value" : "Valor intrínseco") : language === "EN" ? "Intrinsic value (DCF)" : "Valor intrínseco (DCF)"}</span>
+            <span>{language === "EN" ? "Intrinsic value" : "Valor intrínseco"}</span>
           </button>
           <button aria-pressed={!!(viewMode === "single")}
             onClick={() => setViewMode("single")}

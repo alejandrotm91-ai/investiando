@@ -5,7 +5,7 @@ import { Check, FileSpreadsheet } from "lucide-react";
 import { buildQuarterlyHistoricalStatements, projectQuarterlyStatements, type DcfModel, type StatementPeriod } from "../../utils/threeStatementModel";
 import { big, isNum, localizePeriod, pc } from "./dcfText";
 
-type Row = { k: string; get: (p: StatementPeriod) => number | null; pct?: boolean; strong?: boolean; sub?: boolean };
+type Row = { k: string; get: (p: StatementPeriod) => number | null; pct?: boolean; strong?: boolean; sub?: boolean; biz?: boolean }; // biz: no dice nada en bancos y aseguradoras
 
 const money = (k: keyof StatementPeriod) => (p: StatementPeriod) => { const v = p[k]; return isNum(v) ? v : null; };
 const ratio = (k: keyof StatementPeriod) => (p: StatementPeriod) => { const v = p[k]; return isNum(v) ? v * 100 : null; };
@@ -19,11 +19,11 @@ function sections(es: boolean): { title: string; say: string; rows: Row[] }[] {
       rows: [
         { k: es ? "Ventas" : "Revenue", get: money("revenue"), strong: true },
         { k: es ? "Crecimiento" : "Growth", get: ratio("revenueGrowth"), pct: true, sub: true },
-        { k: es ? "Beneficio bruto" : "Gross profit", get: gross(money("grossProfit")) },
-        { k: es ? "Margen bruto" : "Gross margin", get: gross(ratio("grossMargin")), pct: true, sub: true },
-        { k: es ? "Beneficio operativo (EBIT)" : "Operating income (EBIT)", get: money("operatingIncome"), strong: true },
-        { k: es ? "Margen operativo" : "Operating margin", get: ratio("operatingMargin"), pct: true, sub: true },
-        { k: es ? "Intereses" : "Interest", get: money("netInterestExpense") },
+        { biz: true, k: es ? "Beneficio bruto" : "Gross profit", get: gross(money("grossProfit")) },
+        { biz: true, k: es ? "Margen bruto" : "Gross margin", get: gross(ratio("grossMargin")), pct: true, sub: true },
+        { biz: true, k: es ? "Beneficio operativo (EBIT)" : "Operating income (EBIT)", get: money("operatingIncome"), strong: true },
+        { biz: true, k: es ? "Margen operativo" : "Operating margin", get: ratio("operatingMargin"), pct: true, sub: true },
+        { biz: true, k: es ? "Intereses" : "Interest", get: money("netInterestExpense") },
         { k: es ? "Impuestos" : "Taxes", get: money("taxExpense") },
         { k: es ? "Beneficio neto" : "Net income", get: money("netIncome"), strong: true },
         { k: es ? "Margen neto" : "Net margin", get: ratio("netMargin"), pct: true, sub: true },
@@ -33,8 +33,8 @@ function sections(es: boolean): { title: string; say: string; rows: Row[] }[] {
       title: "Balance", say: es ? "Lo que tiene y lo que debe" : "What it owns and owes",
       rows: [
         { k: es ? "Caja" : "Cash", get: money("cashAndEquivalents") },
-        { k: es ? "Activo corriente" : "Current assets", get: money("totalCurrentAssets") },
-        { k: es ? "Inmovilizado" : "Property and equipment", get: money("netPPE") },
+        { biz: true, k: es ? "Activo corriente" : "Current assets", get: money("totalCurrentAssets") },
+        { biz: true, k: es ? "Inmovilizado" : "Property and equipment", get: money("netPPE") },
         { k: es ? "Fondo de comercio e intangibles" : "Goodwill and intangibles", get: money("goodwillAndIntangibles") },
         { k: es ? "Activo total" : "Total assets", get: money("totalAssets"), strong: true },
         { k: es ? "Deuda financiera" : "Financial debt", get: money("totalDebt") },
@@ -45,10 +45,10 @@ function sections(es: boolean): { title: string; say: string; rows: Row[] }[] {
     {
       title: es ? "Flujo de caja" : "Cash flow", say: es ? "El dinero que entra de verdad" : "The money that actually comes in",
       rows: [
-        { k: es ? "Caja de las operaciones" : "Operating cash flow", get: money("operatingCashFlow"), strong: true },
-        { k: es ? "Amortizaciones (incluidas)" : "Depreciation (included)", get: money("depreciationAmortization"), sub: true },
-        { k: es ? "Inversión (capex)" : "Capital spending", get: (p) => (isNum(p.capitalExpenditures) ? -p.capitalExpenditures : null) },
-        { k: es ? "Caja libre" : "Free cash flow", get: money("freeCashFlow"), strong: true },
+        { biz: true, k: es ? "Caja de las operaciones" : "Operating cash flow", get: money("operatingCashFlow"), strong: true },
+        { biz: true, k: es ? "Amortizaciones (incluidas)" : "Depreciation (included)", get: money("depreciationAmortization"), sub: true },
+        { biz: true, k: es ? "Inversión (capex)" : "Capital spending", get: (p) => (isNum(p.capitalExpenditures) ? -p.capitalExpenditures : null) },
+        { biz: true, k: es ? "Caja libre" : "Free cash flow", get: money("freeCashFlow"), strong: true },
         { k: es ? "Dividendos y recompras" : "Dividends and buybacks", get: (p) => (isNum(p.equityRepurchaseDividends) ? -p.equityRepurchaseDividends : null) },
       ],
     },
@@ -58,7 +58,7 @@ function sections(es: boolean): { title: string; say: string; rows: Row[] }[] {
 export default function Statements({ ticker, model, quarterly, es }: { key?: string; ticker: string; model: DcfModel; quarterly: any[]; es: boolean }) {
   const [freq, setFreq] = useState<"annual" | "quarterly">("annual");
   const [copied, setCopied] = useState(false);
-  const project = model.assumptions && model.calibration && !["financial", "reit", "foreign"].includes(String(model.block));
+  const project = model.assumptions && model.calibration && !model.equity && !["financial", "reit", "foreign"].includes(String(model.block));
   const periods = useMemo(() => {
     if (freq === "quarterly") {
       const h = buildQuarterlyHistoricalStatements(quarterly).slice(-8);
@@ -67,7 +67,8 @@ export default function Statements({ ticker, model, quarterly, es }: { key?: str
     }
     return [...model.history.slice(-5), ...(model.ttm ? [model.ttm] : []), ...(project ? model.projection : [])];
   }, [freq, model, quarterly, project]);
-  const S = useMemo(() => sections(es), [es]);
+  const bank = (model.equity && !model.equity.light) || model.block === "financial" || model.block === "burns_capital";
+  const S = useMemo(() => sections(es).map((s) => ({ ...s, rows: bank ? s.rows.filter((r) => !r.biz) : s.rows })), [es, bank]);
   if (!periods.length) return null;
   const fmt = (r: Row, p: StatementPeriod) => { const v = r.get(p); return r.pct ? pc(v) : big(v); };
   const label = (p: StatementPeriod) => (p.isTTM ? (es ? "12 meses" : "Last 12 mo.") : localizePeriod(p.yearLabel, es));

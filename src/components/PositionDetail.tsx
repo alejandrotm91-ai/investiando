@@ -2,7 +2,9 @@ import React, { useEffect, useMemo, useState } from "react";
 import type { Position } from "../types";
 import { getAnalystData } from "../utils/analystData";
 import { getFinancials, getStock, getValuation } from "../utils/financialsCache";
-import { dcfPerShare, epsFairValue, type DcfScenario, type FvRange } from "../utils/holdingsValuation";
+import { intrinsicValue } from "../utils/intrinsicValue";
+import { useScoreBenchmarks } from "../utils/useScoreBenchmarks";
+import { epsFairValue, type DcfScenario, type FvRange } from "../utils/holdingsValuation";
 import { money, pct, toneOf, type Lang } from "./mobile/Lists";
 
 // Ficha de una posición: tus cifras, el precio frente a las valoraciones, el BPA de cada trimestre frente al
@@ -57,7 +59,7 @@ export default function PositionDetail({ position: pos, language, financialsData
     let active = true;
     const t = pos.ticker;
     getStock(t).then((d) => active && setStock(d && !d.isFallback ? d : null));
-    if (!hasFin) getFinancials(t).then((d) => active && setFinLocal(d ? { annual: d.annual, quarterly: d.quarterly } : null));
+    if (!hasFin) getFinancials(t).then((d) => active && setFinLocal(d ?? null));
     getValuation(t).then((d) => active && Array.isArray(d?.points) && setPoints(d.points));
     fetch(`/api/chart/${encodeURIComponent(t)}?range=10Y`)
       .then((r) => (r.ok ? r.json() : []))
@@ -121,9 +123,10 @@ function PriceField({ pos, stock, fin, points, scenario, range, es }: {
   pos: Position; stock: StockInfo | null | undefined; fin: Financials | null | undefined; points: any[]; scenario: DcfScenario; range: FvRange; es: boolean;
 }) {
   const price = pos.price;
-  const dcf = useMemo(() => {
-    try { return stock && fin?.annual?.length ? dcfPerShare(fin.annual, fin.quarterly, stock, scenario) : null; } catch { return null; }
-  }, [stock, fin, scenario]);
+  const peersV = useScoreBenchmarks();
+  const iv = useMemo(() => {
+    try { return stock && fin?.annual?.length ? intrinsicValue(fin, stock, points, scenario).value : null; } catch { return null; }
+  }, [stock, fin, points, scenario, peersV]);
   const fair = useMemo(() => epsFairValue(points, range), [points, range]);
   if (!(price > 0)) return null;
 
@@ -147,7 +150,7 @@ function PriceField({ pos, stock, fin, points, scenario, range, es }: {
       band: isNum(high) && high > 0 ? [isNum(low) && low > 0 ? low : Math.min(mean, high), Math.max(mean, high)] : undefined,
       dot: mean, value: usd(mean), up: change(mean, price),
     });
-  if (isNum(dcf)) rows.push({ k: "DCF", note: scen, dot: dcf, value: usd(dcf), up: change(dcf, price) });
+  if (isNum(iv)) rows.push({ k: es ? "Valor intrínseco" : "Intrinsic value", note: scen, dot: iv, value: usd(iv), up: change(iv, price) });
   if (fair) rows.push({ k: es ? "Valor razonable" : "Fair value", note: `${es ? "PER" : "P/E"} ${fair.multiple.toFixed(0)}×`, dot: fair.value, value: usd(fair.value), up: change(fair.value, price) });
   if (!rows.length) return null;
 

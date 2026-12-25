@@ -588,8 +588,8 @@ export default function LandingShowcase({ language, theme, onThemeChange, onLang
                   <h3 className="lp-h" style={{ fontSize: 22, margin: 0 }}>{t("Valuation", "Valoración")}</h3>
                   <p style={{ fontSize: 15, lineHeight: 1.6, color: "var(--muted)", margin: 0 }}>
                     {t(
-                      "P/E, P/FCF, EV/EBITDA and more against their own history, a fair-value range, a 3-statement model with DCF, and the engines of return.",
-                      "P/E, P/FCF, EV/EBITDA y más frente a su propia historia, un rango de valor razonable, un modelo de 3 estados con DCF y los motores de rentabilidad."
+                      "P/E, P/FCF, EV/EBITDA and more against their own history, a fair-value range, an intrinsic value averaged from several methods, and the engines of return.",
+                      "P/E, P/FCF, EV/EBITDA y más frente a su propia historia, un rango de valor razonable, un valor intrínseco que promedia varios métodos y los motores de rentabilidad."
                     )}
                   </p>
                   <svg viewBox="0 0 300 90" style={{ width: "100%", height: 90, marginTop: "auto" }} aria-hidden="true">
@@ -850,7 +850,7 @@ export default function LandingShowcase({ language, theme, onThemeChange, onLang
                     items: [
                       t("Everything in Free", "Todo lo de Gratis"),
                       t("Company KPIs and segments", "KPIs y segmentos de cada empresa"),
-                      t("Valuation: multiples, fair value, DCF and Bogle engines", "Valoración: múltiplos, valor razonable, DCF y motores de Bogle"),
+                      t("Valuation: multiples, intrinsic value and Bogle engines", "Valoración: múltiplos, valor intrínseco y motores de Bogle"),
                       t("Portfolio simulation and analysis", "Simulación y análisis de tu cartera"),
                       t("AI statement analysis, portfolios and screenshot import", "Análisis de estados financieros, carteras e importación de capturas con IA"),
                       t("Up to 2 portfolios", "Hasta 2 carteras"),

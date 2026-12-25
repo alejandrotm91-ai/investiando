@@ -1,10 +1,7 @@
 // Valoración por acción para la vista Valuation de Holdings, con los mismos cálculos que Stock Explorer:
-// - DCF: calibración + escenario (Bajista/Base/Alcista) + proyección a 5 años + DCF (threeStatementModel.ts),
-//   igual que la pestaña DCF de ThreeStatementModel.tsx con los datos de /api/portfolio/financials y /api/stock.
+// - Valor intrínseco por escenario: intrinsicValue.ts (media de varios métodos).
 // - Valor razonable por múltiplos: BPA diluido TTM × PER mediano del rango elegido (un valor por mes), igual
 //   que la pestaña EPS de FairValueGraph.tsx con los puntos de /api/valuation.
-
-import { runDcf } from "./threeStatementModel";
 
 export type DcfScenario = "bear" | "base" | "bull";
 export type FvRange = "YTD" | "1Y" | "3Y" | "5Y" | "10Y" | "ALL";
@@ -50,10 +47,4 @@ export function epsFairValue(points: { d: string; eps?: number | null; pe?: numb
   const eps = last?.eps;
   if (typeof eps !== "number" || !(eps > 0)) return null;
   return { value: eps * stats.median, multiple: stats.median };
-}
-
-/** Valor por acción del DCF en un escenario. null si la empresa no se puede valorar así (`block` en runDcf). */
-export function dcfPerShare(annual: any[] | undefined, quarterly: any[] | undefined, stock: any, scenario: DcfScenario): number | null {
-  const m = runDcf(annual, quarterly, stock, scenario);
-  return m.block ? null : m.valuation?.fairValuePerShare ?? null;
 }
