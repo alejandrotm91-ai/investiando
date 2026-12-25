@@ -85,9 +85,19 @@ html.dark .dv-scen button[aria-pressed="true"] { background: #2a344b; }
 .dv-methods strong small[data-tone="down"] { color: var(--m-down); }
 .dv-unused { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--m-line); }
 .dv-unused h4 { margin: 0; font: 600 13.5px/1.3 "Inter", sans-serif; }
-.dv-unused ul { display: grid; gap: 6px; margin-top: 8px; }
-.dv-unused li { font-size: 13.5px; line-height: 1.45; color: var(--m-soft); }
-.dv-unused li b { font-weight: 550; color: var(--m-ink); }
+.dv-unused ul { display: grid; gap: 4px 20px; margin-top: 6px; }
+.dv-unused > p { margin-top: 8px; font-size: 13.5px; line-height: 1.45; color: var(--m-soft); }
+.dv-unused > p b { font-weight: 550; color: var(--m-ink); }
+/* La explicación de cada método, plegada tras su nombre. El panel se ancla al bloque, no al botón, para no salirse en el teléfono. */
+.dv-methods :is(.dv-step-text, .dv-unused li) { position: relative; }
+.dv-methods .dk-pop { position: static; }
+.dv-info { position: relative; display: inline-flex; align-items: center; gap: 7px; padding: 4px 0; border-radius: 6px; text-align: left; color: var(--m-ink); }
+.dv-info::after { content: ""; position: absolute; inset: -7px -8px; }
+.dv-info svg { flex: none; color: var(--m-soft); transition: color 140ms ease; }
+.dv-info[aria-expanded="true"] svg { color: var(--m-accent); }
+.dv-unused .dv-info b { font-size: 13.5px; font-weight: 550; }
+.dv-methods .dk-pop-panel { top: calc(100% + 6px); max-width: calc(100vw - 72px); padding: 12px 14px; border: 1px solid var(--m-line); transform-origin: 0 0; }
+.dv-methods .dk-pop-panel p { font-size: 13.5px; line-height: 1.5; color: var(--m-ink); }
 
 /* ---------- 3. caja año a año ---------- */
 .dv-bars { display: flex; gap: 2px; }
@@ -205,6 +215,7 @@ html .dv .dv-st-card td[data-neg] { color: var(--m-down) !important; }
   .dv-chips button:hover, .dv-seg button:hover, .dv-scen button:not([aria-pressed="true"]):hover { color: var(--m-ink); }
   .dv-scen button:not([aria-pressed="true"]):hover { background: color-mix(in srgb, var(--m-surface) 50%, transparent); }
   .dv :is(.dv-more, summary):hover { color: var(--m-ink); }
+  .dv-info:hover svg { color: var(--m-ink); }
 }
 @media (max-width: 767px) {
   .dv-pick form { display: none; }
@@ -215,6 +226,7 @@ html .dv .dv-st-card td[data-neg] { color: var(--m-down) !important; }
 }
 @media (min-width: 768px) {
   .dv-card { padding: 24px 26px; }
+  .dv-unused ul { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dv-hero { padding: 28px 28px 24px; }
   .dv :is(.dv-steps, .dv-imp) strong { grid-area: auto; }
   .dv-steps > li { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr) 92px; align-items: center; gap: 24px; }

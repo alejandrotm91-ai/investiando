@@ -1,6 +1,8 @@
-// Los métodos que forman el valor intrínseco: la cifra de cada uno, de dónde sale y la media. Debajo, los que no
-// sirven para esta empresa y por qué. Cálculo en utils/intrinsicValue.ts.
+// Los métodos que forman el valor intrínseco: la cifra de cada uno y la media. Debajo, los que no sirven para esta
+// empresa. La explicación de cada uno se abre al pulsar su nombre (ⓘ). Cálculo en utils/intrinsicValue.ts.
+import { Info } from "lucide-react";
 import type { IntrinsicValue } from "../../utils/intrinsicValue";
+import Popover from "../desktop/Popover";
 import { methodName, methodWhy, skipWhy } from "./methodText";
 import { usd } from "./dcfText";
 
@@ -20,6 +22,11 @@ export default function Methods({ iv, price, isBank, es }: { iv: IntrinsicValue;
   const cell = (v: number) => (
     <strong>{usd(v)}{price > 0 && <small data-tone={v >= price ? "up" : "down"}>{change(v, price)}</small>}</strong>
   );
+  const info = (name: string, label: string, text: string) => (
+    <Popover label={`${name}: ${label}`} trigger={<><b>{name}</b><Info size={15} aria-hidden="true" /></>} triggerClass="dv-info" width={300}>
+      {() => <p>{text}</p>}
+    </Popover>
+  );
   return (
     <section className="dv-card dv-methods" id="intrinsic-methods">
       <header>
@@ -32,7 +39,7 @@ export default function Methods({ iv, price, isBank, es }: { iv: IntrinsicValue;
       <ol className="dv-steps">
         {used.map((m) => (
           <li key={m.id}>
-            <div className="dv-step-text"><b>{methodName(m, es)}</b><small>{methodWhy(m, iv, isBank, es)}</small></div>
+            <div className="dv-step-text">{info(methodName(m, es), es ? "de dónde sale" : "where it comes from", methodWhy(m, iv, isBank, es))}</div>
             {row(m.value!)}
             {cell(m.value!)}
           </li>
@@ -48,7 +55,9 @@ export default function Methods({ iv, price, isBank, es }: { iv: IntrinsicValue;
       {out.length > 0 && (
         <div className="dv-unused">
           <h4>{es ? "No cuentan para esta empresa" : "Not used for this company"}</h4>
-          <ul>{out.map((m) => <li key={m.id}><b>{methodName(m, es)}.</b> {skipWhy(m, es)}</li>)}</ul>
+          <ul>{out.filter((m) => m.skip !== "debt_exceeds").map((m) => <li key={m.id}>{info(methodName(m, es), es ? "por qué no cuenta" : "why it isn't used", skipWhy(m, es))}</li>)}</ul>
+          {/* Este cambia cómo se lee la media: se deja a la vista */}
+          {out.filter((m) => m.skip === "debt_exceeds").map((m) => <p key={m.id}><b>{methodName(m, es)}.</b> {skipWhy(m, es)}</p>)}
         </div>
       )}
     </section>
