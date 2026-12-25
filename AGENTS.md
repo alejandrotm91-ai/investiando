@@ -546,7 +546,7 @@ Entrada única: `runDcf(annual, quarterly, quote, escenario, propio?)` → `DcfM
 
 Tres estados: el balance proyectado cuadra por construcción (caja = previa + operaciones − capex − reparto ± deuda). La vista trimestral proyecta con estacionalidad; el DCF sale siempre de la anual.
 
-**Validación** (307 empresas valoradas): valor ÷ precio mediano 0,88 en el escenario base (percentiles 25–75: 0,50–1,21), 0,57 en el bajista y 1,14 en el alcista; con el método anterior, 0,45 y un 10 % de empresas en 0 $. Coca-Cola a mano = motor = centro de la tabla de sensibilidad. El crecimiento implícito devuelve el precio en todas las que lo tienen. **No es una señal a corto plazo**: entre 2019 y 2025 la correlación de rango con el exceso de rentabilidad fue 0,018 a 12 meses y 0,045 a 24 (−0,006 y 0,004 antes).
+**Validación** (307 empresas valoradas): valor ÷ precio mediano 0,87 en el escenario base (percentiles 25–75: 0,49–1,20), 0,57 en el bajista y 1,14 en el alcista; con el método anterior, 0,45 y un 10 % de empresas en 0 $. Coca-Cola a mano = motor = centro de la tabla de sensibilidad. El crecimiento implícito devuelve el precio en todas las que lo tienen. **No es una señal a corto plazo**: entre 2019 y 2025 la correlación de rango con el exceso de rentabilidad fue 0,018 a 12 meses y 0,045 a 24 (−0,006 y 0,004 antes).
 
 **Límites**: financieras de marca (Ford, GM, Deere, Caterpillar) salen bajas porque su deuda financia a clientes; las inversiones a largo plazo (Apple, ~2 % del valor) no están en la caja; más de la mitad del valor suele venir del año 11 en adelante. Los motores de Bogle (§12) siguen con 4,3 % y 5,5 % en su tasa exigida.
 
