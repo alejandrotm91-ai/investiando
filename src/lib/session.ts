@@ -76,6 +76,7 @@ const SHARED_USER_KEYS = [
   "whatif_custom_margin_active",
   "investiando_recent_searches",
   "investiando_watchlist",
+  "stock_tracker_dcf_assumptions", // supuestos del antiguo Modelo DCF (quitado)
 ];
 
 /** Borra de este navegador los datos de la persona que sale (carteras, lista de seguimiento, simulación…). */

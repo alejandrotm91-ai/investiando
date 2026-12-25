@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { getFinancials } from "../utils/financialsCache";
 import { apiErrorMessage, readJson } from "../lib/apiErrors";
-import { Loader2, ChevronLeft, ChevronRight, DollarSign, Activity, FileText, Calendar, Building, Building2, LayoutGrid, Table, Coins, Wallet, Sparkles, TrendingUp, TrendingDown, Search } from "lucide-react";
+import { Loader2, ChevronLeft, ChevronRight, DollarSign, Activity, Building, Building2, LayoutGrid, Table, Coins, Wallet, Sparkles, TrendingUp, TrendingDown, Search } from "lucide-react";
 
 interface CompanyFinancialsProps {
   language: "EN" | "ES";
@@ -71,55 +71,12 @@ export function CompanyFinancials({
   const viewMode = externalViewMode !== undefined ? externalViewMode : internalViewMode;
   const setViewMode = onViewModeChange || setInternalViewMode;
   const [periodMode, setPeriodMode] = useState<"annual" | "quarterly">("quarterly");
-  const [statementType, setStatementType] = useState<"income" | "balance" | "cashflow" | "dcf">("income");
+  const [statementType, setStatementType] = useState<"income" | "balance" | "cashflow">("income");
   const [financials, setFinancials] = useState<{ annual: any[]; annualAll?: any[]; quarterly: any[]; quarterlyAll?: any[] } | null>(null);
   // Tabla: ventana de columnas visibles (0 = las más recientes); las flechas muestran los años anteriores
   const [colOffset, setColOffset] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  // DCF Model States
-  const [dcfGrowthRate, setDcfGrowthRate] = useState<number>(10);
-  const [dcfDiscountRate, setDcfDiscountRate] = useState<number>(8);
-  const [dcfTerminalGrowthRate, setDcfTerminalGrowthRate] = useState<number>(2.5);
-  const [currentPrice, setCurrentPrice] = useState<number | null>(null);
-  
-  const [dcfAssumptionsMap, setDcfAssumptionsMap] = useState<Record<string, { growthRate: number; discountRate: number; terminalGrowthRate: number }>>({});
-  const [showDcfAssumptionsTable, setShowDcfAssumptionsTable] = useState(false);
-
-  useEffect(() => {
-    const saved = localStorage.getItem("stock_tracker_dcf_assumptions");
-    if (saved) {
-      try {
-        setDcfAssumptionsMap(JSON.parse(saved));
-      } catch (e) {}
-    }
-  }, []);
-
-  useEffect(() => {
-    if (dcfAssumptionsMap[selectedTicker]) {
-      setDcfGrowthRate(dcfAssumptionsMap[selectedTicker].growthRate);
-      setDcfDiscountRate(dcfAssumptionsMap[selectedTicker].discountRate);
-      setDcfTerminalGrowthRate(dcfAssumptionsMap[selectedTicker].terminalGrowthRate);
-    } else {
-      setDcfGrowthRate(10);
-      setDcfDiscountRate(8);
-      setDcfTerminalGrowthRate(2.5);
-    }
-  }, [selectedTicker, dcfAssumptionsMap]);
-
-  const saveCurrentDcfAssumptions = () => {
-    const newMap = {
-      ...dcfAssumptionsMap,
-      [selectedTicker]: {
-        growthRate: dcfGrowthRate,
-        discountRate: dcfDiscountRate,
-        terminalGrowthRate: dcfTerminalGrowthRate,
-      }
-    };
-    setDcfAssumptionsMap(newMap);
-    localStorage.setItem("stock_tracker_dcf_assumptions", JSON.stringify(newMap));
-  };
 
   const [aiAnalysis, setAiAnalysis] = useState<any[] | null>(null);
   const [aiLoading, setAiLoading] = useState(false);
@@ -174,80 +131,6 @@ export function CompanyFinancials({
     }
   };
 
-  const calculateReverseDCF = (targetPrice: number) => {
-    if (!financials?.annual || financials.annual.length === 0) return null;
-    const latest = financials.annual[0];
-    const fcf = latest.freeCashFlow;
-    const netIncome = latest.netIncomeCommonStockholders;
-    const eps = latest.basicEPS || latest.dilutedEPS;
-    const cash = latest.cashAndCashEquivalents || 0;
-    const totalDebt = latest.totalDebt || 0;
-    
-    if (fcf === undefined || fcf === null || netIncome === undefined || netIncome === null || eps === undefined || eps === null || eps === 0) return null;
-    const sharesOutstanding = netIncome / eps;
-    const discountRate = dcfDiscountRate / 100;
-    const terminalGrowthRate = dcfTerminalGrowthRate / 100;
-
-    let low = -0.99;
-    let high = 10.0;
-    let mid = 0;
-
-    for (let i = 0; i < 50; i++) {
-        mid = (low + high) / 2;
-        
-        let currentFCF = fcf;
-        let presentValueFCF = 0;
-        let pF = [];
-        for (let j = 1; j <= 5; j++) {
-            currentFCF *= (1 + mid);
-            pF.push(currentFCF);
-            presentValueFCF += currentFCF / Math.pow(1 + discountRate, j);
-        }
-        
-        let effTerminal = Math.min(terminalGrowthRate, discountRate - 0.0001);
-        let terminalValue = (pF[4] * (1 + effTerminal)) / (discountRate - effTerminal);
-        let presentValueTerminal = terminalValue / Math.pow(1 + discountRate, 5);
-        let enterpriseValue = presentValueFCF + presentValueTerminal;
-        let equityValue = enterpriseValue + cash - totalDebt;
-        let intrinsicValuePerShare = equityValue / sharesOutstanding;
-        
-        if (intrinsicValuePerShare < targetPrice) {
-            low = mid;
-        } else {
-            high = mid;
-        }
-    }
-    return mid * 100;
-  };
-
-  useEffect(() => {
-    if (!selectedTicker) return;
-
-    let cancelled = false;
-    setCurrentPrice(null); // sin precio real la comparación no se muestra
-    const fetchQuote = async () => {
-      try {
-        const res = await fetch("/api/portfolio/quotes", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ holdings: [{ ticker: selectedTicker, shares: 1, avgCost: 1 }] }),
-        });
-        if (res.ok) {
-          const data = await res.json();
-          const pos = data.positions?.[0];
-          if (!cancelled && pos?.price && pos.dataSource !== "synthetic") setCurrentPrice(pos.price);
-        }
-      } catch (err) {
-        // sin precio: la comparación con el DCF no se muestra
-      }
-    };
-    
-    fetchQuote();
-    return () => {
-      cancelled = true;
-    };
-  }, [selectedTicker]);
-
   useEffect(() => {
     if (!selectedTicker) return;
 
@@ -258,19 +141,6 @@ export function CompanyFinancials({
       const sortedAnnual = [...(raw.annual || [])].sort(sortFn);
       const sortedQuarterly = [...(raw.quarterly || [])].sort(sortFn);
       setFinancials({ annual: sortedAnnual, annualAll: (raw as any).annualAll ? [...(raw as any).annualAll].sort(sortFn) : undefined, quarterly: sortedQuarterly, quarterlyAll: (raw as any).quarterlyAll ? [...(raw as any).quarterlyAll].sort(sortFn) : undefined });
-      
-      if (sortedAnnual.length >= 2) {
-        const revCurrent = sortedAnnual[0].totalRevenue;
-        const revPrior = sortedAnnual[1].totalRevenue;
-        if (revCurrent !== undefined && revPrior !== undefined && revPrior !== 0) {
-          const yoy = ((revCurrent - revPrior) / Math.abs(revPrior)) * 100;
-          setDcfGrowthRate(Number(yoy.toFixed(1)));
-        } else {
-          setDcfGrowthRate(10);
-        }
-      } else {
-        setDcfGrowthRate(10);
-      }
       
       setLoading(false);
       setError(null);
@@ -288,19 +158,6 @@ export function CompanyFinancials({
         const sortedQuarterly = [...(data.quarterly || [])].sort(sortFn);
         
         setFinancials({ annual: sortedAnnual, annualAll: data.annualAll ? [...data.annualAll].sort(sortFn) : undefined, quarterly: sortedQuarterly, quarterlyAll: data.quarterlyAll ? [...data.quarterlyAll].sort(sortFn) : undefined });
-
-        if (sortedAnnual.length >= 2) {
-          const revCurrent = sortedAnnual[0].totalRevenue;
-          const revPrior = sortedAnnual[1].totalRevenue;
-          if (revCurrent !== undefined && revPrior !== undefined && revPrior !== 0) {
-            const yoy = ((revCurrent - revPrior) / Math.abs(revPrior)) * 100;
-            setDcfGrowthRate(Number(yoy.toFixed(1)));
-          } else {
-            setDcfGrowthRate(10);
-          }
-        } else {
-          setDcfGrowthRate(10);
-        }
       } catch (err: any) {
         setError(err.message);
       } finally {
@@ -512,61 +369,6 @@ export function CompanyFinancials({
     );
   };
 
-  const calculateDCF = () => {
-    if (!financials?.annual || financials.annual.length === 0) return null;
-    const latest = financials.annual[0];
-    
-    // Get inputs
-    const fcf = getFieldValue(latest, "freeCashFlow");
-    const netIncome = getFieldValue(latest, "netIncomeCommonStockholders");
-    const eps = getFieldValue(latest, "basicEPS") || getFieldValue(latest, "dilutedEPS");
-    const cash = getFieldValue(latest, "cashAndCashEquivalents") || 0;
-    const totalDebt = getFieldValue(latest, "totalDebt") || 0;
-    
-    if (fcf === undefined || fcf === null || netIncome === undefined || netIncome === null || eps === undefined || eps === null || eps === 0) return null;
-    
-    const sharesOutstanding = netIncome / eps;
-    
-    const growthRate = dcfGrowthRate / 100;
-    const discountRate = dcfDiscountRate / 100;
-    const terminalGrowthRate = dcfTerminalGrowthRate / 100;
-    
-    let currentFCF = fcf;
-    let presentValueFCF = 0;
-    const projectedFCFs = [];
-    
-    for (let i = 1; i <= 5; i++) {
-        currentFCF *= (1 + growthRate);
-        projectedFCFs.push(currentFCF);
-        presentValueFCF += currentFCF / Math.pow(1 + discountRate, i);
-    }
-    
-    // Terminal Value
-    // Using Perpetuity Growth Method
-    const terminalValue = (projectedFCFs[4] * (1 + terminalGrowthRate)) / (discountRate - terminalGrowthRate);
-    const presentValueTerminal = terminalValue / Math.pow(1 + discountRate, 5);
-    
-    const enterpriseValue = presentValueFCF + presentValueTerminal;
-    const equityValue = enterpriseValue + cash - totalDebt;
-    const intrinsicValuePerShare = equityValue / sharesOutstanding;
-    
-    return {
-        fcf,
-        sharesOutstanding,
-        intrinsicValuePerShare,
-        equityValue,
-        enterpriseValue,
-        presentValueFCF,
-        presentValueTerminal,
-        terminalValue,
-        cash,
-        totalDebt,
-        projectedFCFs
-    };
-  };
-
-  const dcfResult = calculateDCF();
-
   return (
     <div className="bg-theme-card/60 border border-theme-border/80 p-6 rounded-2xl flex flex-col gap-6">
       
@@ -576,18 +378,6 @@ export function CompanyFinancials({
           <h2 className="text-xl font-display font-bold text-theme-text-bright tracking-wide uppercase flex items-center gap-2 max-md:flex-wrap">
             <Building2 className="text-emerald-500 dark:text-emerald-400" size={20} />
             {language === "EN" ? "Company Financials" : "Datos Financieros"}
-            {viewMode === "cards" && dcfResult && (
-              <button 
-                onClick={() => {
-                  setViewMode("table");
-                  setStatementType("dcf");
-                }}
-                className="md:ml-4 flex items-center gap-2 text-sm bg-emerald-500/10 hover:bg-emerald-500/20 transition-colors px-3 py-1 rounded-full border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 normal-case tracking-normal cursor-pointer"
-              >
-                <Activity size={14} />
-                {language === "EN" ? "Intrinsic Value" : "Valor Intrínseco"}: ${dcfResult.intrinsicValuePerShare.toFixed(2)}
-              </button>
-            )}
           </h2>
           <p className="max-md:hidden text-xs text-theme-text-muted mt-1">
             {language === "EN" 
@@ -688,7 +478,7 @@ export function CompanyFinancials({
           )}
 
           {/* Años anteriores: ventana de columnas de la tabla (las más antiguas, a la derecha) */}
-          {viewMode === "table" && statementType !== "dcf" && tableData.length > TABLE_COLS && (
+          {viewMode === "table" && tableData.length > TABLE_COLS && (
             <div data-toggle className="flex items-center bg-theme-sidebar p-1 rounded-xl border border-theme-border/70 text-[11px] font-bold">
               <button
                 onClick={() => setColOffset(Math.max(0, offset - 1))}
@@ -874,20 +664,9 @@ export function CompanyFinancials({
             >
               {language === "EN" ? "Cash Flow" : "Flujo de Caja"}
             </button>
-            <button
-              onClick={() => setStatementType("dcf")}
-              className={`px-4 py-2 text-sm font-bold uppercase tracking-wider border-b-2 transition-all flex items-center gap-2 cursor-pointer ${
-                statementType === "dcf" 
-                  ? "border-amber-500 text-amber-600 dark:text-amber-500" 
-                  : "border-transparent text-theme-text-muted hover:text-theme-text"
-              }`}
-            >
-              <Activity size={16} />
-              {language === "EN" ? "DCF Model" : "Modelo DCF"}
-            </button>
           </div>
 
-          {/* Data Table / DCF View */}
+          {/* Data Table */}
           <div className="bg-theme-card border border-theme-border rounded-xl p-4 shadow-md overflow-hidden relative min-h-[300px]">
             {loading ? (
               <div className="absolute inset-0 flex items-center justify-center bg-theme-card/80 z-10 backdrop-blur-sm rounded-xl">
@@ -905,270 +684,6 @@ export function CompanyFinancials({
                   {language === "EN" ? "No financial data available for this ticker." : "No hay datos financieros para este ticker."}
                 </p>
               </div>
-            ) : statementType === "dcf" ? (
-              <div className="flex flex-col gap-6">
-                <div className="flex justify-between items-center">
-                  <h3 className="text-sm md:text-base font-bold text-theme-text-bright">
-                    {showDcfAssumptionsTable ? (language === "EN" ? "All Assumptions" : "Todos los Supuestos") : "DCF Model"}
-                  </h3>
-                  <div className="flex items-center gap-2">
-                    {showDcfAssumptionsTable && (
-                      <button
-                        onClick={() => {
-                          localStorage.setItem("stock_tracker_dcf_assumptions", JSON.stringify(dcfAssumptionsMap));
-                        }}
-                        className="text-xs bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/30 border border-emerald-500/30 py-1.5 px-3 rounded-lg transition-colors cursor-pointer"
-                      >
-                        {language === "EN" ? "Save" : "Guardar"}
-                      </button>
-                    )}
-                    <button 
-                      onClick={() => setShowDcfAssumptionsTable(!showDcfAssumptionsTable)}
-                      className="text-xs bg-theme-sidebar hover:bg-theme-card-hover text-theme-text py-1.5 px-3 rounded-lg border border-theme-border transition-colors cursor-pointer"
-                    >
-                      {showDcfAssumptionsTable 
-                        ? (language === "EN" ? "Back to Calculator" : "Volver a Calculadora") 
-                        : (language === "EN" ? "View All Assumptions" : "Ver Todos los Supuestos")}
-                    </button>
-                  </div>
-                </div>
-                
-                {showDcfAssumptionsTable ? (
-                  <div className="overflow-x-auto border border-theme-border rounded-xl bg-theme-sidebar/40">
-                    <table className="w-full text-left text-sm">
-                      <thead className="bg-theme-sidebar/80 text-theme-text-muted font-medium text-xs uppercase tracking-wider">
-                        <tr>
-                          <th className="py-3 px-4 rounded-tl-xl">Ticker</th>
-                          <th className="py-3 px-4 text-right">{language === "EN" ? "Growth Rate (Y 1-5)" : "Tasa Crecimiento"}</th>
-                          <th className="py-3 px-4 text-right">WACC</th>
-                          <th className="py-3 px-4 text-right">{language === "EN" ? "Terminal Growth" : "Crecimiento Term."}</th>
-                        </tr>
-                      </thead>
-                      <tbody className="divide-y divide-theme-border/50">
-                        {tickers.map((ticker, idx) => {
-                          const assumption = dcfAssumptionsMap[ticker] || { growthRate: 10, discountRate: 8, terminalGrowthRate: 2.5 };
-                          return (
-                            <tr key={`${ticker}-${idx}`} className="hover:bg-theme-card-hover">
-                              <td className="py-3 px-4 font-mono font-bold text-theme-text-bright">{ticker}</td>
-                              <td className="py-3 px-4 text-right">
-                                <div className="flex items-center justify-end gap-1">
-                                  <input 
-                                    type="number" 
-                                    value={assumption.growthRate} 
-                                    onChange={(e) => {
-                                      const newMap = { ...dcfAssumptionsMap, [ticker]: { ...assumption, growthRate: Number(e.target.value) } };
-                                      setDcfAssumptionsMap(newMap);
-                                      localStorage.setItem("stock_tracker_dcf_assumptions", JSON.stringify(newMap));
-                                      if (ticker === selectedTicker) setDcfGrowthRate(Number(e.target.value));
-                                    }}
-                                    className="w-16 bg-theme-input border border-theme-border rounded text-emerald-600 dark:text-emerald-400 font-mono text-xs px-2 py-1 text-right focus:outline-none focus:border-emerald-500" 
-                                  /> <span className="text-theme-text-muted text-xs">%</span>
-                                </div>
-                              </td>
-                              <td className="py-3 px-4 text-right">
-                                <div className="flex items-center justify-end gap-1">
-                                  <input 
-                                    type="number" 
-                                    value={assumption.discountRate} 
-                                    onChange={(e) => {
-                                      const newMap = { ...dcfAssumptionsMap, [ticker]: { ...assumption, discountRate: Number(e.target.value) } };
-                                      setDcfAssumptionsMap(newMap);
-                                      localStorage.setItem("stock_tracker_dcf_assumptions", JSON.stringify(newMap));
-                                      if (ticker === selectedTicker) setDcfDiscountRate(Number(e.target.value));
-                                    }}
-                                    className="w-16 bg-theme-input border border-theme-border rounded text-amber-600 dark:text-amber-400 font-mono text-xs px-2 py-1 text-right focus:outline-none focus:border-amber-500" 
-                                  /> <span className="text-theme-text-muted text-xs">%</span>
-                                </div>
-                              </td>
-                              <td className="py-3 px-4 text-right">
-                                <div className="flex items-center justify-end gap-1">
-                                  <input 
-                                    type="number" 
-                                    value={assumption.terminalGrowthRate} 
-                                    onChange={(e) => {
-                                      const newMap = { ...dcfAssumptionsMap, [ticker]: { ...assumption, terminalGrowthRate: Number(e.target.value) } };
-                                      setDcfAssumptionsMap(newMap);
-                                      localStorage.setItem("stock_tracker_dcf_assumptions", JSON.stringify(newMap));
-                                      if (ticker === selectedTicker) setDcfTerminalGrowthRate(Number(e.target.value));
-                                    }}
-                                    className="w-16 bg-theme-input border border-theme-border rounded text-blue-600 dark:text-blue-400 font-mono text-xs px-2 py-1 text-right focus:outline-none focus:border-blue-500" 
-                                  /> <span className="text-theme-text-muted text-xs">%</span>
-                                </div>
-                              </td>
-                            </tr>
-                          );
-                        })}
-                      </tbody>
-                    </table>
-                  </div>
-                ) : (
-                  <div className="flex flex-col md:flex-row gap-8">
-                    {/* Inputs */}
-                    <div className="w-full md:w-1/3 flex flex-col gap-4">
-                      <div className="flex flex-col gap-4 p-4 bg-theme-sidebar/60 rounded-xl border border-theme-border/80">
-                        <div className="flex justify-between items-center border-b border-theme-border pb-2">
-                          <h4 className="text-sm font-bold text-theme-text-bright">
-                            {language === "EN" ? "Model Assumptions" : "Supuestos del Modelo"}
-                          </h4>
-                          <button
-                            onClick={saveCurrentDcfAssumptions}
-                            className="text-[10px] bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/30 border border-emerald-500/30 px-2 py-1 rounded cursor-pointer"
-                          >
-                            {language === "EN" ? "Save" : "Guardar"}
-                          </button>
-                        </div>
-                    
-                    <div className="flex flex-col gap-2">
-                      <label className="text-xs font-medium text-theme-text-muted flex justify-between items-center">
-                        {language === "EN" ? "Growth Rate (Y 1-5)" : "Tasa de Crecimiento"}
-                        <div className="flex items-center gap-1">
-                          <input 
-                            type="number"
-                            value={dcfGrowthRate}
-                            onChange={(e) => setDcfGrowthRate(Number(e.target.value))}
-                            className="w-14 bg-theme-input border border-theme-border rounded text-emerald-600 dark:text-emerald-400 font-mono text-xs px-1 py-1 text-right focus:outline-none focus:border-emerald-500"
-                          />
-                          <span className="text-emerald-600 dark:text-emerald-400 font-mono">%</span>
-                        </div>
-                      </label>
-                    </div>
-
-                    <div className="flex flex-col gap-2">
-                      <label className="text-xs font-medium text-theme-text-muted flex justify-between items-center">
-                        {language === "EN" ? "Discount Rate (WACC)" : "Tasa de Descuento"}
-                        <div className="flex items-center gap-1">
-                          <input 
-                            type="number"
-                            value={dcfDiscountRate}
-                            onChange={(e) => setDcfDiscountRate(Number(e.target.value))}
-                            className="w-14 bg-theme-input border border-theme-border rounded text-amber-600 dark:text-amber-400 font-mono text-xs px-1 py-1 text-right focus:outline-none focus:border-amber-500"
-                          />
-                          <span className="text-amber-600 dark:text-amber-400 font-mono">%</span>
-                        </div>
-                      </label>
-                    </div>
-
-                    <div className="flex flex-col gap-2">
-                      <label className="text-xs font-medium text-theme-text-muted flex justify-between items-center">
-                        {language === "EN" ? "Terminal Growth" : "Crecimiento Terminal"}
-                        <div className="flex items-center gap-1">
-                          <input 
-                            type="number"
-                            value={dcfTerminalGrowthRate}
-                            onChange={(e) => setDcfTerminalGrowthRate(Number(e.target.value))}
-                            className="w-14 bg-theme-input border border-theme-border rounded text-blue-600 dark:text-blue-400 font-mono text-xs px-1 py-1 text-right focus:outline-none focus:border-blue-500"
-                          />
-                          <span className="text-blue-600 dark:text-blue-400 font-mono">%</span>
-                        </div>
-                      </label>
-                    </div>
-                  </div>
-
-                  {/* Upside / Downside Box */}
-                  {dcfResult && currentPrice !== null && (
-                    <div className={`p-4 rounded-xl border flex flex-col items-center justify-center text-center shadow-md ${
-                      dcfResult.intrinsicValuePerShare > currentPrice 
-                        ? "bg-emerald-500/10 border-emerald-500/30" 
-                        : "bg-rose-500/10 border-rose-500/30"
-                    }`}>
-                      <span className={`text-[10px] uppercase tracking-wider font-bold ${
-                        dcfResult.intrinsicValuePerShare > currentPrice ? "text-emerald-600 dark:text-emerald-400" : "text-rose-600 dark:text-rose-400"
-                      }`}>
-                        {language === "EN" ? "vs Current Price" : "vs Precio Actual"} (${currentPrice.toFixed(2)})
-                      </span>
-                      <div className="mt-2 flex items-baseline gap-2">
-                        <span className={`text-2xl font-bold font-mono ${
-                          dcfResult.intrinsicValuePerShare > currentPrice ? "text-emerald-600 dark:text-emerald-300" : "text-rose-600 dark:text-rose-300"
-                        }`}>
-                          {dcfResult.intrinsicValuePerShare > currentPrice ? "+" : ""}
-                          {(((dcfResult.intrinsicValuePerShare - currentPrice) / currentPrice) * 100).toFixed(1)}%
-                        </span>
-                      </div>
-                      <span className={`text-xs mt-1 ${
-                        dcfResult.intrinsicValuePerShare > currentPrice ? "text-emerald-700 dark:text-emerald-400" : "text-rose-700 dark:text-rose-400"
-                      }`}>
-                        {dcfResult.intrinsicValuePerShare > currentPrice 
-                          ? (language === "EN" ? "Upside Potential" : "Potencial de Alza")
-                          : (language === "EN" ? "Downside Risk" : "Riesgo de Baja")}
-                      </span>
-                    </div>
-                  )}
-                </div>
-
-                {/* Outputs */}
-                <div className="w-full md:w-2/3 flex flex-col gap-6">
-                  {dcfResult ? (
-                    <>
-                      <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-                        <div className="bg-theme-sidebar/60 p-4 rounded-xl border border-theme-border/70 flex flex-col items-center justify-center text-center">
-                          <span className="text-[10px] text-theme-text-muted uppercase tracking-wider">{language === "EN" ? "Current FCF" : "FCF Actual"}</span>
-                          <span className="text-lg font-bold font-mono text-theme-text-bright mt-1">{formatFinancialNumber(dcfResult.fcf)}</span>
-                        </div>
-                        <div className="bg-theme-sidebar/60 p-4 rounded-xl border border-theme-border/70 flex flex-col items-center justify-center text-center">
-                          <span className="text-[10px] text-theme-text-muted uppercase tracking-wider">{language === "EN" ? "Shares Out" : "Acciones"}</span>
-                          <span className="text-lg font-bold font-mono text-theme-text-bright mt-1">{formatFinancialNumber(dcfResult.sharesOutstanding)}</span>
-                        </div>
-                        <div className="bg-theme-sidebar/60 p-4 rounded-xl border border-theme-border/70 flex flex-col items-center justify-center text-center">
-                          <span className="text-[10px] text-theme-text-muted uppercase tracking-wider">{language === "EN" ? "Net Debt" : "Deuda Neta"}</span>
-                          <span className="text-lg font-bold font-mono text-theme-text-bright mt-1">{formatFinancialNumber(dcfResult.totalDebt - dcfResult.cash)}</span>
-                        </div>
-                        <div className="bg-emerald-500/10 p-4 rounded-xl border border-emerald-500/30 flex flex-col items-center justify-center text-center shadow-md">
-                          <span className="text-[10px] text-emerald-600 dark:text-emerald-400 uppercase tracking-wider font-bold">{language === "EN" ? "Intrinsic Value" : "Valor Intrínseco"}</span>
-                          <span className="text-xl font-bold font-mono text-emerald-600 dark:text-emerald-300 mt-1">${dcfResult.intrinsicValuePerShare.toFixed(2)}</span>
-                        </div>
-                        <div className="bg-blue-500/10 p-4 rounded-xl border border-blue-500/30 flex flex-col items-center justify-center text-center shadow-md">
-                          <span className="text-[10px] text-blue-600 dark:text-blue-400 uppercase tracking-wider font-bold">{language === "EN" ? "Reverse DCF" : "DCF Inverso"}</span>
-                          <span className="text-xl font-bold font-mono text-blue-600 dark:text-blue-300 mt-1" title={language === "EN" ? "Implied Growth Rate by Market" : "Crecimiento Implícito del Mercado"}>
-                            {currentPrice !== null && calculateReverseDCF(currentPrice) !== null 
-                              ? `${calculateReverseDCF(currentPrice)?.toFixed(1)}%` 
-                              : "—"}
-                          </span>
-                        </div>
-                      </div>
-
-                      <div className="overflow-x-auto border border-theme-border rounded-xl">
-                        <table className="w-full text-left border-collapse min-w-[500px]">
-                          <thead>
-                            <tr className="border-b border-theme-border bg-theme-sidebar/80 text-theme-text-muted text-[10px] md:text-xs font-semibold uppercase tracking-wider">
-                              <th className="py-3 px-4">{language === "EN" ? "Year" : "Año"}</th>
-                              <th className="py-3 px-4 text-right">{language === "EN" ? "Proj. FCF" : "FCF Proy."}</th>
-                              <th className="py-3 px-4 text-right">{language === "EN" ? "PV of FCF" : "VP de FCF"}</th>
-                            </tr>
-                          </thead>
-                          <tbody className="divide-y divide-theme-border/50 bg-theme-card/30">
-                            {dcfResult.projectedFCFs.map((fcf, idx) => {
-                              const pv = fcf / Math.pow(1 + (dcfDiscountRate / 100), idx + 1);
-                              return (
-                                <tr key={idx} className="hover:bg-theme-card-hover transition-colors">
-                                  <td className="py-2.5 px-4 text-theme-text text-sm font-medium">
-                                    {language === "EN" ? "Year" : "Año"} {idx + 1}
-                                  </td>
-                                  <td className="py-2.5 px-4 text-right text-sm font-mono text-theme-text-bright">{formatFinancialNumber(fcf)}</td>
-                                  <td className="py-2.5 px-4 text-right text-sm font-mono text-theme-text-muted">{formatFinancialNumber(pv)}</td>
-                                </tr>
-                              );
-                            })}
-                            <tr className="bg-theme-sidebar/60 border-t border-theme-border">
-                              <td className="py-3 px-4 text-theme-text-bright text-sm font-bold">{language === "EN" ? "Terminal Value" : "Valor Terminal"}</td>
-                              <td className="py-3 px-4 text-right text-sm font-mono font-bold text-theme-text-bright">{formatFinancialNumber(dcfResult.terminalValue)}</td>
-                              <td className="py-3 px-4 text-right text-sm font-mono font-bold text-emerald-600 dark:text-emerald-400">{formatFinancialNumber(dcfResult.presentValueTerminal)}</td>
-                            </tr>
-                          </tbody>
-                        </table>
-                      </div>
-                    </>
-                  ) : (
-                    <div className="flex flex-col items-center justify-center h-full text-center p-12 bg-theme-sidebar/30 rounded-xl border border-theme-border/50">
-                      <Activity size={32} className="text-theme-text-muted mb-4" />
-                      <p className="text-sm text-theme-text-muted max-w-sm">
-                        {language === "EN" ? "Insufficient financial data (missing FCF, Net Income, or EPS) to calculate a DCF model for this company." : "Datos financieros insuficientes (falta FCF, Ingreso Neto o EPS) para calcular un modelo DCF para esta empresa."}
-                      </p>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-            </div>
             ) : (
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse min-w-[700px]">

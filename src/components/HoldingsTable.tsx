@@ -493,62 +493,6 @@ export default function HoldingsTable({
     };
   }, [propFinancialsMap, localFinancialsMap]);
 
-  const [dcfAssumptionsMap, setDcfAssumptionsMap] = useState<Record<string, { growthRate: number; discountRate: number; terminalGrowthRate: number }>>({});
-
-  useEffect(() => {
-    const saved = localStorage.getItem("stock_tracker_dcf_assumptions");
-    if (saved) {
-      try {
-        setDcfAssumptionsMap(JSON.parse(saved));
-      } catch (e) {}
-    }
-  }, []);
-
-  const calculateTickerDCF = (ticker: string, eps: number | null) => {
-    const financials = effectiveFinancialsMap[ticker] || effectiveFinancialsMap[ticker.toUpperCase()];
-    if (!financials?.annual || financials.annual.length === 0) return null;
-    const latest = financials.annual[0];
-
-    const getFieldValue = (data: any, key: string) => {
-      if (!data) return undefined;
-      return data[key] !== undefined && data[key] !== null ? data[key] : undefined;
-    };
-
-    const fcf = getFieldValue(latest, "freeCashFlow");
-    const netIncome = getFieldValue(latest, "netIncomeCommonStockholders");
-    const basicEps = getFieldValue(latest, "basicEPS") || getFieldValue(latest, "dilutedEPS") || eps;
-    const cash = getFieldValue(latest, "cashAndCashEquivalents") || 0;
-    const totalDebt = getFieldValue(latest, "totalDebt") || 0;
-
-    if (fcf === undefined || fcf === null || netIncome === undefined || netIncome === null || basicEps === undefined || basicEps === null || basicEps === 0) return null;
-
-    const sharesOutstanding = netIncome / basicEps;
-
-    const assumption = dcfAssumptionsMap[ticker] || dcfAssumptionsMap[ticker.toUpperCase()] || { growthRate: 10, discountRate: 8, terminalGrowthRate: 2.5 };
-    const growthRate = assumption.growthRate / 100;
-    const discountRate = assumption.discountRate / 100;
-    const terminalGrowthRate = assumption.terminalGrowthRate / 100;
-
-    let currentFCF = fcf;
-    let presentValueFCF = 0;
-    const projectedFCFs = [];
-
-    for (let i = 1; i <= 5; i++) {
-        currentFCF *= (1 + growthRate);
-        projectedFCFs.push(currentFCF);
-        presentValueFCF += currentFCF / Math.pow(1 + discountRate, i);
-    }
-
-    const terminalValue = (projectedFCFs[4] * (1 + terminalGrowthRate)) / (discountRate - terminalGrowthRate);
-    const presentValueTerminal = terminalValue / Math.pow(1 + discountRate, 5);
-
-    const enterpriseValue = presentValueFCF + presentValueTerminal;
-    const equityValue = enterpriseValue + cash - totalDebt;
-    const intrinsicValuePerShare = equityValue / sharesOutstanding;
-
-    return intrinsicValuePerShare;
-  };
-
   useEffect(() => {
     const fetchAllFinancials = async () => {
       const tickersToFetch = Array.from(new Set(positions.filter(p => !p.isCash && p.ticker && p.ticker.toUpperCase() !== "CASH" && p.ticker.toUpperCase() !== "USD").map(p => p.ticker)));
@@ -1204,17 +1148,6 @@ export default function HoldingsTable({
   const totalHighValue = sortedPositions.reduce((acc, pos) => {
     const data = getAnalystData(pos);
     const targetPrice = (data.highTarget !== null && data.highTarget > 0) ? data.highTarget : pos.price;
-    return acc + (pos.shares * targetPrice);
-  }, 0);
-
-  const totalDcfValue = sortedPositions.reduce((acc, pos) => {
-    const eps = pos.pe && pos.pe > 0 ? pos.price / pos.pe : null;
-    let dcfIntrinsic = calculateTickerDCF(pos.ticker, eps);
-    const data = getAnalystData(pos);
-    if (dcfIntrinsic !== null && dcfIntrinsic < 0 && data.avgTarget !== null && data.avgTarget > 0) {
-      dcfIntrinsic = data.avgTarget;
-    }
-    const targetPrice = (dcfIntrinsic !== null && dcfIntrinsic > 0) ? dcfIntrinsic : pos.price;
     return acc + (pos.shares * targetPrice);
   }, 0);
 
@@ -2658,15 +2591,8 @@ export default function HoldingsTable({
                 const isDailyPositive = pos.dailyPnL >= 0;
                 const isTotalPositive = pos.returnAmt >= 0;
 
-                const eps = pos.pe && pos.pe > 0 ? pos.price / pos.pe : null;
                 const analystData = getAnalystData(pos);
                 const hasAvgTarget = analystData.avgTarget !== null && analystData.avgTarget > 0;
-
-                let dcfIntrinsic = calculateTickerDCF(pos.ticker, eps);
-                if (dcfIntrinsic !== null && dcfIntrinsic < 0 && hasAvgTarget) {
-                  dcfIntrinsic = analystData.avgTarget;
-                }
-                const dcfValue = dcfIntrinsic !== null ? dcfIntrinsic * pos.shares : null;
 
                 const upsideAvg = hasAvgTarget ? (((analystData.avgTarget || 0) - pos.price) / pos.price) * 100 : null;
 
