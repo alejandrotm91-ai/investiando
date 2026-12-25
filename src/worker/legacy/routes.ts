@@ -10,7 +10,7 @@ import { bg, type LegacyApp, type LegacyReq, type LegacyRes } from "./express-sh
 import { rememberQuotes, recallQuotes, rememberPayload, recallPayload } from "../quoteCache";
 import { env as cfEnv } from "cloudflare:workers";
 import { secForModels } from "../sec/sync";
-import { sparkQuotes, liveQuote } from "../spark";
+import { sparkQuotes, liveQuote, treasury10y } from "../spark";
 import { mergeSecWithYahoo, adjustForSplits } from "../sec/merge";
 import { validTicker } from "../security/http";
 
@@ -2191,7 +2191,9 @@ export function registerLegacyRoutes(app: LegacyApp) {
 
     // Respuesta buena → se guarda completa. Sin Yahoo → la última buena guardada (stale + fecha);
     // solo si no hay ninguna se responde con los datos de respaldo (isFallback).
-    const sendStock = async (data: any) => {
+    const sendStock = async (raw: any) => {
+      const riskFreeRate = await treasury10y();
+      const data = { ...raw, riskFreeRate };
       if (!data.isFallback && data.price > 0) {
         bg(rememberPayload(`STOCK:${rawSymbol}`, data));
         return res.json(data);
@@ -2201,7 +2203,7 @@ export function registerLegacyRoutes(app: LegacyApp) {
       // guardado, que era de otra sesión); cerrada, el cierre oficial y el post-mercado guardado solo si se
       // guardó después de ese cierre (si no, no se muestra).
       if (live) {
-        const base: any = saved?.data ? { ...saved.data, isFallback: false } : { ...data };
+        const base: any = saved?.data ? { ...saved.data, isFallback: false, riskFreeRate: riskFreeRate ?? saved.data.riskFreeRate } : { ...data };
         const savedAt = saved?.updatedAt ? Date.parse(saved.updatedAt) : 0;
         const price = live.price;
         const prev = live.previousClose ?? base.previousClose ?? price;
@@ -2518,6 +2520,8 @@ export function registerLegacyRoutes(app: LegacyApp) {
         earningsNext,
         piotroskiScore,
         sharesOutstanding,
+        // Moneda de los estados: si no es USD, el DCF no se calcula
+        financialCurrency: fd.financialCurrency || null,
         floatShares,
         shortPercentOfFloat,
         isAfterHoursPrice: !!extendedPrice,

@@ -4,16 +4,7 @@
 // - Valor razonable por múltiplos: BPA diluido TTM × PER mediano del rango elegido (un valor por mes), igual
 //   que la pestaña EPS de FairValueGraph.tsx con los puntos de /api/valuation.
 
-import {
-  buildHistoricalStatements,
-  buildTTMStatementPeriod,
-  calibrateModel,
-  computeHistoricalCAGRs,
-  baseDrivers,
-  buildScenarioAssumptions,
-  projectStatements,
-  computeDCFValuation,
-} from "./threeStatementModel";
+import { runDcf } from "./threeStatementModel";
 
 export type DcfScenario = "bear" | "base" | "bull";
 export type FvRange = "YTD" | "1Y" | "3Y" | "5Y" | "10Y" | "ALL";
@@ -61,27 +52,8 @@ export function epsFairValue(points: { d: string; eps?: number | null; pe?: numb
   return { value: eps * stats.median, multiple: stats.median };
 }
 
-/** Valor por acción del DCF en un escenario (null si faltan estados o el modelo no es válido). */
+/** Valor por acción del DCF en un escenario. null si la empresa no se puede valorar así (`block` en runDcf). */
 export function dcfPerShare(annual: any[] | undefined, quarterly: any[] | undefined, stock: any, scenario: DcfScenario): number | null {
-  const fData = Array.isArray(annual) ? annual : [];
-  const qData = Array.isArray(quarterly) ? quarterly : [];
-  if (!fData.length || !stock) return null;
-  const hist = buildHistoricalStatements(fData);
-  const ttm = buildTTMStatementPeriod(qData, fData);
-  const anchor = ttm || hist[hist.length - 1];
-  if (!anchor) return null;
-  const cal = calibrateModel(fData, qData, stock, anchor);
-  const cagrs = computeHistoricalCAGRs(fData);
-  const assumptions = buildScenarioAssumptions(cal, scenario, baseDrivers(cal), cagrs);
-  const projection = projectStatements(anchor, assumptions, 5);
-  const price = Number(stock?.price) || 0;
-  const mktCap = cal?.marketCap || price * assumptions.dilutedShares;
-  const res = computeDCFValuation(anchor, projection, assumptions, price, mktCap, stock?.totalDebt, stock?.totalCash, {
-    minorityInterest: cal?.minorityInterest,
-    marketEvEbitda: stock?.evEbitda ?? stock?.enterpriseToEbitda ?? null,
-    historicalFcf: hist.map((h) => h.freeCashFlow),
-    staleQuote: stock?.isFallback === true,
-  });
-  const v = res.fairValuePerShare;
-  return Number.isFinite(v) && v > 0 ? v : null;
+  const m = runDcf(annual, quarterly, stock, scenario);
+  return m.block ? null : m.valuation?.fairValuePerShare ?? null;
 }

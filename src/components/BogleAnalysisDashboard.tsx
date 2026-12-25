@@ -418,10 +418,14 @@ No constituye asesoría de inversión.`;
             <span>{language === "EN" ? "John Bogle valuation framework" : "Framework de valoración John Bogle"}</span>
           </div>
           <h2 className="text-xl sm:text-2xl font-display font-extrabold text-white tracking-wide flex items-center gap-3">
-            {language === "EN" ? "The 3 Engines of Return Analysis" : "Análisis de los 3 Motores de Retorno"}
+            {viewMode === "three-statement"
+              ? language === "EN" ? "Intrinsic value and 3 statements" : "Valor intrínseco y los 3 estados"
+              : language === "EN" ? "The 3 Engines of Return Analysis" : "Análisis de los 3 Motores de Retorno"}
           </h2>
           <p className="text-xs sm:text-sm text-slate-400 max-w-2xl">
-            {language === "EN" 
+            {viewMode === "three-statement"
+              ? language === "EN" ? "What each share is worth for the cash the company will generate, and where that figure comes from." : "Cuánto vale cada acción por la caja que generará la empresa, y de dónde sale esa cifra."
+              : language === "EN"
               ? "Decompose long-term expected returns into EPS growth (buybacks included), dividend yield and speculative multiple repricing (Δ P/E). Total return is the IRR of the investment."
               : "Descompone el retorno esperado a largo plazo en crecimiento del BPA (incluye recompras), rentabilidad por dividendo y cambio especulativo del múltiplo (Δ PER). El retorno total es la TIR de la inversión."}
           </p>
@@ -438,7 +442,7 @@ No constituye asesoría de inversión.`;
             }`}
           >
             <FileSpreadsheet size={14} />
-            <span>{phone ? (language === "EN" ? "3-Statement & DCF" : "3 Estados & DCF") : language === "EN" ? "3-Statement & DCF Model" : "Modelo 3 Estados & DCF"}</span>
+            <span>{phone ? (language === "EN" ? "Intrinsic value" : "Valor intrínseco") : language === "EN" ? "Intrinsic value (DCF)" : "Valor intrínseco (DCF)"}</span>
           </button>
           <button aria-pressed={!!(viewMode === "single")}
             onClick={() => setViewMode("single")}

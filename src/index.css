@@ -1488,14 +1488,6 @@ html.light #portfolio-type-badges:not(#_t):not(#_t) {
   box-shadow: none !important;
 }
 
-/* Columna fija del modelo de 3 estados: en las filas con fondo propio (subtotales, flujo
-   libre, caja final) la celda fija toma el de su fila en vez de quedarse blanca; las cabeceras de
-   sección (colspan) y las filas sin fondo conservan el suyo, que tapa lo que pasa por debajo */
-.light #three-statement-table tr[class*=" bg-"] > td.sticky:not([colspan]),
-.light #three-statement-table tr[class^="bg-"] > td.sticky:not([colspan]) {
-  background-color: inherit !important;
-}
-
 /* Tarjetas que antes recibían el blanco de esas rutas posicionales: ahora por id */
 html.light #bogle-header-card:not(#_t):not(#_t),
 html.light #holdings-health-summary:not(#_t):not(#_t) {

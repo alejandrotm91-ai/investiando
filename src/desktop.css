@@ -195,7 +195,7 @@ button[aria-selected="true"] > .dk-cmd-go { opacity: 1; }
 
   /* ---------- tablas ---------- */
   :where(main, .m-sheet, .dk-sheet) table { font-family: "Inter", sans-serif !important; font-variant-numeric: tabular-nums !important; }
-  :where(main, .m-sheet, .dk-sheet) table th { background: none !important; font-size: 12px !important; font-weight: 500 !important; letter-spacing: 0 !important; color: var(--m-soft) !important; border-color: var(--m-line) !important; }
+  :where(main, .m-sheet, .dk-sheet) table:where(:not(.dv *)) th { background: none !important; font-size: 12px !important; font-weight: 500 !important; letter-spacing: 0 !important; color: var(--m-soft) !important; border-color: var(--m-line) !important; }
   :where(main, .m-sheet, .dk-sheet) table :is(td, tr) { border-color: var(--m-line) !important; }
   :where(main, .m-sheet, .dk-sheet) table tbody tr { transition: background-color 100ms ease !important; }
 
@@ -354,9 +354,10 @@ button[aria-selected="true"] > .dk-cmd-go { opacity: 1; }
   #holdings-table-card tbody tr td.dk-ink { color: var(--m-ink) !important; font-weight: 500 !important; }
 
   /* ---------- modelos: sin rayas ni antetítulos; el título de la sección basta ---------- */
-  :is(#bogle-header-card, #model-head) > .absolute, :is(#bogle-header-card, #model-head) .text-emerald-400.text-xs.uppercase { display: none !important; }
-  :is(#bogle-header-card, #model-head) h2 { font: 650 20px/1.25 "Inter", sans-serif !important; letter-spacing: -0.02em !important; color: var(--m-ink) !important; }
-  :is(#bogle-header-card, #model-head) p { max-width: 72ch !important; font-size: 13.5px !important; line-height: 1.5 !important; color: var(--m-soft) !important; }
+  #bogle-header-card { border-radius: 0 !important; }
+  #bogle-header-card > .absolute, #bogle-header-card .text-emerald-400.text-xs.uppercase { display: none !important; }
+  #bogle-header-card h2 { font: 650 20px/1.25 "Inter", sans-serif !important; letter-spacing: -0.02em !important; color: var(--m-ink) !important; }
+  #bogle-header-card p { max-width: 72ch !important; font-size: 13.5px !important; line-height: 1.5 !important; color: var(--m-soft) !important; }
   :where(main, .m-sheet, .dk-sheet) input[type="range"] { accent-color: var(--m-accent) !important; }
   /* resúmenes con sombra propia */
   #holdings-health-summary { box-shadow: none !important; border-color: var(--m-line) !important; background: var(--m-surface) !important; }

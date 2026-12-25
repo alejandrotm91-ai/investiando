@@ -7,6 +7,7 @@ import {installSessionInterceptor} from './lib/session.ts';
 import './index.css';
 import './mobile.css';
 import './desktop.css';
+import './dcf.css';
 
 // Antes de la primera petición: 401 de sesión caducada y 402 de función Pro
 installSessionInterceptor();

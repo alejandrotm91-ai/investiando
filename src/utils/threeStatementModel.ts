@@ -1,18 +1,19 @@
 // src/utils/threeStatementModel.ts
 // Motor del modelo de 3 estados (resultados, balance y flujo de caja) y de la valoración DCF.
-// Metodología: AGENTS.md (memoria de cálculo DCF).
+// Metodología: AGENTS.md §11. `runDcf` es la única puerta de entrada: la usan la pantalla de Análisis, la vista
+// Valoración de Posiciones, la ficha de cada posición y el informe con IA, para que todas den la misma cifra.
 //
 // Principios:
-//  - Solo datos reportados. Los periodos vacíos de Yahoo (ingresos 0 o nulos) se descartan y las
-//    partidas que faltan valen 0; nunca se inventan como % de ventas.
-//  - Las proyecciones dependen de las ventas: margen operativo, capex, D&A y circulante son % de
-//    ingresos que evolucionan de forma lineal desde el último dato (TTM) hasta el objetivo del año 5.
-//  - El crecimiento se normaliza (AGENTS.md §2.3): recorte del 30 % si supera el 40 %, tope del 25 %.
-//  - El balance proyectado cuadra por construcción: caja = caja anterior + flujo operativo − capex −
-//    remuneración al accionista ± deuda, y el patrimonio crece con el beneficio retenido.
-//  - El DCF descuenta el flujo de caja libre NO apalancado (FCFF = EBIT·(1−t) + D&A − capex − ΔNWC)
-//    al WACC por CAPM; la deuda se resta después, en el equity bridge.
-//  - La compensación en acciones (SBC) no se suma al flujo operativo proyectado: es un coste real.
+//  - Solo datos reportados: una partida que falta no se inventa. Si sin ella no se puede valorar (bancos,
+//    inmobiliarias, empresas con pérdidas, sin capex publicado) no se da un valor: `status` dice por qué.
+//  - Crecer cuesta dinero: en los años 6-10 y a perpetuidad la reinversión sale del crecimiento (g ÷ RONIC),
+//    no del capex de la fase rápida.
+//  - Se descuenta el flujo libre ANTES de intereses (FCFF) al WACC, a mitad de cada año; la deuda se resta después.
+//  - La compensación en acciones (SBC) no se suma al flujo: es un coste real.
+
+import { classificationOf } from "../data/tickerClassification";
+import { LOCAL_CURRENCY_SCORE } from "../data/localCurrency";
+import { gicsSector } from "./scoreMetrics";
 
 export interface StatementPeriod {
   yearLabel: string;
@@ -89,32 +90,6 @@ export interface StatementPeriod {
   minorityInterest?: number;
 }
 
-export interface CurrentYearStatus {
-  hasPartialYear: boolean;
-  quartersReportedCount: number;
-  quartersRemainingCount: number;
-  currentFiscalYearLabel: string;
-  latestAnnualDate: string;
-  latestQuarterDate: string;
-  quartersReportedLabels: string[];
-  ytdRevenue: number;
-  ytdOperatingIncome: number;
-  ytdNetIncome: number;
-  ytdOcf: number;
-  ytdCapex: number;
-  ytdFcf: number;
-  ttmRevenue: number;
-  ttmOperatingIncome: number;
-  ttmNetIncome: number;
-  ttmOcf: number;
-  ttmCapex: number;
-  ttmFcf: number;
-  ttmCash: number;
-  ttmDebt: number;
-  estimatedFullYearRevenue: number;
-  estimatedFullYearFcf: number;
-}
-
 /** CAGR históricos en %. NaN cuando no hay datos suficientes. */
 export interface HistoricalCAGRs {
   revenueCAGR: number;
@@ -133,6 +108,7 @@ export interface ModelAssumptions {
   scenario: "base" | "bull" | "bear" | "custom";
   historicalCAGRs?: HistoricalCAGRs;
   revenueGrowthRate: number; // % crecimiento de ventas en la fase 1 (años 1–5)
+  operatingMarginStart: number; // % margen EBIT de partida
   operatingMarginTarget: number; // % margen EBIT que se alcanza en el año 5
   grossMarginTarget: number; // % (informativo: el gasto operativo se mantiene en % de ventas)
   taxRateTarget: number; // % tipo efectivo
@@ -149,17 +125,39 @@ export interface ModelAssumptions {
   riskFreeRate: number; // %
   equityRiskPremium: number; // %
   beta: number; // beta usada en el CAPM (ajustada)
+  acquiredAmortPct: number; // % de ventas: amortización de intangibles comprados (no es un coste recurrente)
+  roic: number | null; // % rentabilidad del capital invertido sin fondo de comercio
 }
 
+/** Avisos: el texto (ES/EN) lo pone la pantalla con `flagText` (components/dcf/dcfText.ts). */
 export interface DCFFlag {
   level: "ok" | "warn" | "bad";
-  text: string;
+  code:
+    | "stale_quote" | "terminal_growth_capped" | "negative_fcff" | "terminal_heavy" | "ebitda_gap" | "terminal_multiple"
+    | "history_negative_fcf" | "low_margin" | "wacc_capped" | "beta_missing" | "beta_odd" | "leverage" | "margin_reset" | "one_off" | "acquisition" | ModelCalibration["notes"][number];
+  v?: Record<string, number>;
+}
+
+/** Por qué no se puede valorar una empresa con un DCF. */
+export type DcfBlock = "financial" | "reit" | "no_profit" | "no_capex" | "no_shares" | "no_data" | "debt_exceeds" | "foreign";
+
+export interface DcfYear {
+  year: number;
+  revenue: number;
+  growth: number; // decimal
+  nopat: number; // beneficio operativo después de impuestos (sin amortización de intangibles comprados)
+  reinvestment: number; // lo que se reinvierte para crecer
+  fcf: number; // FCFF = nopat − reinversión
+  discountFactor: number;
+  pv: number;
 }
 
 export interface DCFValuationResult {
-  pvFcfList: { year: number; fcf: number; growth: number; discountFactor: number; pv: number }[];
+  years: DcfYear[];
   sumPvFcf: number;
-  terminalFcf: number;
+  terminalFcf: number; // FCFF del año 11
+  terminalReinvestmentRate: number; // decimal
+  ronic: number; // decimal: rentabilidad de lo que se invierte a perpetuidad
   terminalValueGross: number;
   pvTerminalValue: number;
   pctTerminalValue: number;
@@ -169,44 +167,54 @@ export interface DCFValuationResult {
   netDebt: number;
   minorityInterest: number;
   equityValue: number;
+  shares: number;
   fairValuePerShare: number;
   currentPrice: number;
   upsideDownsidePct: number;
-  calculatedWacc: number;
-  costOfEquity: number;
-  costOfDebtNet: number;
-  weightEquity: number;
-  weightDebt: number;
+  costOfEquity: number; // %
+  costOfDebtNet: number; // %
+  weightEquity: number; // %
+  weightDebt: number; // %
   terminalGrowthUsed: number; // %
-  phase2Growth: { start: number; end: number }; // %
   impliedEvEbitda: number | null;
   marketEvEbitda: number | null;
   terminalExitMultiple: number | null; // VT / EBITDA del año 10
   sensitivityMatrix: { wacc: number; terminalGrowth: number; fairValue: number; valid: boolean }[][];
-  isTerminalValid: boolean;
   flags: DCFFlag[];
 }
 
+export type CompanyKind = "general" | "cyclical" | "financial" | "reit";
+
 export interface ModelCalibration {
+  kind: CompanyKind;
+  notes: ("float_cash" | "captive_finance" | "capex_assumed" | "da_missing")[];
+  missing: string[]; // partidas sin publicar que cambian el resultado (capex, amortizaciones)
   revenueCagr: number | null; // %
-  latestYoY: number | null; // %
+  cagrYears: number;
+  latestYoY: number | null; // % 12 meses frente a los 12 anteriores (o último ejercicio)
   latestQuarterYoY: number | null; // %
   growthRaw: number | null; // %
   growthNormalized: number; // %
-  growthNotes: string[];
+  growthRule: "none" | "cut" | "cap" | "floor" | "cyclical" | "acquisition" | "default";
   grossMargin: number; // %
-  opMargin: number; // %
+  opMargin: number; // % actual (12 meses)
+  opMarginStart: number; // % punto de partida: el actual, sin cargos de un solo trimestre
+  opMarginHist: number | null; // % mediana de 3 ejercicios (cíclicas: media de todos)
+  opMarginTarget: number; // % en el año 5
   daPct: number; // % (último dato)
   daTarget: number; // % (año 5)
+  acquiredAmortPct: number; // %
   capexPct: number; // % (último dato)
   capexHistAvg: number; // %
   capexTarget: number; // % (año 5)
   nwcPct: number; // %
   taxRate: number; // %
-  taxSource: string;
-  costOfDebt: number; // %
+  taxYears: number; // ejercicios usados (0: tipo estándar)
+  costOfDebt: number; // % lo que costaría hoy (para el WACC)
+  interestRate: number; // % lo que paga de verdad (para los intereses proyectados)
   payoutRatio: number; // %
   sbcPct: number; // % SBC / ventas
+  roic: number | null; // %
   beta: number | null;
   betaAdjusted: number;
   riskFreeRate: number; // %
@@ -217,13 +225,21 @@ export interface ModelCalibration {
   weightDebt: number; // %
   waccRaw: number; // %
   wacc: number; // %
-  waccNote: string | null;
   dilutedShares: number;
-  sharesSource: string;
+  totalDebt: number;
+  debtSource: "sec" | "yahoo";
+  totalCash: number;
   terminalGrowth: number; // %
   minorityInterest: number;
   marketCap: number;
 }
+
+/** Supuestos de mercado: el bono a 10 años llega de Yahoo en /api/stock (`riskFreeRate`); este es el de respaldo. */
+export const DEFAULT_RISK_FREE = 5.0;
+/** Punto medio entre las dos referencias habituales: Damodaran (4,2 %, implícita) y Kroll (5,0 %). Revisar cada año. */
+export const EQUITY_RISK_PREMIUM = 4.6;
+const WACC_FLOOR = 7;
+const WACC_CEIL = 14;
 
 // ---------------------------------------------------------------------------
 // Utilidades
@@ -240,6 +256,23 @@ function num(v: any): number | undefined {
 const clamp = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 const round1 = (v: number) => Math.round(v * 10) / 10;
 const time = (d: any) => new Date(d).getTime();
+
+const median = (xs: number[]) => {
+  const v = [...xs].sort((x, y) => x - y);
+  const m = Math.floor(v.length / 2);
+  return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2;
+};
+
+/** Gasto por intereses: la partida de resultados o lo más parecido que publique la empresa. */
+const interestOf = (p: any) => Math.abs(num(p?.interestExpense) ?? num(p?.interestExpenseOther) ?? num(p?.interestPaid) ?? 0);
+
+/** EBIT: beneficio operativo o, si la empresa no publica esa línea (J&J, ExxonMobil, KLA), antes de impuestos + intereses. */
+export function ebitOf(p: any): number | undefined {
+  const oi = num(p?.operatingIncome) ?? num(p?.EBIT);
+  if (oi !== undefined) return oi;
+  const pt = num(p?.pretaxIncome);
+  return pt === undefined ? undefined : pt + interestOf(p);
+}
 
 /** Periodos válidos (con ingresos), sin fechas repetidas, del más reciente al más antiguo. */
 export function cleanPeriods(rows: any[] | undefined | null): any[] {
@@ -288,10 +321,10 @@ function statementFromRaw(
   const reportedCost = num(p.costOfRevenue);
   const costOfRevenue = reportedCost ?? (reportedGross !== undefined ? rev - reportedGross : 0);
   const grossProfit = reportedGross ?? rev - costOfRevenue;
-  const opInc = num(p.operatingIncome) ?? num(p.EBIT) ?? 0;
+  const opInc = ebitOf(p) ?? 0;
   const opEx = num(p.operatingExpense) ?? grossProfit - opInc;
   const da = Math.abs(num(p.reconciledDepreciation) ?? num(p.depreciationAndAmortization) ?? 0);
-  const interest = Math.abs(num(p.interestExpense) ?? 0);
+  const interest = interestOf(p);
   const preTax = num(p.pretaxIncome) ?? opInc - interest;
   const taxExp = num(p.taxProvision) ?? 0;
   const netInc = num(p.netIncomeCommonStockholders) ?? num(p.netIncome) ?? preTax - taxExp;
@@ -308,7 +341,7 @@ function statementFromRaw(
 
   const ap = num(p.accountsPayable) ?? num(p.payables) ?? 0;
   const stDebt = num(p.currentDebt) ?? num(p.currentDebtAndCapitalLeaseObligation) ?? 0;
-  const totalDebt = num(p.totalDebt) ?? stDebt + (num(p.longTermDebt) ?? 0);
+  const totalDebt = num(p.totalDebt) ?? num(p.debtOther) ?? stDebt + (num(p.longTermDebt) ?? 0);
   const ltDebt = Math.max(0, totalDebt - stDebt);
   const totalCL = num(p.currentLiabilities) ?? ap + stDebt;
   const otherCL = Math.max(0, totalCL - ap - stDebt);
@@ -371,7 +404,7 @@ function statementFromRaw(
     otherNonCurrentLiabilities: otherNCL,
     totalLiabilities: totalLiab,
     stockholdersEquity: equity,
-    totalLiabilitiesAndEquity: totalLiab + equity,
+    totalLiabilitiesAndEquity: totalLiab + equity + minority,
     balanceDiscrepancy: Math.round(totalAssets - totalLiab - equity - minority),
 
     netIncomeCF: netInc,
@@ -463,12 +496,21 @@ export function buildTTMStatementPeriod(quarterlyData: any[], annualData: any[])
     "investingCashFlow", "financingCashFlow", "changeInWorkingCapital", "stockBasedCompensation",
     "netIssuancePaymentsOfDebt", "changesInCash",
   ];
+  // Un trimestre sin la partida (capex o amortizaciones que solo van en el 10-K): la del último ejercicio en % de ventas
+  const scale = a[0] && num(a[0].totalRevenue)! > 0 ? sum("totalRevenue") / num(a[0].totalRevenue)! : 0;
+  const fromFY = (k: string) => (scale > 0 && num(a[0]?.[k]) !== undefined ? num(a[0][k])! * scale : undefined);
+  latest.EBIT = undefined; // el del trimestre, no el de 12 meses
+  latest.EBITDA = undefined;
   for (const k of flowKeys) latest[k] = has(k) ? sum(k) : undefined;
+  latest.interestExpenseOther = has("interestExpenseOther") ? sum("interestExpenseOther", true) : fromFY("interestExpenseOther");
+  latest.interestPaid = has("interestPaid") ? sum("interestPaid", true) : fromFY("interestPaid");
+  if (latest.operatingIncome === undefined && latest.pretaxIncome === undefined) latest.operatingIncome = fromFY("operatingIncome");
+  if (latest.operatingCashFlow === undefined) latest.operatingCashFlow = fromFY("operatingCashFlow");
   latest.reconciledDepreciation = has("reconciledDepreciation") ? sum("reconciledDepreciation", true)
-    : has("depreciationAndAmortization") ? sum("depreciationAndAmortization", true) : undefined;
+    : has("depreciationAndAmortization") ? sum("depreciationAndAmortization", true) : fromFY("reconciledDepreciation");
   latest.depreciationAndAmortization = undefined;
-  latest.interestExpense = has("interestExpense") ? sum("interestExpense", true) : undefined;
-  latest.capitalExpenditure = has("capitalExpenditure") ? -sum("capitalExpenditure", true) : undefined;
+  latest.interestExpense = has("interestExpense") ? sum("interestExpense", true) : fromFY("interestExpense");
+  latest.capitalExpenditure = has("capitalExpenditure") ? -sum("capitalExpenditure", true) : fromFY("capitalExpenditure");
   latest.cashDividendsPaid = sum("cashDividendsPaid", true);
   latest.repurchaseOfCapitalStock = sum("repurchaseOfCapitalStock", true);
   if (latest.freeCashFlow === undefined && latest.operatingCashFlow !== undefined && latest.capitalExpenditure !== undefined) {
@@ -478,79 +520,6 @@ export function buildTTMStatementPeriod(quarterlyData: any[], annualData: any[])
   const period = statementFromRaw(latest, a[0] ? num(a[0].totalRevenue) : undefined, "TTM (LTM)", "annual",
     a[0] ? num(a[0].cashAndCashEquivalents) : undefined);
   return { ...period, isTTM: true, periodType: "ttm" };
-}
-
-export function detectCurrentYearStatus(annualData: any[], quarterlyData: any[]): CurrentYearStatus {
-  const a = cleanPeriods(annualData);
-  const q = cleanPeriods(quarterlyData);
-  const lastFY = a[0];
-  const empty: CurrentYearStatus = {
-    hasPartialYear: false, quartersReportedCount: 0, quartersRemainingCount: 0,
-    currentFiscalYearLabel: lastFY ? `FY${fiscalYearOf(lastFY.date) + 1}` : "", latestAnnualDate: lastFY?.date || "",
-    latestQuarterDate: q[0]?.date || "", quartersReportedLabels: [], ytdRevenue: 0, ytdOperatingIncome: 0,
-    ytdNetIncome: 0, ytdOcf: 0, ytdCapex: 0, ytdFcf: 0, ttmRevenue: 0, ttmOperatingIncome: 0, ttmNetIncome: 0,
-    ttmOcf: 0, ttmCapex: 0, ttmFcf: 0, ttmCash: 0, ttmDebt: 0, estimatedFullYearRevenue: 0, estimatedFullYearFcf: 0,
-  };
-  if (q.length === 0 || !lastFY) return empty;
-
-  const fyEnd = time(lastFY.date);
-  const inFY = q.filter((p) => time(p.date) > fyEnd + 20 * DAY).slice(0, 3).reverse(); // Q1, Q2, Q3
-  const sum = (rows: any[], k: string, abs = false) =>
-    rows.reduce((s, p) => s + (abs ? Math.abs(num(p[k]) ?? 0) : num(p[k]) ?? 0), 0);
-  const fcfOf = (rows: any[]) => sum(rows, "operatingCashFlow") - sum(rows, "capitalExpenditure", true);
-
-  // TTM: 4 últimos trimestres válidos; si no hay 4, el último ejercicio cerrado.
-  const last4 = q.length >= 4 ? q.slice(0, 4) : null;
-  const src = last4 ?? [lastFY];
-  const ttmRevenue = sum(src, "totalRevenue");
-
-  // Estimación del cierre: último ejercicio × (acumulado del año / mismos trimestres del año anterior).
-  const ytdRevenue = sum(inFY, "totalRevenue");
-  const ytdFcf = fcfOf(inFY);
-  const priorSame = inFY
-    .map((p) => q.find((x) => Math.abs(time(p.date) - time(x.date) - 365 * DAY) < 45 * DAY))
-    .filter(Boolean) as any[];
-  let estRevenue = 0;
-  let estFcf = 0;
-  if (inFY.length > 0) {
-    const priorRev = sum(priorSame, "totalRevenue");
-    if (priorSame.length === inFY.length && priorRev > 0) {
-      estRevenue = Math.round((num(lastFY.totalRevenue) ?? 0) * (ytdRevenue / priorRev));
-      const priorFcf = fcfOf(priorSame);
-      const fyFcf = num(lastFY.freeCashFlow) ?? 0;
-      estFcf = priorFcf > 0 ? Math.round(fyFcf * (ytdFcf / priorFcf)) : Math.round((ytdFcf / inFY.length) * 4);
-    } else {
-      estRevenue = Math.round((ytdRevenue / inFY.length) * 4);
-      estFcf = Math.round((ytdFcf / inFY.length) * 4);
-    }
-  }
-
-  const fyLabelYear = fiscalYearOf(lastFY.date) + 1;
-  return {
-    hasPartialYear: inFY.length > 0,
-    quartersReportedCount: inFY.length,
-    quartersRemainingCount: inFY.length > 0 ? 4 - inFY.length : 0,
-    currentFiscalYearLabel: `FY${fyLabelYear}`,
-    latestAnnualDate: lastFY.date,
-    latestQuarterDate: q[0].date,
-    quartersReportedLabels: inFY.map((p, i) => `Q${i + 1} FY${String(fyLabelYear).slice(-2)} (${monthLabel(p.date)})`),
-    ytdRevenue,
-    ytdOperatingIncome: sum(inFY, "operatingIncome"),
-    ytdNetIncome: sum(inFY, "netIncomeCommonStockholders"),
-    ytdOcf: sum(inFY, "operatingCashFlow"),
-    ytdCapex: sum(inFY, "capitalExpenditure", true),
-    ytdFcf,
-    ttmRevenue,
-    ttmOperatingIncome: sum(src, "operatingIncome"),
-    ttmNetIncome: sum(src, "netIncomeCommonStockholders"),
-    ttmOcf: sum(src, "operatingCashFlow"),
-    ttmCapex: sum(src, "capitalExpenditure", true),
-    ttmFcf: fcfOf(src),
-    ttmCash: num(q[0].cashAndCashEquivalents) ?? num(lastFY.cashAndCashEquivalents) ?? 0,
-    ttmDebt: num(q[0].totalDebt) ?? num(lastFY.totalDebt) ?? 0,
-    estimatedFullYearRevenue: estRevenue,
-    estimatedFullYearFcf: estFcf,
-  };
 }
 
 // ---------------------------------------------------------------------------
@@ -590,7 +559,7 @@ export function computeHistoricalCAGRs(annualData: any[]): HistoricalCAGRs {
     costOfRevenueCAGR: r(cagrOf(col("costOfRevenue"))),
     grossProfitCAGR: r(cagrOf(col("grossProfit"))),
     operatingExpensesCAGR: r(cagrOf(col("operatingExpense"))),
-    operatingIncomeCAGR: r(cagrOf(col("operatingIncome"))),
+    operatingIncomeCAGR: r(cagrOf(a.map(ebitOf))),
     netIncomeCAGR: r(cagrOf(col("netIncomeCommonStockholders"))),
     depreciationCAGR: r(cagrOf(col("reconciledDepreciation", true))),
     capexCAGR: r(cagrOf(col("capitalExpenditure", true))),
@@ -604,159 +573,218 @@ export function computeHistoricalCAGRs(annualData: any[]): HistoricalCAGRs {
 // ---------------------------------------------------------------------------
 
 /**
- * Normaliza un crecimiento histórico para proyectarlo (AGENTS.md §2.3):
- * recorte del 30 % si supera el 40 % (efecto base), tope del 25 % y suelo del −10 %.
+ * Normaliza un crecimiento histórico para proyectarlo: recorte del 30 % si supera el 40 % (efecto base),
+ * tope del 25 % y suelo del −10 %.
  */
-export function normalizeGrowth(raw: number, notes: string[], label = "crecimiento"): number {
-  let g = raw;
-  if (g > 40) {
-    notes.push(`${label} histórico ${round1(raw)}% > 40%: recorte del 30% por efecto base → ${round1(g * 0.7)}%`);
-    g = g * 0.7;
-  }
-  if (g > 25) {
-    notes.push(`tope del 25% anual sostenido a 5 años (${round1(g)}% → 25%)`);
-    g = 25;
-  }
-  if (g < -10) {
-    notes.push(`suelo del −10% (${round1(g)}% → −10%)`);
-    g = -10;
-  }
-  return round1(g);
+export function normalizeGrowth(raw: number): { g: number; rule: ModelCalibration["growthRule"] } {
+  if (raw > 40) return { g: Math.min(25, round1(raw * 0.7)), rule: "cut" };
+  if (raw > 25) return { g: 25, rule: "cap" };
+  if (raw < -10) return { g: -10, rule: "floor" };
+  return { g: round1(raw), rule: "none" };
 }
 
-export function calibrateModel(
-  annualData: any[],
-  quarterlyData: any[],
-  quote: any,
-  anchor: StatementPeriod | undefined,
-  opts: { riskFreeRate?: number; equityRiskPremium?: number } = {}
-): ModelCalibration {
+const PAYMENTS_AND_DATA = /payment|exchanges & data|insurance brokers/i;
+const CYCLICAL = /airline|machinery|automobile|automotive parts|homebuilding|steel|copper|aluminum|commodity chemicals|fertilizer|agricultural chemicals|trucking|cargo ground|marine/i;
+/** Aseguradoras médicas: casi toda su caja responde de siniestros pendientes de pago; no es del accionista. */
+const HEALTH_PLANS = /managed health care|healthcare plans/i;
+/** Con financiera propia: su deuda incluye los préstamos a clientes y el DCF, que la resta entera, sale bajo. */
+const CAPTIVE_FINANCE = new Set(["F", "GM", "DE", "CAT", "PCAR", "HOG", "CNH", "TM", "HMC"]);
+const STABLE_MATERIALS = /industrial gases|specialty chemicals|packaging/i;
+
+/**
+ * Tipo de empresa: decide si el DCF sirve y cómo se normaliza. Bancos, aseguradoras, gestoras e
+ * inmobiliarias (REIT) no se pueden valorar con un flujo antes de intereses. Cíclica: por sector o porque
+ * algún ejercicio acabó en pérdidas operativas con las ventas a la baja (Micron, Intel, SanDisk).
+ */
+export function companyKind(quote: any, annual: any[]): CompanyKind {
+  const c = quote?.symbol ? classificationOf(String(quote.symbol)) : undefined;
+  const sector = gicsSector(c?.sector ?? quote?.sector ?? quote?.profile?.sector) ?? "";
+  const sub = c?.subsector ?? quote?.industry ?? quote?.profile?.industry ?? "";
+  if (sector === "Financials" && !PAYMENTS_AND_DATA.test(sub) && !/credit services/i.test(sub)) return "financial";
+  if (/\bREIT|real estate development/i.test(sub)) return "reit";
+  if (sector === "Energy" || (sector === "Materials" && !STABLE_MATERIALS.test(sub)) || CYCLICAL.test(sub)) return "cyclical";
+  const asc = cleanPeriods(annual).reverse();
+  for (let i = 1; i < asc.length; i++) {
+    const e = ebitOf(asc[i]);
+    if (e !== undefined && e < 0 && num(asc[i].totalRevenue)! < num(asc[i - 1].totalRevenue)! * 0.95) return "cyclical";
+  }
+  return "general";
+}
+
+/** Supuestos del escenario base a partir de los estados y de la cotización. */
+export function calibrateModel(annualData: any[], quarterlyData: any[], quote: any, anchor: StatementPeriod | undefined): ModelCalibration {
   const a = cleanPeriods(annualData);
   const q = cleanPeriods(quarterlyData);
-  const rf = opts.riskFreeRate ?? 4.3;
-  const erp = opts.equityRiskPremium ?? 5.5;
-  const notes: string[] = [];
+  const kind = companyKind(quote, a);
+  const missing: string[] = [];
+  const known = (k: string) => a.slice(0, 2).some((p) => num(p[k]) !== undefined) || q.slice(0, 4).some((p) => num(p[k]) !== undefined);
+  // Sin capex publicado: con poco inmovilizado (Airbnb) se toma igual a las amortizaciones; si no, no se valora
+  const netPPE = num(q[0]?.netPPE) ?? num(a[0]?.netPPE);
+  const lightCapex = !known("capitalExpenditure") && netPPE !== undefined && netPPE < 0.05 * (num(a[0]?.totalRevenue) ?? 0);
+  if (!known("capitalExpenditure") && !lightCapex) missing.push("capex");
+  if (!known("reconciledDepreciation") && !known("depreciationAndAmortization")) missing.push("da");
 
-  // Crecimiento: media de tres lecturas, de la más estructural a la más reciente: CAGR de ventas
-  // de los ejercicios disponibles, crecimiento del último ejercicio y crecimiento interanual del
-  // último trimestre (Yahoo revenueGrowth).
+  // Crecimiento: media de tres lecturas, de la más estructural a la más reciente: crecimiento anual medio de
+  // los ejercicios disponibles, últimos 12 meses frente a los 12 anteriores y último trimestre interanual.
   const cagrs = computeHistoricalCAGRs(a);
   const revenueCagr = Number.isFinite(cagrs.revenueCAGR) ? cagrs.revenueCAGR : null;
-  const r0 = num(a[0]?.totalRevenue);
-  const r1 = num(a[1]?.totalRevenue);
-  const latestYoY = r0 && r1 && r1 > 0 ? round1((r0 / r1 - 1) * 100) : null;
-  const qYoY = num(quote?.revenueGrowth);
-  const latestQuarterYoY = qYoY !== undefined && Math.abs(qYoY) < 5 ? round1(qYoY * 100) : null;
+  const revOf = (p: any) => num(p?.totalRevenue) ?? 0;
+  const gap = (x: any, y: any) => Math.round((time(x.date) - time(y.date)) / DAY);
+  let latestYoY: number | null = null;
+  if (q.length >= 8 && Math.abs(gap(q[0], q[4]) - 365) < 20 && Math.abs(gap(q[0], q[7]) - 640) < 40) {
+    const now = q.slice(0, 4).reduce((s, p) => s + revOf(p), 0);
+    const prev = q.slice(4, 8).reduce((s, p) => s + revOf(p), 0);
+    if (prev > 0) latestYoY = round1((now / prev - 1) * 100);
+  } else if (a[1] && revOf(a[1]) > 0) latestYoY = round1((revOf(a[0]) / revOf(a[1]) - 1) * 100);
+  const yearAgo = q[0] && q.find((x) => Math.abs(gap(q[0], x) - 365) < 20);
+  const qYahoo = num(quote?.revenueGrowth);
+  const latestQuarterYoY = yearAgo && revOf(yearAgo) > 0
+    ? round1((revOf(q[0]) / revOf(yearAgo) - 1) * 100)
+    : qYahoo !== undefined && Math.abs(qYahoo) < 5 ? round1(qYahoo * 100) : null;
   const parts = [revenueCagr, latestYoY, latestQuarterYoY].filter((v): v is number => v !== null);
-  const growthRaw = parts.length ? round1(parts.reduce((s, v) => s + v, 0) / parts.length) : null;
-  if (growthRaw === null) notes.push("sin histórico de ventas suficiente: se usa 5%");
-  const growthNormalized = normalizeGrowth(growthRaw ?? 5, notes, "crecimiento de ventas");
+  let growthRaw = parts.length ? round1(parts.reduce((s, v) => s + v, 0) / parts.length) : null;
+  let { g: growthNormalized, rule: growthRule } = growthRaw === null ? { g: 5, rule: "default" as const } : normalizeGrowth(growthRaw);
+  // Compra reciente (fondo de comercio e intangibles suben más del 10 % del activo en los dos últimos años, que son
+  // los que comparan los 12 meses): el salto de ventas no se repite. Vale el crecimiento de los ejercicios
+  // cerrados, si es menor (Keurig Dr Pepper con JDE Peet's, Synopsys con Ansys).
+  const gwNow = num(q[0]?.goodwillAndOtherIntangibleAssets), assets = num(q[0]?.totalAssets);
+  const gwBefore = [yearAgo, q[7]].map((p) => num(p?.goodwillAndOtherIntangibleAssets)).filter((v): v is number => v !== undefined);
+  if (gwNow !== undefined && gwBefore.length && assets && gwNow - Math.min(...gwBefore) > assets * 0.1 && revenueCagr !== null && revenueCagr < growthNormalized) {
+    growthNormalized = Math.min(growthNormalized, normalizeGrowth(Math.max(revenueCagr, 2)).g); // al menos la inflación (Lowe's)
+    growthRule = "acquisition";
+  }
+  if (kind === "cyclical" && revenueCagr !== null) {
+    // Cíclica: el último año dice en qué punto del ciclo está, no a qué ritmo crece
+    growthRaw = revenueCagr;
+    growthNormalized = round1(clamp(revenueCagr, 0, 5));
+    growthRule = "cyclical";
+  }
 
-  const rev = anchor?.revenue || r0 || 0;
+  const rev = anchor?.revenue || revOf(a[0]) || 0;
   const pct = (v: number) => (rev > 0 ? (v / rev) * 100 : 0);
   const opMargin = round1(anchor ? anchor.operatingMargin * 100 : 0);
   const grossMargin = round1(anchor ? anchor.grossMargin * 100 : 0);
-  const daPct = round1(anchor ? pct(anchor.depreciationAmortization) : 0);
-  const capexPct = round1(anchor ? pct(anchor.capitalExpenditures) : 0);
 
-  // Intensidad de capex media (ejercicios cerrados + TTM): normaliza picos de inversión.
-  const capexRatios = a.slice(0, 4).map((p) => {
-    const rv = num(p.totalRevenue) ?? 0;
-    return rv > 0 ? (Math.abs(num(p.capitalExpenditure) ?? 0) / rv) * 100 : undefined;
-  }).filter((v): v is number => v !== undefined);
-  if (anchor?.isTTM) capexRatios.unshift(capexPct);
+  // Margen del año 5: punto medio entre el actual y la mediana de 3 ejercicios, para que un cargo o un año
+  // excepcional no se proyecte para siempre. Cíclicas: la mediana de todos los ejercicios (medio ciclo).
+  const margins = a.slice(0, kind === "cyclical" ? 11 : 3)
+    .map((p) => { const e = ebitOf(p); return e === undefined ? undefined : (e / revOf(p)) * 100; })
+    .filter((v): v is number => v !== undefined);
+  const opMarginHist = margins.length >= 2 ? round1(median(margins)) : null;
+  // Cargo puntual (compra de investigación de Gilead, deterioros): hunde un trimestre, no los cuatro. Si el margen de
+  // 12 meses queda muy por debajo del trimestre mediano, el punto de partida es ese trimestre mediano.
+  const qm = q.slice(0, 4).map((p) => { const e = ebitOf(p); return e === undefined ? undefined : (e / revOf(p)) * 100; }).filter((v): v is number => v !== undefined);
+  const typical = anchor?.isTTM && qm.length === 4 ? median(qm) : opMargin;
+  const opMarginStart = typical > 0 && typical - opMargin > Math.max(3, typical * 0.25) ? round1(typical) : opMargin;
+  // Cíclica por debajo de su media: no se da por hecha la recuperación completa
+  const opMarginTarget = opMarginHist === null ? opMarginStart
+    : kind === "cyclical" ? Math.min(opMarginHist, round1((opMarginStart + opMarginHist) / 2))
+    : round1((opMarginStart + opMarginHist) / 2);
+
+  // Capex: punto medio entre el actual y la media de 4 ejercicios (normaliza picos de inversión)
+  const reportedDa = round1(anchor ? pct(anchor.depreciationAmortization) : 0);
+  const capexPct = lightCapex ? round1(Math.min(reportedDa, pct(netPPE ?? 0))) : round1(anchor ? pct(anchor.capitalExpenditures) : 0);
+  const capexRatios = a.slice(0, 4).filter((p) => num(p.capitalExpenditure) !== undefined).map((p) => (Math.abs(num(p.capitalExpenditure)!) / revOf(p)) * 100);
+  if (anchor?.isTTM && known("capitalExpenditure")) capexRatios.unshift(capexPct);
   const capexHistAvg = round1(capexRatios.length ? capexRatios.reduce((s, v) => s + v, 0) / capexRatios.length : capexPct);
-  // Capex objetivo: punto medio entre el nivel actual y la media; la D&A converge hacia el capex
-  // (los activos nuevos se amortizan) y en una empresa que crece el capex no baja de la D&A.
-  const daTarget = round1(Math.max(daPct, ((capexPct + capexHistAvg) / 2) * 0.75));
-  const capexTarget = round1(Math.max((capexPct + capexHistAvg) / 2, daTarget));
+  const capexMid = (capexPct + capexHistAvg) / 2;
+  // Amortizaciones: la parte de intangibles comprados con adquisiciones (Broadcom, Salesforce) no hay que
+  // reponerla; el resto converge al 75 % del capex y el capex nunca baja de ella. Sin publicar: ese 75 %.
+  let daPct = reportedDa;
+  if (missing.includes("da")) daPct = round1(capexPct * 0.75);
+  const intangibles = num(q[0]?.otherIntangibleAssets) ?? num(a[0]?.otherIntangibleAssets) ?? 0;
+  const acquiredAmortPct = round1(clamp(daPct - capexMid, 0, pct(intangibles * 0.3)));
+  const depreciation = Math.max(daPct - acquiredAmortPct, capexMid * 0.75);
+  const daTarget = round1(depreciation + acquiredAmortPct);
+  const capexTarget = round1(Math.max(capexMid, depreciation));
 
   const nwcPct = round1(anchor ? pct(anchor.accountsReceivable + anchor.inventory - anchor.accountsPayable) : 0);
 
-  // Tipo efectivo: impuestos / beneficio antes de impuestos de los 3 últimos ejercicios.
+  // Tipo efectivo de los 3 últimos ejercicios, entre el 15 % (mínimo global) y el 30 %
   let taxRate = 21;
-  let taxSource = "estándar EE. UU. (21%)";
   const taxRows = a.slice(0, 3).filter((p) => (num(p.pretaxIncome) ?? 0) > 0 && num(p.taxProvision) !== undefined);
   if (taxRows.length) {
     const t = taxRows.reduce((s, p) => s + num(p.taxProvision)!, 0) / taxRows.reduce((s, p) => s + num(p.pretaxIncome)!, 0);
-    taxRate = round1(clamp(t * 100, 5, 35));
-    taxSource = `efectivo medio ${taxRows.length} ejercicios`;
-  } else if (num(a[0]?.taxRateForCalcs) !== undefined) {
-    taxRate = round1(clamp(num(a[0].taxRateForCalcs)! * 100, 5, 35));
-    taxSource = "Tax Rate for Calcs";
+    taxRate = round1(clamp(t * 100, 15, 30));
   }
 
-  // Coste de la deuda: intereses / deuda total.
-  const debt = num(quote?.totalDebt) ?? anchor?.totalDebt ?? 0;
-  const interest = anchor?.netInterestExpense ?? 0;
-  const costOfDebt = debt > 0 && interest > 0 ? round1(clamp((interest / debt) * 100, 2, 10)) : 5;
-
-  // Remuneración al accionista: (dividendos + recompras) / beneficio neto de los 3 últimos ejercicios.
+  // Remuneración al accionista: (dividendos + recompras) / beneficio neto de los 3 últimos ejercicios
   const payRows = a.slice(0, 3);
   const niSum = payRows.reduce((s, p) => s + (num(p.netIncomeCommonStockholders) ?? num(p.netIncome) ?? 0), 0);
   const distSum = payRows.reduce((s, p) => s + Math.abs(num(p.cashDividendsPaid) ?? 0) + Math.abs(num(p.repurchaseOfCapitalStock) ?? 0), 0);
   const payoutRatio = niSum > 0 ? round1(clamp((distSum / niSum) * 100, 0, 100)) : 0;
-
   const sbcPct = round1(anchor ? pct(anchor.stockBasedCompensation ?? 0) : 0);
 
-  // Acciones diluidas: acciones en circulación × factor de dilución del último trimestre.
-  const latestQ = q[0] ?? a[0];
-  const dil = num(latestQ?.dilutedAverageShares);
-  const basic = num(latestQ?.basicAverageShares);
+  // Acciones diluidas. Las de Yahoo son solo las de la clase cotizada (Alphabet: 5.900 M de 12.300 M), así que
+  // valen únicamente si cuadran con las del informe; si no, las diluidas del informe. Con participaciones
+  // canjeables (Restaurant Brands), también las del informe.
+  const latest = q[0] ?? a[0];
+  const dil = num(latest?.dilutedAverageShares);
+  const basic = num(latest?.basicAverageShares);
   const so = num(quote?.sharesOutstanding);
-  let dilutedShares = 0;
-  let sharesSource = "";
-  if (so && dil && basic && dil >= basic && dil / basic < 1.15) {
-    dilutedShares = so * (dil / basic);
-    sharesSource = `acciones en circulación × dilución (${((dil / basic - 1) * 100).toFixed(1)}%)`;
-  } else if (so) {
-    dilutedShares = so;
-    sharesSource = "acciones en circulación";
-  } else if (dil) {
-    dilutedShares = dil;
-    sharesSource = "media diluida del último periodo";
-  } else {
-    dilutedShares = num(latestQ?.ordinarySharesNumber) ?? 0;
-    sharesSource = "Ordinary Shares Number";
-  }
-
-  // WACC por CAPM con beta ajustada (Blume: 0,67·β + 0,33), AGENTS.md §3.
   const price = num(quote?.price) ?? 0;
+  const cap = num(quote?.marketCap);
+  const byCap = cap && price > 0 ? cap / price : undefined; // la capitalización de Yahoo sí suma todas las clases
+  const spread = dil && basic && dil >= basic ? dil / basic : 1;
+  const near = (x: number | undefined, y: number | undefined) => !!x && !!y && Math.abs(x / y - 1) < 0.08;
+  let dilutedShares: number;
+  if (basic && dil && spread > 1.15) dilutedShares = dil;
+  else if (so && (!basic || near(so, basic) || near(so, byCap))) dilutedShares = so * spread;
+  else if (byCap && basic && byCap / basic > 0.7 && byCap / basic < 1.4) dilutedShares = byCap * spread;
+  else dilutedShares = dil ?? byCap ?? so ?? num(latest?.ordinarySharesNumber) ?? 0;
+  const marketCap = cap ?? price * dilutedShares;
+
+  // Deuda del último balance de la SEC: la de Yahoo suma los alquileres operativos (Starbucks, Kroger, Delta),
+  // que ya se pagan dentro del beneficio operativo y se restarían dos veces.
+  const secDebt = num(q[0]?.totalDebt) ?? num(q[0]?.debtOther) ?? num(a[0]?.totalDebt) ?? num(a[0]?.debtOther);
+  const totalDebt = secDebt ?? num(quote?.totalDebt) ?? anchor?.totalDebt ?? 0;
+  const secCash = num(q[0]?.cashAndCashEquivalents) !== undefined
+    ? num(q[0].cashAndCashEquivalents)! + (num(q[0].shortTermInvestments) ?? 0)
+    : undefined;
+  const floatCash = HEALTH_PLANS.test(classificationOf(quote?.symbol)?.subsector ?? quote?.profile?.industry ?? "");
+  const totalCash = floatCash ? 0 : Math.max(num(quote?.totalCash) ?? 0, secCash ?? 0);
+
+  // WACC por CAPM con beta ajustada (Blume: 0,67·β + 0,33). La deuda cuesta al menos el bono + 0,8 %: lo que
+  // costaría hoy, no el cupón de hace años.
+  const rf = num(quote?.riskFreeRate) ?? DEFAULT_RISK_FREE;
+  const erp = EQUITY_RISK_PREMIUM;
+  const interest = anchor?.netInterestExpense ?? 0;
+  const costOfDebt = round1(clamp(totalDebt > 0 && interest > 0 ? (interest / totalDebt) * 100 : 0, rf + 0.8, 10));
+  const interestRate = totalDebt > 0 && interest > 0 ? round1(Math.min(10, (interest / totalDebt) * 100)) : totalDebt > 0 ? costOfDebt : 0;
   const beta = num(quote?.beta) ?? null;
-  const betaAdjusted = Math.round((beta !== null ? 0.67 * beta + 0.33 : 1) * 100) / 100;
+  const betaAdjusted = Math.round((beta !== null ? 0.67 * clamp(beta, 0, 3) + 0.33 : 1) * 100) / 100;
   const costOfEquity = rf + betaAdjusted * erp;
   const costOfDebtNet = costOfDebt * (1 - taxRate / 100);
-  const marketCap = num(quote?.marketCap) ?? price * dilutedShares;
-  const V = marketCap + debt;
+  const V = marketCap + totalDebt;
   const we = V > 0 ? marketCap / V : 1;
-  const wd = V > 0 ? debt / V : 0;
-  const waccRaw = we * costOfEquity + wd * costOfDebtNet;
-  let wacc = round1(waccRaw);
-  let waccNote: string | null = beta === null
-    ? "sin beta en los datos: se usa β = 1"
-    : beta < 0.3 || beta > 2.5
-    ? `beta ${beta.toFixed(2)} anómala: la beta ajustada (${betaAdjusted.toFixed(2)}) la acerca a 1`
-    : null;
-  if (waccRaw > 14) {
-    wacc = 14;
-    waccNote = `WACC calculado ${waccRaw.toFixed(1)}% > 14%: se limita al techo del rango sectorial (AGENTS.md §3.4)`;
-  } else if (waccRaw < 6) {
-    wacc = 6;
-    waccNote = `WACC calculado ${waccRaw.toFixed(1)}% < 6%: se eleva al suelo prudente`;
-  }
+  const waccRaw = we * costOfEquity + (1 - we) * costOfDebtNet;
+  const wacc = round1(clamp(waccRaw, WACC_FLOOR, WACC_CEIL));
 
-  const terminalGrowth = Math.min(growthNormalized >= 5 ? 3 : 2.5, round1(wacc - 3));
-  const minorityInterest = num(latestQ?.minorityInterest) ?? num(a[0]?.minorityInterest) ?? 0;
+  // Rentabilidad del capital invertido sin fondo de comercio: lo que rinde lo que se invierte para crecer
+  const equity = num(q[0]?.stockholdersEquity) ?? num(a[0]?.stockholdersEquity);
+  const invested = equity === undefined ? undefined : equity + totalDebt - totalCash - (num(q[0]?.goodwillAndOtherIntangibleAssets) ?? num(a[0]?.goodwillAndOtherIntangibleAssets) ?? 0);
+  const nopat = rev * ((opMarginTarget + acquiredAmortPct) / 100) * (1 - taxRate / 100);
+  const roic = invested === undefined || nopat <= 0 ? null : invested <= 0 ? 100 : round1(clamp((nopat / invested) * 100, 0, 100));
+
+  const notes: ModelCalibration["notes"] = [];
+  if (floatCash) notes.push("float_cash");
+  if (CAPTIVE_FINANCE.has(String(quote?.symbol ?? ""))) notes.push("captive_finance");
+  if (lightCapex) notes.push("capex_assumed");
+  if (missing.includes("da")) notes.push("da_missing");
 
   return {
-    revenueCagr, latestYoY, latestQuarterYoY, growthRaw, growthNormalized, growthNotes: notes,
-    grossMargin, opMargin, daPct, daTarget, capexPct, capexHistAvg, capexTarget, nwcPct,
-    taxRate, taxSource, costOfDebt, payoutRatio, sbcPct,
+    kind, missing, notes, revenueCagr, cagrYears: Math.max(0, a.length - 1), latestYoY, latestQuarterYoY, growthRaw, growthNormalized, growthRule,
+    grossMargin, opMargin, opMarginStart, opMarginHist, opMarginTarget, daPct, daTarget, acquiredAmortPct, capexPct, capexHistAvg, capexTarget, nwcPct,
+    taxRate, taxYears: taxRows.length, costOfDebt, interestRate, payoutRatio, sbcPct, roic,
     beta, betaAdjusted, riskFreeRate: rf, equityRiskPremium: erp,
     costOfEquity: round1(costOfEquity), costOfDebtNet: round1(costOfDebtNet),
-    weightEquity: round1(we * 100), weightDebt: round1(wd * 100),
-    waccRaw: round1(waccRaw), wacc, waccNote,
-    dilutedShares, sharesSource, terminalGrowth, minorityInterest, marketCap,
+    weightEquity: round1(we * 100), weightDebt: round1((1 - we) * 100),
+    waccRaw: round1(waccRaw), wacc, dilutedShares,
+    totalDebt, debtSource: secDebt !== undefined ? "sec" : "yahoo", totalCash,
+    // De un 2 % (inflación) si no crece a un 3 % si crece al 5 % o más; siempre 3 puntos por debajo del WACC
+    terminalGrowth: round1(Math.min(2 + clamp(growthNormalized, 0, 5) / 5, wacc - 3)),
+    minorityInterest: num(latest?.minorityInterest) ?? num(a[0]?.minorityInterest) ?? 0,
+    marketCap,
   };
 }
 
@@ -781,8 +809,8 @@ function projectPath(anchor: StatementPeriod, revenues: number[], a: ModelAssump
   const annualRev0 = rev0 * k;
 
   // Ratios de partida (último dato) y objetivos (año 5).
-  const opM0 = anchor.operatingMargin;
-  const opexPct = Math.max(0, anchor.grossMargin - anchor.operatingMargin);
+  const opM0 = a.operatingMarginStart / 100;
+  const opexPct = Math.max(0, anchor.grossMargin - opM0);
   const da0 = anchor.depreciationAmortization / rev0;
   const capex0 = anchor.capitalExpenditures / rev0;
   const opMT = a.operatingMarginTarget / 100;
@@ -1006,189 +1034,125 @@ export function projectQuarterlyStatements(
 // ---------------------------------------------------------------------------
 
 export interface DCFExtras {
-  minorityInterest?: number;
   marketEvEbitda?: number | null;
-  reportedFcf?: number | null; // FCF de la terminal (TTM)
   historicalFcf?: number[]; // FCF históricos para detectar años negativos
-  staleQuote?: boolean; // Yahoo no respondió: precio y datos de mercado de respaldo
+  staleQuote?: boolean; // precio guardado: Yahoo no respondió
 }
 
-/** Senda de crecimiento de la fase 2 (años 6–10), AGENTS.md §2.3. Valores decimales. */
-function phase2Path(g1: number, gT: number): { start: number; end: number } {
-  if (g1 < 0) return { start: g1 + (gT - g1) * 0.2, end: gT };
-  if (g1 < 0.10) return { start: Math.max(g1, gT), end: Math.max(g1, gT) };
-  let start = g1 * 0.6;
-  if (g1 > 0.25) start = Math.min(start, g1 * 0.5);
-  const end = Math.max(gT, g1 * 0.3);
-  return { start: Math.max(start, end), end };
+/** Rentabilidad de lo que se reinvierte a perpetuidad: a medio camino entre la de hoy (hasta el 40 %) y el WACC. */
+function ronicOf(roic: number | null, wacc: number): number {
+  return (wacc + Math.min(0.4, Math.max(wacc, (roic ?? 0) / 100))) / 2;
 }
 
-function valueFromFcff(fcff10: number[], wacc: number, g: number, netDebt: number, minority: number, shares: number) {
-  const pv = fcff10.reduce((s, f, i) => s + f / Math.pow(1 + wacc, i + 1), 0);
-  const tv = (fcff10[9] * (1 + g)) / (wacc - g);
-  const ev = pv + tv / Math.pow(1 + wacc, 10);
-  return (ev - netDebt - minority) / shares;
+interface DcfCore { years: DcfYear[]; terminalFcf: number; terminalValue: number; pvTerminal: number; ev: number; terminalReinvestmentRate: number; ronic: number }
+
+/**
+ * Años 1-5: FCFF de los estados proyectados. Años 6-10: el crecimiento baja en línea recta hasta el terminal y la
+ * parte del beneficio que se reinvierte, hasta g ÷ RONIC. Valor terminal: flujo del año 11 ÷ (WACC − g).
+ * Todo se descuenta a mitad de año, porque el dinero entra a lo largo del año y no el 31 de diciembre.
+ */
+function discount(projected: StatementPeriod[], a: ModelAssumptions, wacc: number, gT: number): DcfCore {
+  const tax = a.taxRateTarget / 100;
+  const g1 = a.revenueGrowthRate / 100;
+  const ronic = ronicOf(a.roic, wacc);
+  const rrT = clamp(gT / ronic, 0, 0.9);
+  const df = (t: number) => 1 / Math.pow(1 + wacc, t - 0.5);
+  const years: DcfYear[] = [];
+  projected.slice(0, 5).forEach((p, i) => {
+    const nopat = (p.operatingIncome + (p.revenue * a.acquiredAmortPct) / 100) * (1 - tax);
+    const fcf = p.fcff ?? p.freeCashFlow;
+    years.push({ year: i + 1, revenue: p.revenue, growth: p.revenueGrowth, nopat, reinvestment: nopat - fcf, fcf, discountFactor: df(i + 1), pv: fcf * df(i + 1) });
+  });
+  const y5 = years[4];
+  const rr5 = y5 && y5.nopat > 0 ? y5.reinvestment / y5.nopat : rrT;
+  for (let t = 6; t <= 10 && y5; t++) {
+    const w = (t - 5) / 5;
+    const g = g1 + (gT - g1) * w;
+    const prev = years[years.length - 1];
+    const nopat = prev.nopat * (1 + g);
+    const reinvestment = nopat * (rr5 + (rrT - rr5) * w);
+    const fcf = nopat - reinvestment;
+    years.push({ year: t, revenue: prev.revenue * (1 + g), growth: g, nopat, reinvestment, fcf, discountFactor: df(t), pv: fcf * df(t) });
+  }
+  const nopat11 = (years[9]?.nopat ?? 0) * (1 + gT);
+  const terminalFcf = nopat11 * (1 - rrT);
+  const terminalValue = terminalFcf / (wacc - gT);
+  const pvTerminal = terminalValue * df(10);
+  return { years, terminalFcf, terminalValue, pvTerminal, ev: years.reduce((s, y) => s + y.pv, 0) + pvTerminal, terminalReinvestmentRate: rrT, ronic };
 }
 
 export function computeDCFValuation(
   anchor: StatementPeriod | undefined,
-  projectedPeriods: StatementPeriod[],
-  assumptions: ModelAssumptions,
+  projected: StatementPeriod[],
+  a: ModelAssumptions,
+  cal: ModelCalibration,
   currentPrice: number,
-  marketCap: number,
-  reportedDebt?: number | null,
-  reportedCash?: number | null,
   extras: DCFExtras = {}
 ): DCFValuationResult {
   const flags: DCFFlag[] = [];
-  const wacc = assumptions.discountRateWacc / 100;
-  let gT = assumptions.terminalGrowthRate / 100;
-  const isTerminalValid = gT <= wacc - 0.03 + 1e-9;
-  if (!isTerminalValid) {
-    flags.push({ level: "bad", text: `g terminal ${(gT * 100).toFixed(1)}% no cumple g < WACC − 3%: se usa ${((wacc - 0.03) * 100).toFixed(1)}%` });
+  const wacc = a.discountRateWacc / 100;
+  let gT = a.terminalGrowthRate / 100;
+  if (gT > wacc - 0.03 + 1e-9) {
+    flags.push({ level: "warn", code: "terminal_growth_capped", v: { g: (wacc - 0.03) * 100 } });
     gT = wacc - 0.03;
   }
-
-  // Años 1–5: FCFF de la proyección. Años 6–10: desaceleración lineal (fase 2).
-  const g1 = assumptions.revenueGrowthRate / 100;
-  const p2 = phase2Path(g1, gT);
-  const fcff: number[] = projectedPeriods.slice(0, 5).map((p) => p.fcff ?? p.freeCashFlow);
-  const growths: number[] = projectedPeriods.slice(0, 5).map((p) => p.revenueGrowth);
-  while (fcff.length < 5) {
-    fcff.push((fcff[fcff.length - 1] ?? 0) * (1 + g1));
-    growths.push(g1);
-  }
-  for (let yr = 6; yr <= 10; yr++) {
-    const g = p2.start - ((yr - 6) * (p2.start - p2.end)) / 4;
-    fcff.push(fcff[fcff.length - 1] * (1 + g));
-    growths.push(g);
-  }
-
-  const pvFcfList = fcff.map((f, i) => {
-    const df = 1 / Math.pow(1 + wacc, i + 1);
-    return { year: i + 1, fcf: f, growth: growths[i], discountFactor: df, pv: f * df };
-  });
-  const sumPvFcf = pvFcfList.reduce((s, x) => s + x.pv, 0);
-  const fcf10 = fcff[9];
-  const terminalValueGross = (fcf10 * (1 + gT)) / (wacc - gT);
-  const pvTerminalValue = terminalValueGross / Math.pow(1 + wacc, 10);
-  const enterpriseValue = sumPvFcf + pvTerminalValue;
-  const pctTerminalValue = enterpriseValue > 0 ? (pvTerminalValue / enterpriseValue) * 100 : NaN;
-
-  // Equity bridge: deuda y caja de la terminal; si faltan, las del último balance.
-  const totalDebt = typeof reportedDebt === "number" && Number.isFinite(reportedDebt) ? reportedDebt : anchor?.totalDebt ?? 0;
-  const totalCash = typeof reportedCash === "number" && Number.isFinite(reportedCash) ? reportedCash : anchor?.cashAndEquivalents ?? 0;
+  const c = discount(projected, a, wacc, gT);
+  const sumPvFcf = c.ev - c.pvTerminal;
+  const pctTerminalValue = c.ev > 0 ? (c.pvTerminal / c.ev) * 100 : NaN;
+  const { totalDebt, totalCash, minorityInterest } = cal;
   const netDebt = totalDebt - totalCash;
-  const minority = extras.minorityInterest ?? 0;
-  const equityValue = enterpriseValue - netDebt - minority;
-  const shares = assumptions.dilutedShares > 0 ? assumptions.dilutedShares : NaN;
-  const fairRaw = equityValue / shares;
-  const fairValuePerShare = Number.isFinite(fairRaw) ? Math.max(0, fairRaw) : 0;
-  const upsideDownsidePct = currentPrice > 0 ? (fairValuePerShare / currentPrice - 1) * 100 : 0;
+  const perShare = (ev: number) => (ev - netDebt - minorityInterest) / a.dilutedShares;
+  const equityValue = c.ev - netDebt - minorityInterest;
+  const fairValuePerShare = a.dilutedShares > 0 ? perShare(c.ev) : NaN;
 
-  // CAPM (informativo: el WACC aplicado es assumptions.discountRateWacc)
-  const costOfEquity = assumptions.riskFreeRate + assumptions.beta * assumptions.equityRiskPremium;
-  const costOfDebtNet = assumptions.costOfDebtInterestRate * (1 - assumptions.taxRateTarget / 100);
-  const V = marketCap + totalDebt;
-  const weightEquity = V > 0 ? (marketCap / V) * 100 : 100;
-  const weightDebt = V > 0 ? (totalDebt / V) * 100 : 0;
-  const calculatedWacc = (weightEquity * costOfEquity + weightDebt * costOfDebtNet) / 100;
-
-  // Comprobaciones de coherencia (AGENTS.md §4.3, §6 y §9)
   const ebitda0 = anchor ? anchor.operatingIncome + anchor.depreciationAmortization : 0;
-  const impliedEvEbitda = ebitda0 > 0 ? enterpriseValue / ebitda0 : null;
-  const p5 = projectedPeriods[4];
-  const ebitda5 = p5 ? p5.operatingIncome + p5.depreciationAmortization : 0;
-  const growth6to10 = growths.slice(5).reduce((m, g) => m * (1 + g), 1);
-  const ebitda10 = ebitda5 * growth6to10;
-  const terminalExitMultiple = ebitda10 > 0 ? terminalValueGross / ebitda10 : null;
-  const marketEvEbitda = extras.marketEvEbitda ?? null;
+  const p5 = projected[4];
+  const ebitda10 = p5 && c.years[9] ? (p5.operatingIncome + p5.depreciationAmortization) * (c.years[9].revenue / p5.revenue) : 0;
+  const impliedEvEbitda = ebitda0 > 0 ? c.ev / ebitda0 : null;
+  const terminalExitMultiple = ebitda10 > 0 ? c.terminalValue / ebitda10 : null;
+  const marketEvEbitda = extras.marketEvEbitda && extras.marketEvEbitda > 0 ? extras.marketEvEbitda : null;
 
-  if (extras.staleQuote) flags.push({ level: "bad", text: "Yahoo no respondió: el precio y los datos de mercado son de respaldo y pueden estar desfasados. Recarga en unos minutos." });
-  if (!Number.isFinite(shares)) flags.push({ level: "bad", text: "Sin número de acciones: no se puede calcular el valor por acción" });
-  if (fcff.slice(0, 5).some((f) => f <= 0)) flags.push({ level: "bad", text: "FCFF negativo en algún año proyectado: el DCF es poco fiable (negocio en inversión intensiva)" });
-  if (fairRaw < 0) flags.push({ level: "bad", text: "El valor del equity sale negativo (deuda neta superior al valor de la empresa)" });
-  if (Number.isFinite(pctTerminalValue)) {
-    if (pctTerminalValue > 80) flags.push({ level: "warn", text: `El valor terminal pesa ${pctTerminalValue.toFixed(0)}% del EV (> 80%): el modelo depende demasiado del largo plazo` });
-    else if (pctTerminalValue < 40) flags.push({ level: "warn", text: `El valor terminal pesa ${pctTerminalValue.toFixed(0)}% del EV (< 40%): revisar si la fase 1 está sobreestimada` });
-    else flags.push({ level: "ok", text: `Peso del valor terminal ${pctTerminalValue.toFixed(0)}% del EV (rango sano 40–80%)` });
-  }
-  if (impliedEvEbitda !== null && marketEvEbitda && marketEvEbitda > 0) {
-    const diff = impliedEvEbitda / marketEvEbitda - 1;
-    flags.push({
-      level: Math.abs(diff) > 0.3 ? "warn" : "ok",
-      text: `EV/EBITDA implícito ${impliedEvEbitda.toFixed(1)}× vs. mercado ${marketEvEbitda.toFixed(1)}× (${diff >= 0 ? "+" : ""}${(diff * 100).toFixed(0)}%)`,
-    });
-  }
-  if (terminalExitMultiple !== null) {
-    flags.push({
-      level: terminalExitMultiple > 25 ? "warn" : "ok",
-      text: `El valor terminal equivale a ${terminalExitMultiple.toFixed(1)}× el EBITDA del año 10${terminalExitMultiple > 25 ? " (exigente)" : ""}`,
-    });
-  }
-  if (anchor && extras.reportedFcf && extras.reportedFcf !== 0) {
-    const verified = anchor.operatingCashFlow - anchor.capitalExpenditures;
-    const d = Math.abs(verified - extras.reportedFcf) / Math.abs(extras.reportedFcf);
-    if (d > 0.05) flags.push({ level: "warn", text: `FCF verificado (OCF − capex) difiere ${(d * 100).toFixed(0)}% del FCF de la terminal` });
-  }
-  if (extras.historicalFcf?.some((f) => f < 0)) flags.push({ level: "warn", text: "Hay años históricos con FCF negativo: negocio en transición" });
-  if (anchor && anchor.revenue > 0 && anchor.freeCashFlow / anchor.revenue > 0.5) flags.push({ level: "ok", text: "Margen FCF > 50%: negocio tipo red/software" });
-  if (netDebt < 0) flags.push({ level: "ok", text: "Caja neta positiva: se suma al valor de la empresa" });
-  if (anchor && (anchor.stockBasedCompensation ?? 0) > 0) {
-    flags.push({ level: "ok", text: `La SBC (${((anchor.stockBasedCompensation! / anchor.revenue) * 100).toFixed(1)}% de ventas) se trata como coste: el FCF proyectado no la suma` });
-  }
+  if (extras.staleQuote) flags.push({ level: "bad", code: "stale_quote" });
+  const negatives = c.years.slice(0, 5).filter((y) => y.fcf <= 0).length;
+  if (negatives) flags.push({ level: "bad", code: "negative_fcff", v: { n: negatives } });
+  if (pctTerminalValue > 80) flags.push({ level: "warn", code: "terminal_heavy", v: { pct: pctTerminalValue } });
+  if (cal.opMarginTarget < 5) flags.push({ level: "warn", code: "low_margin", v: { m: cal.opMarginTarget } });
+  if (cal.opMarginStart !== cal.opMargin) flags.push({ level: "warn", code: "one_off", v: { reported: cal.opMargin, clean: cal.opMarginStart } });
+  else if (a.scenario !== "custom" && Math.abs(cal.opMarginTarget - cal.opMargin) >= Math.max(3, Math.abs(cal.opMargin) * 0.2))
+    flags.push({ level: "warn", code: "margin_reset", v: { now: cal.opMargin, target: cal.opMarginTarget } });
+  if (cal.growthRule === "acquisition") flags.push({ level: "warn", code: "acquisition" });
+  if (equityValue > 0 && netDebt > c.ev * 0.4) flags.push({ level: "warn", code: "leverage", v: { x: c.ev / equityValue } });
+  if (cal.waccRaw < cal.wacc - 0.06 || cal.waccRaw > cal.wacc + 0.06) flags.push({ level: "warn", code: "wacc_capped", v: { raw: cal.waccRaw, used: cal.wacc } });
+  if (cal.beta === null) flags.push({ level: "warn", code: "beta_missing" });
+  else if (cal.beta < 0.3 || cal.beta > 2.5) flags.push({ level: "warn", code: "beta_odd", v: { b: cal.beta, a: cal.betaAdjusted } });
+  for (const code of cal.notes) flags.push({ level: "warn", code });
+  if (terminalExitMultiple !== null && terminalExitMultiple > 25) flags.push({ level: "warn", code: "terminal_multiple", v: { x: terminalExitMultiple } });
+  if (extras.historicalFcf?.some((f) => f < 0)) flags.push({ level: "warn", code: "history_negative_fcf" });
 
-  // Matriz de sensibilidad WACC × g terminal
-  const waccSteps = [-0.02, -0.01, 0, 0.01, 0.02].map((d) => wacc + d);
-  const gSteps = [0.02, 0.025, 0.03, 0.035, 0.04];
-  const sensitivityMatrix = waccSteps.map((w) =>
-    gSteps.map((g) => {
-      const valid = g <= w - 0.03 + 1e-9 && w > 0;
-      const fv = valid ? valueFromFcff(fcff, w, g, netDebt, minority, shares) : NaN;
-      return {
-        wacc: round1(w * 100),
-        terminalGrowth: round1(g * 100),
-        fairValue: Number.isFinite(fv) ? Math.max(0, fv) : NaN,
-        valid: valid && Number.isFinite(fv),
-      };
+  const sensitivityMatrix = [-1, -0.5, 0, 0.5, 1].map((dw) =>
+    [-1, -0.5, 0, 0.5, 1].map((dg) => {
+      const w = wacc + dw / 100, g = gT + dg / 100;
+      const valid = w > 0.03 && g <= w - 0.03 + 1e-9 && g >= 0;
+      const fv = valid ? perShare(discount(projected, a, w, g).ev) : NaN;
+      return { wacc: round1(w * 100), terminalGrowth: round1(g * 100), fairValue: Number.isFinite(fv) ? Math.max(0, fv) : NaN, valid: valid && Number.isFinite(fv) };
     })
   );
 
   return {
-    pvFcfList,
-    sumPvFcf,
-    terminalFcf: fcf10,
-    terminalValueGross,
-    pvTerminalValue,
-    pctTerminalValue,
-    enterpriseValue,
-    totalDebt,
-    totalCash,
-    netDebt,
-    minorityInterest: minority,
-    equityValue,
-    fairValuePerShare,
-    currentPrice,
-    upsideDownsidePct,
-    calculatedWacc,
-    costOfEquity,
-    costOfDebtNet,
-    weightEquity,
-    weightDebt,
-    terminalGrowthUsed: gT * 100,
-    phase2Growth: { start: p2.start * 100, end: p2.end * 100 },
-    impliedEvEbitda,
-    marketEvEbitda,
-    terminalExitMultiple,
-    sensitivityMatrix,
-    isTerminalValid,
-    flags,
+    years: c.years, sumPvFcf, terminalFcf: c.terminalFcf, terminalReinvestmentRate: c.terminalReinvestmentRate, ronic: c.ronic,
+    terminalValueGross: c.terminalValue, pvTerminalValue: c.pvTerminal, pctTerminalValue, enterpriseValue: c.ev,
+    totalDebt, totalCash, netDebt, minorityInterest, equityValue, shares: a.dilutedShares, fairValuePerShare, currentPrice,
+    upsideDownsidePct: currentPrice > 0 ? (fairValuePerShare / currentPrice - 1) * 100 : NaN,
+    costOfEquity: cal.costOfEquity, costOfDebtNet: cal.costOfDebtNet, weightEquity: cal.weightEquity, weightDebt: cal.weightDebt,
+    terminalGrowthUsed: gT * 100, impliedEvEbitda, marketEvEbitda, terminalExitMultiple, sensitivityMatrix, flags,
   };
 }
 
 // ---------------------------------------------------------------------------
 // Escenarios
 // ---------------------------------------------------------------------------
+
+export type DcfScenarioId = ModelAssumptions["scenario"];
 
 export interface ModelDrivers {
   revGrowth: number; // %
@@ -1201,67 +1165,110 @@ export interface ModelDrivers {
 
 /** Drivers del escenario base: salen de la calibración. */
 export function baseDrivers(c: ModelCalibration): ModelDrivers {
-  return {
-    revGrowth: c.growthNormalized,
-    opMargin: c.opMargin,
-    taxRate: c.taxRate,
-    capexPct: c.capexTarget,
-    wacc: c.wacc,
-    gTerminal: c.terminalGrowth,
-  };
+  return { revGrowth: c.growthNormalized, opMargin: c.opMarginTarget, taxRate: c.taxRate, capexPct: c.capexTarget, wacc: c.wacc, gTerminal: c.terminalGrowth };
 }
 
 /**
- * Supuestos de cada escenario. Alcista y bajista parten siempre del base calibrado:
- *  - Alcista: crecimiento ×1,25 (tope 30%), margen +2 pp, WACC −0,5 pp, g terminal +0,5 pp.
- *  - Bajista: crecimiento ×0,6 (o −2 pp si es negativo), margen −3 pp, WACC +1 pp, g terminal −0,5 pp.
- *  - Personalizado: los valores de los controles.
- * La g terminal siempre respeta g ≤ WACC − 3% (AGENTS.md §4.1).
+ * Alcista y bajista cambian solo el negocio (crecimiento y margen), no el WACC: el riesgo no baja porque las
+ * cosas vayan bien, y mover las dos cosas a la vez abría un abanico que no decía nada.
+ *  - Alcista: crecimiento +25 % (al menos +2 puntos, tope 30 %) y margen +10 % (al menos medio punto).
+ *  - Bajista: crecimiento −40 % (al menos −2 puntos) y margen −15 % (al menos medio punto).
  */
-export function buildScenarioAssumptions(
-  c: ModelCalibration,
-  scenario: ModelAssumptions["scenario"],
-  custom: ModelDrivers,
-  historicalCAGRs?: HistoricalCAGRs
-): ModelAssumptions {
+export function scenarioDrivers(c: ModelCalibration, scenario: DcfScenarioId, custom?: ModelDrivers): ModelDrivers {
   const b = baseDrivers(c);
-  let d: ModelDrivers = scenario === "custom" ? custom : b;
-  if (scenario === "bull") {
-    d = {
-      ...b,
-      revGrowth: round1(Math.min(30, b.revGrowth >= 0 ? b.revGrowth * 1.25 : b.revGrowth + 2)),
-      opMargin: round1(b.opMargin + 2),
-      wacc: round1(Math.max(5, b.wacc - 0.5)),
-      gTerminal: round1(b.gTerminal + 0.5),
-    };
-  } else if (scenario === "bear") {
-    d = {
-      ...b,
-      revGrowth: round1(b.revGrowth >= 0 ? b.revGrowth * 0.6 : b.revGrowth - 2),
-      opMargin: round1(b.opMargin - 3),
-      wacc: round1(b.wacc + 1),
-      gTerminal: round1(Math.max(1.5, b.gTerminal - 0.5)),
-    };
-  }
-  const gTerminal = Math.min(d.gTerminal, round1(d.wacc - 3));
-  const daTarget = Math.min(c.daTarget, d.capexPct); // en estado estable, D&A ≤ capex
+  if (scenario === "custom") return custom ?? b;
+  if (scenario === "bull") return { ...b, revGrowth: round1(Math.min(30, b.revGrowth + Math.max(2, b.revGrowth * 0.25))), opMargin: round1(b.opMargin + Math.max(0.5, b.opMargin * 0.1)) };
+  if (scenario === "bear") return { ...b, revGrowth: round1(b.revGrowth - Math.max(2, b.revGrowth * 0.4)), opMargin: round1(b.opMargin - Math.max(0.5, b.opMargin * 0.15)) };
+  return b;
+}
+
+export function buildScenarioAssumptions(c: ModelCalibration, scenario: DcfScenarioId, custom?: ModelDrivers): ModelAssumptions {
+  const d = scenarioDrivers(c, scenario, custom);
   return {
     scenario,
-    historicalCAGRs,
     revenueGrowthRate: d.revGrowth,
+    operatingMarginStart: c.opMarginStart,
     operatingMarginTarget: d.opMargin,
     grossMarginTarget: round1(c.grossMargin + (d.opMargin - c.opMargin)),
     taxRateTarget: d.taxRate,
     capexPercentRevenue: d.capexPct,
-    deprecPercentRevenue: daTarget,
+    deprecPercentRevenue: Math.min(c.daTarget, round1(d.capexPct + c.acquiredAmortPct)), // en estado estable, la depreciación no supera al capex
     nwcPercentRevenue: c.nwcPct,
-    costOfDebtInterestRate: c.costOfDebt,
+    costOfDebtInterestRate: c.interestRate || c.costOfDebt,
     dividendPayoutRatio: c.payoutRatio,
     discountRateWacc: d.wacc,
-    terminalGrowthRate: gTerminal,
+    terminalGrowthRate: d.gTerminal,
     dilutedShares: c.dilutedShares,
     riskFreeRate: c.riskFreeRate,
     equityRiskPremium: c.equityRiskPremium,
     beta: c.betaAdjusted,
+    acquiredAmortPct: c.acquiredAmortPct,
+    roic: c.roic,
   };
+}
+
+// ---------------------------------------------------------------------------
+// Modelo completo
+// ---------------------------------------------------------------------------
+
+export interface DcfModel {
+  block: DcfBlock | null; // por qué no se puede valorar; null = valor válido
+  history: StatementPeriod[];
+  ttm: StatementPeriod | null;
+  anchor: StatementPeriod | null;
+  calibration: ModelCalibration | null;
+  assumptions: ModelAssumptions | null;
+  projection: StatementPeriod[];
+  valuation: DCFValuationResult | null;
+}
+
+/** De los estados y la cotización al valor por acción. `block` dice por qué no hay valor, si no lo hay. */
+export function runDcf(annual: any[] | undefined, quarterly: any[] | undefined, quote: any, scenario: DcfScenarioId = "base", custom?: ModelDrivers): DcfModel {
+  const a = Array.isArray(annual) ? annual : [];
+  const q = Array.isArray(quarterly) ? quarterly : [];
+  const history = buildHistoricalStatements(a);
+  const ttm = buildTTMStatementPeriod(q, a);
+  const anchor = ttm || history[history.length - 1] || null;
+  if (!anchor || !quote) return { block: "no_data", history, ttm, anchor, calibration: null, assumptions: null, projection: [], valuation: null };
+  const calibration = calibrateModel(a, q, quote, anchor);
+  const assumptions = buildScenarioAssumptions(calibration, scenario, custom);
+  const projection = projectStatements(anchor, assumptions, 5);
+  const valuation = computeDCFValuation(anchor, projection, assumptions, calibration, num(quote.price) ?? 0, {
+    marketEvEbitda: num(quote.evEbitda) ?? num(quote.enterpriseToEbitda) ?? null,
+    historicalFcf: history.map((h) => h.freeCashFlow),
+    staleQuote: quote.isFallback === true,
+  });
+  const block: DcfBlock | null =
+    LOCAL_CURRENCY_SCORE.has(String(quote.symbol ?? "")) || (quote.financialCurrency && quote.financialCurrency !== "USD") ? "foreign"
+    : calibration.kind === "financial" ? "financial"
+    : calibration.kind === "reit" ? "reit"
+    : !(calibration.dilutedShares > 0) ? "no_shares"
+    // Con supuestos propios sí: el usuario pone el margen o la inversión que la empresa no tiene o no publica
+    : calibration.missing.includes("capex") && !(scenario === "custom" && assumptions.capexPercentRevenue > 0) ? "no_capex"
+    : (scenario === "custom" ? assumptions.operatingMarginTarget : calibration.opMarginTarget) <= 0 ? "no_profit"
+    : !(valuation.fairValuePerShare > 0) ? "debt_exceeds"
+    : null;
+  return { block, history, ttm, anchor, calibration, assumptions, projection, valuation };
+}
+
+/**
+ * Crecimiento anual de ventas (años 1-5) que hace falta para justificar el precio, con el resto de supuestos
+ * igual. null si ni un −20 % ni un 60 % anual lo explican.
+ */
+export function impliedGrowth(m: DcfModel, price: number): number | null {
+  if (!m.anchor || !m.assumptions || !m.calibration || !(price > 0)) return null;
+  const { anchor, assumptions: as, calibration: cal } = m;
+  const wacc = as.discountRateWacc / 100;
+  const gT = Math.min(as.terminalGrowthRate / 100, wacc - 0.03);
+  const value = (g: number) => {
+    const x = { ...as, revenueGrowthRate: g };
+    return (discount(projectStatements(anchor, x, 5), x, wacc, gT).ev - cal.totalDebt + cal.totalCash - cal.minorityInterest) / as.dilutedShares;
+  };
+  let lo = -20, hi = 60;
+  if (value(lo) > price || value(hi) < price) return null;
+  for (let i = 0; i < 40; i++) {
+    const mid = (lo + hi) / 2;
+    if (value(mid) < price) lo = mid; else hi = mid;
+  }
+  return round1((lo + hi) / 2);
 }

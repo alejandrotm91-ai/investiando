@@ -16,6 +16,12 @@ const CAPEX_NAME = /^(?:(?:Payments?(?:To|For)(?:Acquire|Purchase)?|Purchases?(?
 const NOT_CAPEX = /Financ|Proceeds|Accru|Incurred|NotYetPaid|Business|Segment|Policy|Sale|Disposi|Deposit|Lease|Increase|Decrease|Capitalized|Noncash|Commitment/;
 export const isCapexName = (tag: string) => CAPEX_NAME.test(tag) && !NOT_CAPEX.test(tag);
 
+// Alquiler de maquinaria: la flota va en su propia línea y es casi toda la inversión (United Rentals
+// 2025: 4.149 M$ de flota y 379 M$ del resto). Se suman; su caché lleva otra clave porque la antigua solo
+// guardaba el resto.
+const FLEET_TAG = "PaymentsToAcquirePropertySubjectToOrAvailableForOperatingLease";
+const FLEET = new Set(["URI"]);
+
 const MAX_FILINGS = 6; // informes por sincronización (cada uno, 1-3 conexiones)
 const OCF_TAGS = ["NetCashProvidedByUsedInOperatingActivities", "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"];
 
@@ -57,7 +63,8 @@ export async function fillExtensionCapex(
   const all = [...current.annual, ...current.quarterly];
   // Sin capex en ningún periodo (bancos, aseguradoras): no aplica
   if (!all.some((p) => typeof p.capitalExpenditure === "number")) return null;
-  const key = `capex:${ticker}`;
+  const fleet = FLEET.has(ticker);
+  const key = `${fleet ? "capex-fleet" : "capex"}:${ticker}`;
   const row = await db.prepare("SELECT value FROM sec_meta WHERE key = ?").bind(key).first<{ value: string }>().catch(() => null);
   const cache: Cache = row?.value ? JSON.parse(row.value) : { checked: [], facts: [] };
   inject(merged, cache.facts);
@@ -75,10 +82,17 @@ export async function fillExtensionCapex(
     changed = true;
     const xml = await fetchInstance(filing).catch(() => null);
     if (!xml) continue;
-    const byTag = parseExtensionFacts(xml, filing, isCapexName, currency);
+    const byTag = parseExtensionFacts(xml, filing, (t) => isCapexName(t) || (fleet && t === FLEET_TAG), currency);
+    const fleetFacts = byTag.get(FLEET_TAG);
+    byTag.delete(FLEET_TAG);
+    if (fleet && !fleetFacts) continue;
     // Solo si hay una única etiqueta de capex en el informe (si hay varias, no se sabe cuál es el total)
     if (byTag.size !== 1) continue;
-    const facts = [...byTag.values()][0];
+    const rest = [...byTag.values()][0];
+    const facts = !fleetFacts ? rest : rest.flatMap((f) => {
+      const x = fleetFacts.find((y) => y.start === f.start && y.end === f.end);
+      return x ? [{ ...f, val: f.val + x.val }] : [];
+    });
     cache.facts.push(...facts.filter((f) => !cache.facts.some((x) => x.start === f.start && x.end === f.end)));
     inject(merged, facts);
     out = normalizeCompanyFacts(merged);

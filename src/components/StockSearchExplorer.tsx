@@ -2414,7 +2414,7 @@ export default function StockSearchExplorer({
                 <div data-toggle className="flex flex-wrap justify-center max-md:justify-start max-md:w-full bg-theme-input border border-theme-border rounded-xl p-0.5">
                   {([
                     { id: "multiples", label: language === "EN" ? "Multiples" : "Múltiplos", icon: Gauge },
-                    { id: "threestatements", label: language === "EN" ? "3-Statement & DCF" : "3 Estados y DCF", icon: FileSpreadsheet },
+                    { id: "threestatements", label: language === "EN" ? "Intrinsic value (DCF)" : "Valor intrínseco (DCF)", icon: FileSpreadsheet },
                     { id: "bogle", label: language === "EN" ? "Engines of Return" : "Motores de Retorno", icon: BarChart3 },
                   ] as const).map((v) => {
                     const Icon = v.icon;

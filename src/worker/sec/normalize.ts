@@ -764,7 +764,11 @@ function finish(p: SecPeriod): SecPeriod {
     p.goodwillAndOtherIntangibleAssets = (n("goodwill") ?? 0) + (n("otherIntangibleAssets") ?? 0);
   }
   if (n("capitalExpenditure") !== undefined && (n("capitalizedSoftware") !== undefined || n("intangiblePurchases") !== undefined)) {
-    p.capitalExpenditure = n("capitalExpenditure")! + (n("capitalizedSoftware") ?? 0) + (n("intangiblePurchases") ?? 0); // en negativo
+    // Una compra de intangibles muy por encima de lo que invierte la empresa es una adquisición con otro
+    // nombre (Synopsys 2025: Ansys, 16.681 M$; Estée Lauder 2023: Tom Ford; Verizon 2021: espectro 5G)
+    const own = n("capitalExpenditure")! + (n("capitalizedSoftware") ?? 0), bought = n("intangiblePurchases") ?? 0; // en negativo
+    const acquired = Math.abs(bought) > 2 * Math.abs(own) && Math.abs(bought) > 0.1 * (n("totalRevenue") ?? Infinity);
+    p.capitalExpenditure = own + (acquired ? 0 : bought);
     p.derived.push("capitalExpenditure");
   }
   if (n("operatingCashFlow") !== undefined && n("capitalExpenditure") !== undefined) {

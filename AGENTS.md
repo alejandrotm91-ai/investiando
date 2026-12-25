@@ -1,5 +1,6 @@
 # Memoria de Cálculo — DCF (Discounted Cash Flow)
 **Plataforma de referencia:** investiando.app  
+**Lo que aplica la app está en §11** (tasas, fases y valor terminal actuales).  
 **Propósito:** Instrucción estructurada para que un LLM calcule el valor intrínseco por acción usando DCF con los campos exactos disponibles en la terminal y el Excel exportado de investiando.
 
 ---
@@ -520,26 +521,34 @@ PV_FCF_acumulado(g_f1, g_f2, WACC)  +  [FCF_10 × (1+g_t) / (WACC − g_t)] / (1
 
 ## 11. Implementación en la terminal (`src/utils/threeStatementModel.ts`)
 
-Cómo aplica el código esta memoria, para que la cifra de la pantalla se pueda reproducir a mano:
+**Manda esta sección.** Las §0–§10 son la memoria original (teoría general del DCF); donde no coincidan con esta tabla (tasas, fases, valor terminal, descuento), vale lo de aquí. Revisado el 25-12-2026 con las 420 empresas de la referencia y un repaso histórico 2019-2025.
+
+Entrada única: `runDcf(annual, quarterly, quote, escenario, propio?)` → `DcfModel`. La usan Stock Explorer, Análisis, Posiciones (vista Valoración y ficha) y el informe con IA.
 
 | Paso | Regla implementada |
 |---|---|
-| Fuente | Estados oficiales de la SEC (10-K anual, 10-Q trimestral vía XBRL; `src/worker/sec/`). Yahoo solo rellena los campos que la SEC no trae para ese periodo (BPA por clases de acción, variación de circulante, beneficio bruto de quien no lo publica) y aporta precios y P/E. Cifras GAAP tal como se presentaron: beneficio operativo sin ajustes, deuda financiera sin arrendamientos operativos (coherente con un FCFF que ya descuenta el alquiler), capex = inmovilizado + software + compras de intangibles. BPA y acciones ajustados por splits posteriores al informe. T4 = ejercicio − 9 meses (no hay 10-Q del T4) |
-| Datos | Solo periodos con ingresos > 0 (Yahoo devuelve trimestres vacíos). Partida que falta = 0; nunca se inventa como % de ventas |
-| Ancla | TTM = suma de los 4 últimos trimestres consecutivos; si el último trimestre es el cierre anual, el ancla es ese ejercicio |
-| `g_fase1` | Media de: CAGR de ventas, crecimiento del último ejercicio y crecimiento interanual del último trimestre. Recorte del 30 % si > 40 %, tope 25 %, suelo −10 % (§2.3) |
-| Proyección 5 años | Ventas a `g_fase1` constante. Margen EBIT, capex y D&A en % de ventas, lineales desde el ancla hasta el objetivo del año 5. Circulante (clientes, inventario, proveedores) al % de ventas del ancla |
-| Capex objetivo | Punto medio entre el % actual y la media histórica; D&A converge a 0,75 × capex y el capex nunca queda por debajo de la D&A |
-| Balance | Cuadra por construcción: caja = caja previa + OCF − capex − reparto ± deuda; patrimonio += beneficio − reparto. Reparto (dividendos + recompras) = % histórico del beneficio, sin bajar la caja del 2 % de ventas |
-| Flujo descontado | FCFF = EBIT·(1−t) + D&A − capex − ΔNWC. La SBC no se suma (es coste real) |
-| `g_fase2` | §2.3: 0,6·g → 0,3·g (si g > 25 %, como mucho 0,5·g en el año 6); si g < 10 %, plana; nunca por debajo de `g_terminal` |
-| WACC | CAPM con beta ajustada de Blume (0,67·β + 0,33), Rf 4,3 %, ERP 5,5 %, Kd = intereses / deuda, tipo efectivo de 3 años. Se acota a 6–14 % y se documenta si se acota |
-| `g_terminal` | 3 % (2,5 % si `g_fase1` < 5 %), siempre ≤ WACC − 3 % (§4.1) |
-| Equity bridge | EV − deuda neta − minoritarios, ÷ acciones en circulación × dilución del último trimestre |
-| Escenarios | Alcista: g × 1,25 (tope 30 %), margen +2 pp, WACC −0,5 pp, g_terminal +0,5 pp. Bajista: g × 0,6, margen −3 pp, WACC +1 pp, g_terminal −0,5 pp |
-| Avisos | %VT fuera de 40–80 %, EV/EBITDA implícito vs. mercado > 30 %, VT/EBITDA año 10, FCFF negativo, FCF histórico negativo, datos de mercado de respaldo |
+| Fuente | Estados de la SEC (`src/worker/sec/`); Yahoo rellena huecos y da precio, beta y capitalización. Beneficio operativo: el publicado o, si no lo hay (J&J, Exxon, IBM, Nike), antes de impuestos + intereses. Capex = inmovilizado + software + intangibles, sin compras de intangibles que en realidad son adquisiciones (> 2× el resto y > 10 % de ventas: Synopsys con Ansys) |
+| Ancla | 12 meses = 4 últimos trimestres; una partida que falta en los trimestres sale del último ejercicio |
+| A quién no se valora (`block`) | Banca, seguros y gestoras (`financial`), inmobiliarias (`reit`), cuentas en otra moneda (`foreign`), sin datos o sin acciones: no hay DCF. Sin beneficio operativo (`no_profit`), sin capex publicado (`no_capex`) o con deuda mayor que el negocio (`debt_exceeds`): sin cifra, pero el usuario puede poner sus supuestos |
+| Crecimiento años 1–5 | Media de: anual medio de los ejercicios, últimos 12 meses y último trimestre interanual. Por encima del 40 % se recorta un 30 %; entre −10 % y 25 %. Compra reciente (fondo de comercio e intangibles suben > 10 % del activo en dos años): el de los ejercicios cerrados, si es menor (≥ 2 %). Cíclicas: el de los ejercicios, entre 0 % y 5 % |
+| Margen operativo | De hoy al punto medio entre hoy y la mediana de 3 ejercicios, en 5 años. Con un cargo puntual se parte del trimestre mediano. Cíclicas: mediana de todos los ejercicios (medio ciclo) |
+| Capex y amortizaciones | Capex: punto medio entre hoy y la media de 4 ejercicios. La amortización de intangibles comprados no exige reposición; el resto converge al 75 % del capex |
+| Flujo descontado | FCFF = EBIT·(1−t) + amortizaciones − capex − Δcirculante. El pago en acciones cuenta como gasto. Impuestos: tipo efectivo de 3 años, 15–30 % |
+| Años 6–10 | El crecimiento baja en línea recta hasta el terminal y la reinversión, hasta la que exige ese crecimiento |
+| Valor desde el año 11 | NOPAT₁₁ × (1 − g/RONIC) ÷ (WACC − g). RONIC = rentabilidad sobre el capital sin fondo de comercio, acotada. Crecer siempre cuesta: sin esto, más crecimiento podía dar menos valor |
+| g terminal | 2 % a 3 % según el crecimiento, siempre ≤ WACC − 3 |
+| Tasa exigida (WACC) | CAPM con beta de Blume (0,67·β + 0,33), **bono de EE. UU. a 10 años del día** (`treasury10y()` en `spark.ts`, campo `riskFreeRate` de `/api/stock`; 5,0 % si falla) y prima de mercado 4,6 % (entre Kroll, 5,0 %, y Damodaran, ≈ 4,2 %). Deuda: al menos bono + 0,8 %. Entre 7 % y 14 % |
+| Descuento | A mitad de año: la caja entra a lo largo del ejercicio |
+| Del negocio a la acción | − deuda financiera del balance de la SEC (sin alquileres operativos, ya pagados en el beneficio) + caja e inversiones a corto − minoritarios, ÷ acciones diluidas de **todas las clases** (Alphabet, Meta). Aseguradoras médicas: la caja no se suma, es de los asegurados |
+| Escenarios | Alcista: crecimiento +25 % (≥ +2 pp, tope 30 %) y margen +10 %. Bajista: crecimiento −40 % (≥ −2 pp) y margen −15 %. La tasa exigida no cambia |
+| Qué descuenta el precio | `impliedGrowth(modelo, precio)`: crecimiento de ventas a 5 años con el que el valor es igual al precio (bisección) |
+| Avisos | `flags` con código y cifras; los textos están en `src/components/dcf/dcfText.ts` |
 
-La vista trimestral proyecta con estacionalidad (cada trimestre = mismo trimestre del año anterior × (1 + g)), pero el DCF siempre se calcula sobre la proyección anual.
+Tres estados: el balance proyectado cuadra por construcción (caja = previa + operaciones − capex − reparto ± deuda). La vista trimestral proyecta con estacionalidad; el DCF sale siempre de la anual.
+
+**Validación** (307 empresas valoradas): valor ÷ precio mediano 0,88 en el escenario base (percentiles 25–75: 0,50–1,21), 0,57 en el bajista y 1,14 en el alcista; con el método anterior, 0,45 y un 10 % de empresas en 0 $. Coca-Cola a mano = motor = centro de la tabla de sensibilidad. El crecimiento implícito devuelve el precio en todas las que lo tienen. **No es una señal a corto plazo**: entre 2019 y 2025 la correlación de rango con el exceso de rentabilidad fue 0,018 a 12 meses y 0,045 a 24 (−0,006 y 0,004 antes).
+
+**Límites**: financieras de marca (Ford, GM, Deere, Caterpillar) salen bajas porque su deuda financia a clientes; las inversiones a largo plazo (Apple, ~2 % del valor) no están en la caja; más de la mitad del valor suele venir del año 11 en adelante. Los motores de Bogle (§12) siguen con 4,3 % y 5,5 % en su tasa exigida.
 
 ---
 
@@ -577,7 +586,7 @@ Mide si el negocio es bueno, estable y crece, comparado con las empresas de su s
 
 **Extranjeras con cuentas en otra moneda** (TSMC, ASML, Alibaba… lista cerrada `LOCAL_CURRENCY_SCORE`): sus ejercicios del 20-F/40-F en su moneda, sin trimestres (los márgenes, el ROIC y la deuda son del último ejercicio, no de 12 meses). Crecimiento en su moneda. Valoración: PER y PER previsto de Yahoo; EV/EBITDA y flujo libre con la capitalización pasada a la moneda de las cuentas. Se puntúan contra las mismas comparables y no sirven de comparable. Cálculo en `src/worker/sec/scoreAccounts.ts`.
 
-**Referencia** (`GET /api/scores/benchmarks`, `src/worker/scores.ts`): todas las empresas con estados de la SEC en D1 (~420; sin GOOG ni BRK-A), con precio, capitalización y PER de Yahoo y beta de 5 años mensual frente al SPY. Cada 6 h, guardada en `quote_cache` (`SCOREBENCH2`; al cambiar las métricas hay que cambiar la clave). Una empresa de la referencia tiene el mismo score en todas las vistas; una de fuera se mide con sus estados y la misma fórmula (`completeFeatures`). Lo desconocido queda vacío y no cuenta.
+**Referencia** (`GET /api/scores/benchmarks`, `src/worker/scores.ts`): todas las empresas con estados de la SEC en D1 (~420; sin GOOG ni BRK-A), con precio, capitalización y PER de Yahoo y beta de 5 años mensual frente al SPY. Cada 6 h, guardada en `quote_cache` (`SCOREBENCH3`; al cambiar las métricas hay que cambiar la clave). Una empresa de la referencia tiene el mismo score en todas las vistas; una de fuera se mide con sus estados y la misma fórmula (`completeFeatures`). Lo desconocido queda vacío y no cuenta.
 
 **Métricas** (`src/utils/scoreMetrics.ts`; TTM con 4 trimestres seguidos, si no el último ejercicio):
 

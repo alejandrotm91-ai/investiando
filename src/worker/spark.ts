@@ -104,3 +104,13 @@ export async function liveQuote(symbol: string): Promise<LiveQuote | null> {
     return null;
   }
 }
+
+let treasury: { value: number; at: number } | null = null;
+
+/** Rentabilidad del bono de EE. UU. a 10 años (%), en memoria una hora. null si Yahoo no la da: el DCF usa entonces la suya. */
+export async function treasury10y(): Promise<number | null> {
+  if (treasury && Date.now() - treasury.at < 3600_000) return treasury.value;
+  const v = (await sparkQuotes(["^TNX"], "5d"))["^TNX"]?.regularMarketPrice;
+  if (v !== undefined && v > 0.3 && v < 15) treasury = { value: Number(v.toFixed(2)), at: Date.now() };
+  return treasury?.value ?? null;
+}

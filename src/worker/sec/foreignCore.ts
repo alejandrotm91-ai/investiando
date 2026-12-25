@@ -66,7 +66,7 @@ const ANNUAL_FORMS: Record<string, string> = { "20-F": "10-K", "20-F/A": "10-K/A
  * aparte (sec_meta `score:TICKER`, saveScoreAccounts en foreign.ts) y solo las lee scores.ts: nunca
  * llegan al DCF, Bogle, los múltiplos ni el Dip Finder.
  */
-export const LOCAL_CURRENCY_SCORE = new Set(["TSM", "ASML", "BABA", "BIDU", "PDD", "SPOT", "ONON", "CNI", "FER", "GDS", "TME", "KOF", "AERO", "LKFT"]);
+export { LOCAL_CURRENCY_SCORE } from "../../data/localCurrency";
 
 const REVENUE_TAGS = new Set(["Revenue", "RevenueFromContractsWithCustomers", "Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "ProfitLoss", "NetIncomeLoss", "ProfitLossAttributableToOwnersOfParent"]);
 
