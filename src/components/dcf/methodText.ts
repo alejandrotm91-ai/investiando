@@ -25,8 +25,8 @@ export function methodWhy(m: ValueMethod, iv: IntrinsicValue, isBank: boolean, e
     case "dcf":
       if (!m.value) return es ? "En este escenario la caja no cubre lo que debe: cuenta como cero." : "In this scenario the cash doesn't cover what it owes: it counts as zero.";
       return iv.dcf.equity
-        ? es ? `El dinero que podrá repartir a sus dueños cada año, descontado al ${pc(v.rate)}. El detalle está debajo.` : `The money it will be able to pay its owners each year, discounted at ${pc(v.rate)}. Details below.`
-        : es ? `La caja que generará el negocio, descontada al ${pc(v.rate)}, menos su deuda. El detalle está debajo.` : `The cash the business will generate, discounted at ${pc(v.rate)}, minus its debt. Details below.`;
+        ? es ? `El dinero que podrá repartir a sus dueños cada año, descontado al ${pc(v.rate)}. El detalle está debajo, en DCF.` : `The money it will be able to pay its owners each year, discounted at ${pc(v.rate)}. Details below, under DCF.`
+        : es ? `La caja que generará el negocio, descontada al ${pc(v.rate)}, menos su deuda. El detalle está debajo, en DCF.` : `The cash the business will generate, discounted at ${pc(v.rate)}, minus its debt. Details below, under DCF.`;
     case "history":
       if (v.cash) return es ? `Genera ${usd(v.base)} de caja por acción y se suele pagar a ${x(v.multiple)} (mediana de 10 años${shift}).` : `It generates ${usd(v.base)} in cash per share and usually trades at ${x(v.multiple)} (10-year median${shift}).`;
       if (v.raw) return es ? `${earns(v, es)} × ${x(v.multiple)}. Su PER de siempre es ${x(v.raw)}, pero se limita a 40${shift}.` : `${earns(v, es)} × ${x(v.multiple)}. Its usual P/E is ${x(v.raw)}, but it is capped at 40${shift}.`;
@@ -40,8 +40,8 @@ export function methodWhy(m: ValueMethod, iv: IntrinsicValue, isBank: boolean, e
     }
     case "engines":
       return es
-        ? `Lo que podrías pagar hoy para ganar un ${pc(v.rate)} al año. En ${v.years} ${v.years === 1 ? "año" : "años"} ganaría ${usd(v.base)} por acción y se vendería a un PER de ${x(v.multiple)} (hoy ${x(v.today)}, lo habitual ${x(v.usual)}), más los dividendos. El detalle está debajo.`
-        : `What you could pay today to earn ${pc(v.rate)} a year. In ${v.years} ${v.years === 1 ? "year" : "years"} it would earn ${usd(v.base)} per share and sell at a P/E of ${x(v.multiple)} (today ${x(v.today)}, usual ${x(v.usual)}), plus dividends. Details below.`;
+        ? `Lo que podrías pagar hoy para ganar un ${pc(v.rate)} al año. En ${v.years} ${v.years === 1 ? "año" : "años"} ganaría ${usd(v.base)} por acción y se vendería a un PER de ${x(v.multiple)} (hoy ${x(v.today)}, lo habitual ${x(v.usual)}), más los dividendos. El detalle está debajo, en Motores.`
+        : `What you could pay today to earn ${pc(v.rate)} a year. In ${v.years} ${v.years === 1 ? "year" : "years"} it would earn ${usd(v.base)} per share and sell at a P/E of ${x(v.multiple)} (today ${x(v.today)}, usual ${x(v.usual)}), plus dividends. Details below, under Engines.`;
     case "dividends":
       return es ? `Reparte ${usd(v.base)} al año, el ${pc(v.payout, 0)} de lo que ${isBank || !v.cash ? "gana" : "genera"}. ${v.growth < 0 ? `Bajarían un ${pc(-v.growth)}` : `Crecerían un ${pc(v.growth)}`} al año y se descuentan al ${pc(v.rate)}.` : `It pays ${usd(v.base)} a year, ${pc(v.payout, 0)} of what it ${isBank || !v.cash ? "earns" : "generates"}. They would ${v.growth < 0 ? `fall ${pc(-v.growth)}` : `grow ${pc(v.growth)}`} a year, discounted at ${pc(v.rate)}.`;
   }

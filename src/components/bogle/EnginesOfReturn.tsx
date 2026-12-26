@@ -18,7 +18,7 @@ export default function EnginesOfReturn({ view, average, onScenario, onCustom, e
   view: EnginesView; average: number | null; onScenario: (s: Scenario) => void; onCustom: (c: EngineCustom | null) => void; es: boolean;
 }) {
   const { result: res, hurdle0, scenario, skip } = view, custom = view.custom ?? NONE, m = res.inputs;
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(!!view.custom);
   const s = res[scenario], total = s.retorno_total, pe0 = m.pe0!, price = m.price!, hurdle = res.r * 100, years = res.H;
   const set = (c: Partial<EngineCustom>) => onCustom({ ...custom, ...c });
   const span = es ? `${years} ${years === 1 ? "año" : "años"}` : `${years} ${years === 1 ? "year" : "years"}`;
@@ -110,7 +110,7 @@ export default function EnginesOfReturn({ view, average, onScenario, onCustom, e
   );
 }
 
-/** Los dos desplegables de los motores, al pie de la página junto a los del DCF. */
+/** Los dos desplegables de los motores, bajo su tarjeta. */
 export function EnginesDetails({ inputs, es }: { inputs: BogleInputs; es: boolean }) {
   return (
     <>

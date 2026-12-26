@@ -1,13 +1,14 @@
 // Valor intrínseco: la media de varios métodos (utils/intrinsicValue.ts) y de dónde sale.
-// Orden de lectura: valor frente a precio → cada método y la media → los motores de retorno → el DCF por dentro: cascada en dólares por
-// acción, caja año a año, qué descuenta el precio y avisos. En bancos y demás financieras el DCF es el dinero que
-// pueden repartir (`model.equity`): cambian los textos, no la estructura. Los supuestos van al lado (debajo en el teléfono) y cambian todo al moverlos.
+// Orden de lectura: valor frente a precio → cada método y la media → dos botones, DCF (el de partida) y Motores, que
+// cambian todo lo de debajo. El DCF por dentro: cascada en dólares por acción, caja año a año, qué descuenta el precio y avisos. En bancos y demás financieras el DCF es el dinero que
+// pueden repartir (`model.equity`): cambian los textos, no la estructura. Los supuestos del DCF van al lado (debajo en el teléfono) y cambian todo al moverlos.
 import { useId, useMemo, useState, type CSSProperties } from "react";
 import { AlertTriangle, Check, ChevronDown, Copy, RotateCcw } from "lucide-react";
 import { impliedGrowth, impliedReturn, runDcf, scenarioDrivers, type DcfModel, type DcfScenarioId, type ModelDrivers } from "../../utils/threeStatementModel";
 import { intrinsicValue, type EngineCustom, type IntrinsicValue } from "../../utils/intrinsicValue";
 import { big, blockText, flagText, isNum, memoText, pc, scenarioName, usd } from "./dcfText";
 import Methods from "./Methods";
+import { skipWhy } from "./methodText";
 import EnginesOfReturn, { EnginesDetails } from "../bogle/EnginesOfReturn";
 
 interface Props {
@@ -44,36 +45,62 @@ export default function DcfValue({ ticker, fin, points, quote, scenario, custom,
   const editable = !(model.block && HARD.has(model.block)) && !!model.calibration;
   const drivers = editable ? scenarioDrivers(model.calibration!, scenario, custom ?? undefined) : null;
 
+  const [tab, setTab] = useState<"dcf" | "engines">("dcf");
+  const noEngines = iv.engines ? null : iv.methods.find((m) => m.id === "engines");
+  const any = now !== null || !!drivers || !!iv.engines;
+
   return (
-    <div className="dv-grid" data-solo={editable ? undefined : ""}>
-      <div className="dv-main">
+    <div className="dv-page">
+      <div className="dv-top">
         {iv.value === null ? <Blocked iv={iv} ticker={ticker} es={es} /> : <Hero ticker={ticker} price={price} iv={iv} now={iv.value} range={range} scenario={scenario} onScenario={onScenario} es={es} />}
         <Methods iv={iv} price={price} isBank={!!model.equity} es={es} />
-        {iv.engines && <EnginesOfReturn view={iv.engines} average={iv.value} onScenario={(s) => { if (s !== scenario && !(scenario === "custom" && s === "base")) onScenario(s); }} onCustom={onEngines} es={es} />}
-        {now !== null && (
-          <>
-            <Bridge model={model} price={price} es={es} />
-            <CashYears model={model} es={es} />
-            {price > 0 && <Implied model={model} price={price} es={es} />}
-          </>
-        )}
       </div>
-      {drivers && <aside><div className="dv-side">
-        <Assumptions model={model} average={iv.value} drivers={drivers} scenario={scenario} now={now} price={price} run={run} onCustom={onCustom} onReset={() => onScenario("base")} es={es} />
-        {now !== null && model.valuation!.flags.length > 0 && (
-          <section className="dv-card dv-flags">
-            <h3>{es ? "Antes de fiarte del DCF" : "Before you trust the DCF"}</h3>
-            <ul>
-              {model.valuation!.flags.map((f) => (
-                <li key={f.code} data-level={f.level}><AlertTriangle size={15} aria-hidden="true" /><span>{flagText(f, es)}</span></li>
-              ))}
-            </ul>
-          </section>
-        )}
-      </div></aside>}
-      {(now !== null || iv.engines) && <Details iv={iv} ticker={ticker} scenario={scenario} source={source} price={price} es={es} />}
+      {any && (
+        <>
+          <div className="dv-seg dv-tabs" role="group" aria-label={es ? "Qué método ver por dentro" : "Which method to look inside"}>
+            <button type="button" aria-pressed={tab === "dcf"} onClick={() => setTab("dcf")}>DCF</button>
+            <button type="button" aria-pressed={tab === "engines"} onClick={() => setTab("engines")}>{es ? "Motores" : "Engines"}</button>
+          </div>
+          {tab === "dcf" ? (
+            <div className="dv-grid" id="dcf-inside" data-solo={drivers ? undefined : ""}>
+              <div className="dv-main">
+                {now === null ? <NoDcf code={model.block!} ticker={ticker} es={es} /> : (
+                  <>
+                    <Bridge model={model} price={price} es={es} />
+                    <CashYears model={model} es={es} />
+                    {price > 0 && <Implied model={model} price={price} es={es} />}
+                  </>
+                )}
+              </div>
+              {drivers && <aside><div className="dv-side">
+                <Assumptions model={model} average={iv.value} drivers={drivers} scenario={scenario} now={now} price={price} run={run} onCustom={onCustom} onReset={() => onScenario("base")} es={es} />
+                {now !== null && model.valuation!.flags.length > 0 && (
+                  <section className="dv-card dv-flags">
+                    <h3>{es ? "Antes de fiarte del DCF" : "Before you trust the DCF"}</h3>
+                    <ul>
+                      {model.valuation!.flags.map((f) => (
+                        <li key={f.code} data-level={f.level}><AlertTriangle size={15} aria-hidden="true" /><span>{flagText(f, es)}</span></li>
+                      ))}
+                    </ul>
+                  </section>
+                )}
+              </div></aside>}
+            </div>
+          ) : iv.engines ? (
+            <EnginesOfReturn view={iv.engines} average={iv.value} onScenario={(s) => { if (s !== scenario && !(scenario === "custom" && s === "base")) onScenario(s); }} onCustom={onEngines} es={es} />
+          ) : (
+            <section className="dv-card dv-blocked"><h3>{es ? "Aquí los motores de retorno no sirven" : "The engines of return don't work here"}</h3>{noEngines && <p className="dv-say">{skipWhy(noEngines, es)}</p>}</section>
+          )}
+          <Details iv={iv} tab={tab} ticker={ticker} scenario={scenario} source={source} price={price} es={es} />
+        </>
+      )}
     </div>
   );
+}
+
+function NoDcf({ code, ticker, es }: { code: NonNullable<DcfModel["block"]>; ticker: string; es: boolean }) {
+  const { title, text } = blockText(code, ticker, es);
+  return <section className="dv-card dv-blocked"><h3>{title}</h3><p className="dv-say">{text}</p></section>;
 }
 
 function Blocked({ iv, ticker, es }: { iv: IntrinsicValue; ticker: string; es: boolean }) {
@@ -394,15 +421,15 @@ function Slider({ f, value, effect, onChange, es }: { key?: string; f: Field; va
 
 // ---------------------------------------------------------------- 6. detalle
 
-function Details({ iv, ticker, scenario, source, price, es }: { iv: IntrinsicValue; ticker: string; scenario: DcfScenarioId; source: string; price: number; es: boolean }) {
+function Details({ iv, tab, ticker, scenario, source, price, es }: { iv: IntrinsicValue; tab: "dcf" | "engines"; ticker: string; scenario: DcfScenarioId; source: string; price: number; es: boolean }) {
   const [copied, setCopied] = useState(false);
   const copy = async () => {
     try { await navigator.clipboard.writeText(memoText(ticker, iv, scenario, es)); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* sin permiso para copiar */ }
   };
   return (
     <div className="dv-details">
-      {iv.engines && <EnginesDetails inputs={iv.engines.result.inputs} es={es} />}
-      {!iv.dcf.block && <DcfDetails model={iv.dcf} price={price} es={es} />}
+      {tab === "engines" && iv.engines && <EnginesDetails inputs={iv.engines.result.inputs} es={es} />}
+      {tab === "dcf" && !iv.dcf.block && <DcfDetails model={iv.dcf} price={price} es={es} />}
       <footer>
         <p>{source}</p>
         <button type="button" className="dk-btn" onClick={copy}>{copied ? <Check size={15} /> : <Copy size={15} />}{copied ? (es ? "Copiado" : "Copied") : es ? "Copiar el cálculo" : "Copy the calculation"}</button>

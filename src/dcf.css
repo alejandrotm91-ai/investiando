@@ -22,6 +22,8 @@
 html.dark .dv-seg button[aria-pressed="true"] { background: #2a344b; }
 
 /* ---------- rejilla ---------- */
+.dv-page, .dv-top { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+.dv-tabs button { flex: 1; height: 42px; font-size: 15px; }
 .dv-grid { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
 .dv-main, .dv-side { min-width: 0; display: grid; gap: 16px; align-content: start; }
 .dv-grid > aside { min-width: 0; }
@@ -279,7 +281,14 @@ html .dv .dv-st-card td[data-neg] { color: var(--m-down) !important; }
   .dv-main, .dv-side { gap: 20px; }
   /* Fija dentro de su columna: el <aside> la contiene y no baja sobre los desplegables */
   .dv-side { position: sticky; top: calc(var(--dk-top) + 62px); }
-  .dv-details { grid-column: 1 / -1; }
+  .dv-page { gap: 20px; }
+}
+/* El valor y los métodos, uno al lado del otro: los botones quedan a la vista sin bajar */
+@media (min-width: 1360px) {
+  .dv-top { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  .dv-top > .dv-hero { display: flex; flex-direction: column; }
+  .dv-top .dv-say { margin-bottom: 52px; }
+  .dv-top .dv-scale { flex: none; margin-top: auto; }
 }
 @media (prefers-reduced-motion: reduce) {
   .dv-track i, .dv-col-plot i { transition: none; }
