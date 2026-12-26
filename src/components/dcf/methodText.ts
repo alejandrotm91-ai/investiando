@@ -7,7 +7,6 @@ const NAME: Record<ValueMethodId, [string, string]> = {
   history: ["Su PER de siempre", "Its usual P/E"],
   book: ["Valor contable", "Book value"],
   peers: ["Empresas parecidas", "Similar companies"],
-  earnings: ["Beneficio a 5 años", "Earnings in 5 years"],
   engines: ["Motores de retorno", "Engines of return"],
   dividends: ["Dividendos", "Dividends"],
 };
@@ -39,8 +38,6 @@ export function methodWhy(m: ValueMethod, iv: IntrinsicValue, isBank: boolean, e
       if (v.ev) return es ? `EBITDA de ${big(v.base)} × ${x(v.multiple)}, menos la deuda: ${who}${shift}.` : `EBITDA of ${big(v.base)} × ${x(v.multiple)}, minus debt: ${who}${shift}.`;
       return es ? `${usd(v.base)} de beneficio previsto por acción${v.norm ? ", ajustado al ciclo," : ""} × ${x(v.multiple)}: ${who}${shift}.` : `${usd(v.base)} of forecast earnings per share${v.norm ? ", adjusted for the cycle," : ""} × ${x(v.multiple)}: ${who}${shift}.`;
     }
-    case "earnings":
-      return es ? `${v.growth < 0 ? `Cayendo un ${pc(-v.growth)}` : `Creciendo un ${pc(v.growth)}`} al año ganaría ${usd(v.base)} por acción. A un PER de ${x(v.multiple)}, más los dividendos, descontado al ${pc(v.rate)}.` : `${v.growth < 0 ? `Shrinking ${pc(-v.growth)}` : `Growing ${pc(v.growth)}`} a year it would earn ${usd(v.base)} per share. At a P/E of ${x(v.multiple)}, plus dividends, discounted at ${pc(v.rate)}.`;
     case "engines": {
       const own = v.norm ? (es ? " Parte del beneficio de un año normal, por eso no coincide con su pestaña." : " It starts from a normal year's earnings, so it differs from its tab.")
         : v.capped ? (es ? " El crecimiento se limita al 12% por ser una financiera, por eso no coincide con su pestaña." : " Growth is capped at 12% because it is a financial company, so it differs from its tab.") : "";

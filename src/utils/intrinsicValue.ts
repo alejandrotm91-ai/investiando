@@ -5,9 +5,8 @@
 //  history    Su múltiplo habitual: beneficio por acción × su PER mediano de 10 años (inmobiliarias: caja × P/OCF).
 //  peers      Comparables: beneficio previsto × PER previsto, entre la mediana de su grupo y la de su sector
 //             (inmobiliarias: EV/EBITDA).
-//  earnings   Beneficio dentro de 5 años × un PER de salida prudente, más los dividendos, traído a hoy.
-//  engines    Precio justo de los motores de retorno (bogleEngine.ts): como el anterior, pero sale a un PER a medio
-//             camino entre el de hoy y el suyo de siempre, y exige la rentabilidad de su pestaña.
+//  engines    Precio justo de los motores de retorno (bogleEngine.ts): beneficio dentro de 5 años × un PER a medio
+//             camino entre el de hoy y el suyo de siempre, más los dividendos, a la rentabilidad exigida.
 //  dividends  Dividendos descontados. Solo si reparte entre el 40 y el 100 % de lo que gana.
 //  book       Valor contable × su P/VC mediano. Solo bancos, aseguradoras y similares.
 //
@@ -23,7 +22,7 @@ import { getAllBenchmarks, getBenchmark, type BenchmarkRow } from "./scoreBenchm
 import { classificationOf } from "../data/tickerClassification";
 import { computeScoreMetrics, gicsSector } from "./scoreMetrics";
 
-export type ValueMethodId = "dcf" | "history" | "peers" | "earnings" | "engines" | "dividends" | "book";
+export type ValueMethodId = "dcf" | "history" | "peers" | "engines" | "dividends" | "book";
 export type SkipReason =
   | DcfBlock
   | "no_eps" // sin beneficio por acción positivo
@@ -60,7 +59,6 @@ export interface IntrinsicValue {
 
 /** Tope de los múltiplos históricos: por encima, el beneficio estaba hundido o el precio disparado. */
 const MAX_PE = 40;
-const MAX_EXIT_PE = 30;
 const MIN_PEERS = 5;
 /** Con un solo método no hay media: se enseña su cifra, pero no se da un valor intrínseco. */
 export const MIN_METHODS = 2;
@@ -185,25 +183,7 @@ export function intrinsicValue(fin: any, stock: any, points: any[] | null | unde
     mPeers = !peerPe ? out("peers", "no_peers") : fwd === null || fwd <= 0 ? out("peers", "no_forward") : put("peers", fwd * m!, { multiple: m!, base: fwd, n: peerPe.n, near: peerPe.near, norm: cycle < 0.98 ? 1 : 0 }, peerPe.group);
   }
 
-  // --- Beneficio a 5 años
   const d0 = num(stock?.dividendRate) ?? 0;
-  let mEarnings: ValueMethod;
-  if (reit) mEarnings = out("earnings", "reit_eps");
-  else if (!hasEps) mEarnings = out("earnings", noEps);
-  else if (g === null) mEarnings = out("earnings", "no_growth");
-  else {
-    // PER de salida: entre el suyo de siempre y el de sus comparables; como mucho 30, porque a los 5 años crecerá menos
-    const refs = [ownPe, peerPe?.multiple ?? null].filter((v): v is number => v !== null);
-    if (!refs.length) mEarnings = out("earnings", "no_history");
-    else {
-      const exit = multipleIn(Math.min(MAX_EXIT_PE, refs.reduce((x, y) => x + y, 0) / refs.length), s);
-      const gs = clamp(growthIn(isBank ? Math.min(g, MAX_BANK_GROWTH) : g, s), -10, 25) / 100;
-      const eps5 = eps * Math.pow(1 + gs, 5);
-      let pv = (eps5 * exit) / Math.pow(1 + ke, 5);
-      for (let t = 1; t <= 5; t++) pv += (d0 * Math.pow(1 + gs, t)) / Math.pow(1 + ke, t);
-      mEarnings = put("earnings", pv, { growth: gs * 100, base: eps5, multiple: exit, rate: ke * 100 });
-    }
-  }
 
   // --- Motores de retorno: el precio justo de su pestaña (bogleEngine.ts), con el mismo plazo y la misma tasa exigida
   let mEngines: ValueMethod;
@@ -250,7 +230,7 @@ export function intrinsicValue(fin: any, stock: any, points: any[] | null | unde
     }
   }
 
-  const methods = [mDcf, mHistory, mPeers, mEarnings, mEngines, mDividends];
+  const methods = [mDcf, mHistory, mPeers, mEngines, mDividends];
   // --- Valor contable
   if (isBank) {
     const stats = list.length ? multipleStats(list, "pb", "10Y") : null, bv = last("bvps");
