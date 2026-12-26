@@ -204,6 +204,27 @@ export function robustEpsCagr(epsDesc: (number | null)[]): { cagr: number; years
   return null;
 }
 
+/** Crecimiento de una cíclica sin historia comparable: la mitad del intervalo de 0-8 %. */
+const CYCLICAL_NEUTRAL = 4;
+
+/**
+ * Crecimiento de una cíclica en un buen momento (Micron). Como el BPA de partida es el de un año normal, su
+ * crecimiento tampoco puede salir del año excepcional: ventas de varios años, entre la mediana de los 3 primeros
+ * ejercicios y la de los 3 últimos, más recompras, entre 0 y 8 %. Si se separó de parte del negocio (GE, Western
+ * Digital: ventas que caen más de un 35 % de un ejercicio a otro y trimestres rehechos muy por debajo de lo que
+ * publicaron), los ejercicios de antes no son comparables; con menos de 5, se supone un 4 %.
+ */
+export function peakGrowth(annualRows: any[] | undefined, quarterly: any[], buybackYield: number): { g: number; note: string } {
+  const revs = cleanAnnual(annualRows).map((p) => num(p.totalRevenue) as number);
+  const split = quarterly.some((q) => (num(q?.totalRevenueAsFiled) ?? 0) > (num(q?.totalRevenue) ?? Infinity) * 1.25);
+  const cut = split ? revs.findIndex((v, i) => i + 1 < revs.length && v < revs[i + 1] * 0.65) : -1;
+  const same = cut >= 0 ? revs.slice(0, cut + 1) : revs;
+  const c = same.length >= 5 ? robustEpsCagr(same) : null;
+  if (!c) return { g: CYCLICAL_NEUTRAL, note: `cíclica en un buen momento, sin 5 ejercicios comparables: se supone un ${CYCLICAL_NEUTRAL}%` };
+  const raw = c.cagr + buybackYield, g = round1(Math.max(0, Math.min(8, raw)));
+  return { g, note: `cíclica en un buen momento: ventas ${c.cagr}% anual (${c.label}) + recompras ${buybackYield}% = ${round1(raw)}%, acotado a 0-8% → ${g}%` };
+}
+
 /** Construye las entradas del modelo a partir de /api/stock y /api/portfolio/financials. */
 export function buildBogleInputs(symbol: string, stock: any, fin: any, priceOverride?: number | null): BogleInputs {
   const issues: string[] = [];
@@ -501,6 +522,8 @@ export function growthNoteEN(note: string): string {
     .replace(/tope del 25% anual sostenido/g, "25% sustained annual cap")
     .replace(/tope del 12% por ser una financiera/g, "12% cap because it is a financial company")
     .replace(/suelo del −10%/g, "−10% floor")
+    .replace(/^cíclica en un buen momento, sin 5 ejercicios comparables: se supone un /, "cyclical in a good moment, without 5 comparable fiscal years: assumed ")
+    .replace(/^cíclica en un buen momento: ventas ([-\d.]+)% anual/, "cyclical in a good moment: sales $1% a year")
     .replace(/^cíclica: ventas ([-\d.]+)% anual/, "cyclical: sales $1% a year")
     .replace(/ \+ recompras /g, " + buybacks ")
     .replace(/acotado a 0-8%/g, "bounded to 0-8%");

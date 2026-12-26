@@ -16,7 +16,7 @@
 
 import { MIN_COST_OF_EQUITY } from "./equityDcf";
 import { runDcf, type DcfBlock, type DcfModel, type DcfScenarioId, type ModelDrivers } from "./threeStatementModel";
-import { buildBogleInputs, computeBogle, defaultExitMultiples, defaultHurdle, ENGINES_YEARS, type BogleInputs, type BogleResult } from "./bogleEngine";
+import { buildBogleInputs, computeBogle, defaultExitMultiples, defaultHurdle, ENGINES_YEARS, peakGrowth, type BogleInputs, type BogleResult } from "./bogleEngine";
 import { median, multipleStats } from "./holdingsValuation";
 import { getAllBenchmarks, getBenchmark, type BenchmarkRow } from "./scoreBenchmarks";
 import { classificationOf } from "../data/tickerClassification";
@@ -134,10 +134,11 @@ const isBankOf = (symbol: string, stock: any, annual: any[], quarterly: any[]): 
 
 /**
  * Entradas de los motores de retorno con los ajustes que necesita una valoración: una cíclica en un buen momento
- * (Micron) parte del beneficio de su margen de medio ciclo, el mismo que usa el DCF, y una financiera no crece más
- * de un 12 %. `cycle` es esa proporción de márgenes (1 si no hay ajuste).
+ * (Micron) parte del beneficio de su margen de medio ciclo, el mismo que usa el DCF, y crece como sus ventas de
+ * varios años (`peakGrowth`), no como el año excepcional; una financiera no crece más de un 12 %. `cycle` es esa proporción de márgenes (1 si no hay ajuste).
  */
-function adjustInputs(raw: BogleInputs, quarterly: any[], cal: DcfModel["calibration"], isBank: boolean): { inputs: BogleInputs; cycle: number } {
+function adjustInputs(raw: BogleInputs, fin: any, cal: DcfModel["calibration"], isBank: boolean): { inputs: BogleInputs; cycle: number } {
+  const quarterly: any[] = fin?.quarterly ?? [];
   const cycle = cal?.kind === "cyclical" && cal.opMarginStart > 0 && cal.opMarginTarget > 0 ? clamp(cal.opMarginTarget / cal.opMarginStart, 0, 1) : 1;
   // BPA de partida: 12 meses o, en cíclicas y años con partidas extraordinarias, el normalizado (bogleEngine.ts).
   // Sin cotización completa, el de la suma de los cuatro trimestres.
@@ -151,8 +152,12 @@ function adjustInputs(raw: BogleInputs, quarterly: any[], cal: DcfModel["calibra
       en: `Cyclical company in a good moment: it starts from the profit of a normal year ($${eps.toFixed(2)} per share), not that of the last 12 months ($${was.toFixed(2)}).`,
       es: `Empresa cíclica en un buen momento: se parte del beneficio de un año normal ($${eps.toFixed(2)} por acción), no del de los últimos 12 meses ($${was.toFixed(2)}).`,
     }];
-  }
-  if (growth !== g) inputs.growthNotes = [...raw.growthNotes, `tope del ${MAX_BANK_GROWTH}% por ser una financiera`];
+    if (g !== null && raw.profile !== "cyclical") {
+      const p = peakGrowth(fin?.annualAll?.length ? fin.annualAll : fin?.annual, quarterly, raw.buybackYield);
+      inputs.epsGrowthModel = p.g;
+      inputs.growthNotes = [p.note];
+    }
+  } else if (growth !== g) inputs.growthNotes = [...raw.growthNotes, `tope del ${MAX_BANK_GROWTH}% por ser una financiera`];
   return { inputs, cycle };
 }
 
@@ -161,7 +166,7 @@ export function engineInputs(symbol: string, stock: any, fin: any, price?: numbe
   const annual: any[] = fin?.annual ?? [], quarterly: any[] = fin?.quarterly ?? [];
   const raw = buildBogleInputs(symbol, stock, fin, price);
   if (!raw.valid) return raw;
-  return adjustInputs(raw, quarterly, runDcf(annual, quarterly, stock, "base").calibration, isBankOf(symbol, stock, annual, quarterly)).inputs;
+  return adjustInputs(raw, fin, runDcf(annual, quarterly, stock, "base").calibration, isBankOf(symbol, stock, annual, quarterly)).inputs;
 }
 
 /**
@@ -196,7 +201,7 @@ export function intrinsicValue(fin: any, stock: any, points: any[] | null | unde
   const reit = cal.kind === "reit";
   const isBank = isBankOf(symbol, stock, annual, quarterly);
   const raw = buildBogleInputs(symbol, stock, fin);
-  const { inputs, cycle } = adjustInputs(raw, quarterly, cal, isBank);
+  const { inputs, cycle } = adjustInputs(raw, fin, cal, isBank);
   const eps = inputs.epsBase;
   const fwd0 = num(stock?.forwardEps), fwd = fwd0 === null ? null : fwd0 * cycle;
   const thin = eps !== null && eps > 0 && fwd !== null && eps < fwd * 0.25;

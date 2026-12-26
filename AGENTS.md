@@ -615,7 +615,7 @@ Retorno total ≈ Motor 1 (crecimiento del BPA) + Motor 2 (dividendo) + Motor 3 
 | Valor justo | Los mismos flujos descontados a la tasa exigida ⇒ valor justo ≥ precio ⇔ TIR ≥ tasa exigida |
 | Tasa exigida | Por defecto, coste del capital por CAPM con beta ajustada, mínimo 8 % |
 | Dónde se ve | Dentro del valor intrínseco (`IntrinsicValue.engines`), en el agregado de la cartera, en la Proyección de Posiciones y en Simulación |
-| Ajustes de valoración | `engineInputs()` (`intrinsicValue.ts`), los mismos en todas las vistas: cíclicas según el DCF en un buen momento, BPA × (margen de medio ciclo ÷ margen de hoy); financieras, crecimiento máx. 12 % |
+| Ajustes de valoración | `engineInputs()` (`intrinsicValue.ts`), los mismos en todas las vistas: cíclicas según el DCF en un buen momento, BPA × (margen de medio ciclo ÷ margen de hoy) y crecimiento de sus ventas de varios años (`peakGrowth`: entre la mediana de los 3 primeros ejercicios y la de los 3 últimos) + recompras, acotado a 0-8 %, porque ni el histórico ni el consenso ni el último año descuentan el pico que se quitó del BPA; si se separó de parte del negocio (GE, Western Digital) y quedan menos de 5 ejercicios comparables, 4 %; financieras, crecimiento máx. 12 % |
 | Deuda neta | No se resta: un PER ya valora solo las acciones |
 | Datos | Sin precio, sin BPA positivo o con datos de mercado de respaldo, el modelo no se calcula |
 

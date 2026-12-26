@@ -155,8 +155,8 @@ export default function BogleAnalysisDashboard({
             {viewMode === "three-statement"
               ? language === "EN" ? "What each share is worth, what you would earn a year if you bought it today, and where those figures come from." : "Cuánto vale cada acción, cuánto ganarías al año comprándola hoy y de dónde salen esas cifras."
               : language === "EN"
-              ? "Decompose long-term expected returns into EPS growth (buybacks included), dividend yield and speculative multiple repricing (Δ P/E). Total return is the IRR of the investment."
-              : "Descompone el retorno esperado a largo plazo en crecimiento del BPA (incluye recompras), rentabilidad por dividendo y cambio especulativo del múltiplo (Δ PER). El retorno total es la TIR de la inversión."}
+              ? "Decompose long-term expected returns into earnings growth (per share, buybacks included), dividend yield and the change in P/E. Total return is the IRR of the investment."
+              : "Descompone el retorno esperado a largo plazo en crecimiento del beneficio (por acción, con las recompras incluidas), rentabilidad por dividendo y cambio del PER. El retorno total es la TIR de la inversión."}
           </p>
         </div>
 
@@ -247,12 +247,12 @@ export default function BogleAnalysisDashboard({
                   <tr>
                     <th className="py-3 px-4 font-bold">{language === "EN" ? "Asset / Company" : "Activo / Empresa"}</th>
                     <th className="py-3 px-3 text-right font-bold">{language === "EN" ? "Weight" : "Peso"}</th>
-                    <th className="py-3 px-3 text-right text-emerald-400 font-bold">{language === "EN" ? "E1 (EPS)" : "E1 (BPA)"}</th>
-                    <th className="py-3 px-3 text-right text-blue-400 font-bold">{language === "EN" ? "E2 (DIV)" : "E2 (DIV.)"}</th>
+                    <th className="py-3 px-3 text-right text-emerald-400 font-bold">{language === "EN" ? "Earnings" : "Beneficio"}</th>
+                    <th className="py-3 px-3 text-right text-blue-400 font-bold">{language === "EN" ? "Dividend" : "Dividendo"}</th>
                     <th className="py-3 px-3 text-right text-purple-400 font-bold cursor-help" title={language === "EN" ? "Average annual P/E (Year-end close / Diluted EPS, ongoing year uses current price)" : "Promedio P/E anual (Cierre de año / BPA diluido, año en curso con precio actual)"}>
                       {language === "EN" ? "Median P/E" : "PER mediano"}
                     </th>
-                    <th className="py-3 px-3 text-right text-purple-400 font-bold">{language === "EN" ? "E3 (ΔP/E)" : "E3 (ΔPER)"}</th>
+                    <th className="py-3 px-3 text-right text-purple-400 font-bold">{language === "EN" ? "P/E change" : "Cambio del PER"}</th>
                     <th className="py-3 px-3 text-right text-white font-bold">{language === "EN" ? "Total Return" : "Retorno Total"}</th>
                     <th className="py-3 px-3 text-right font-bold">{language === "EN" ? "Fair Value" : "Valor Razonable"}</th>
                     <th className="py-3 px-3 text-right font-bold">{language === "EN" ? "Upside" : "Potencial"}</th>
