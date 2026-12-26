@@ -1,13 +1,14 @@
 // Valor intrínseco: la media de varios métodos (utils/intrinsicValue.ts) y de dónde sale.
-// Orden de lectura: valor frente a precio → cada método y la media → el DCF por dentro: cascada en dólares por
+// Orden de lectura: valor frente a precio → cada método y la media → los motores de retorno → el DCF por dentro: cascada en dólares por
 // acción, caja año a año, qué descuenta el precio y avisos. En bancos y demás financieras el DCF es el dinero que
 // pueden repartir (`model.equity`): cambian los textos, no la estructura. Los supuestos van al lado (debajo en el teléfono) y cambian todo al moverlos.
 import { useId, useMemo, useState, type CSSProperties } from "react";
 import { AlertTriangle, Check, ChevronDown, Copy, RotateCcw } from "lucide-react";
 import { impliedGrowth, impliedReturn, runDcf, scenarioDrivers, type DcfModel, type DcfScenarioId, type ModelDrivers } from "../../utils/threeStatementModel";
-import { intrinsicValue, type IntrinsicValue } from "../../utils/intrinsicValue";
+import { intrinsicValue, type EngineCustom, type IntrinsicValue } from "../../utils/intrinsicValue";
 import { big, blockText, flagText, isNum, memoText, pc, scenarioName, usd } from "./dcfText";
 import Methods from "./Methods";
+import EnginesOfReturn, { EnginesDetails } from "../bogle/EnginesOfReturn";
 
 interface Props {
   key?: string;
@@ -22,20 +23,22 @@ interface Props {
   peersVersion: number;
   onScenario: (s: DcfScenarioId) => void;
   onCustom: (d: ModelDrivers) => void;
+  engines: EngineCustom | null;
+  onEngines: (c: EngineCustom | null) => void;
   source: string;
   es: boolean;
 }
 
 const HARD = new Set(["financial", "reit", "foreign", "no_data", "no_shares"]);
 
-export default function DcfValue({ ticker, fin, points, quote, scenario, custom, iv, peersVersion, onScenario, onCustom, source, es }: Props) {
+export default function DcfValue({ ticker, fin, points, quote, scenario, custom, iv, peersVersion, onScenario, onCustom, engines, onEngines, source, es }: Props) {
   const price = Number(quote?.price) || 0;
   const model = iv.dcf;
   const run = (s: DcfScenarioId, d?: ModelDrivers) => runDcf(fin?.annual, fin?.quarterly, quote, s, d);
   const range = useMemo(() => {
-    const at = (s: DcfScenarioId) => intrinsicValue(fin, quote, points, s).value;
+    const at = (s: DcfScenarioId) => intrinsicValue(fin, quote, points, s, undefined, engines).value;
     return { bear: at("bear"), base: at("base"), bull: at("bull") };
-  }, [fin, quote, points, peersVersion]);
+  }, [fin, quote, points, peersVersion, engines]);
 
   const now = model.block ? null : model.valuation!.fairValuePerShare; // el DCF; la media es iv.value
   const editable = !(model.block && HARD.has(model.block)) && !!model.calibration;
@@ -46,6 +49,7 @@ export default function DcfValue({ ticker, fin, points, quote, scenario, custom,
       <div className="dv-main">
         {iv.value === null ? <Blocked iv={iv} ticker={ticker} es={es} /> : <Hero ticker={ticker} price={price} iv={iv} now={iv.value} range={range} scenario={scenario} onScenario={onScenario} es={es} />}
         <Methods iv={iv} price={price} isBank={!!model.equity} es={es} />
+        {iv.engines && <EnginesOfReturn view={iv.engines} average={iv.value} onScenario={(s) => { if (s !== scenario && !(scenario === "custom" && s === "base")) onScenario(s); }} onCustom={onEngines} es={es} />}
         {now !== null && (
           <>
             <Bridge model={model} price={price} es={es} />
@@ -54,7 +58,7 @@ export default function DcfValue({ ticker, fin, points, quote, scenario, custom,
           </>
         )}
       </div>
-      {drivers && <aside className="dv-side">
+      {drivers && <aside><div className="dv-side">
         <Assumptions model={model} average={iv.value} drivers={drivers} scenario={scenario} now={now} price={price} run={run} onCustom={onCustom} onReset={() => onScenario("base")} es={es} />
         {now !== null && model.valuation!.flags.length > 0 && (
           <section className="dv-card dv-flags">
@@ -66,8 +70,8 @@ export default function DcfValue({ ticker, fin, points, quote, scenario, custom,
             </ul>
           </section>
         )}
-      </aside>}
-      {now !== null && <Details iv={iv} ticker={ticker} scenario={scenario} source={source} price={price} es={es} />}
+      </div></aside>}
+      {(now !== null || iv.engines) && <Details iv={iv} ticker={ticker} scenario={scenario} source={source} price={price} es={es} />}
     </div>
   );
 }
@@ -106,7 +110,7 @@ function Hero({ ticker, price, iv, now, range, scenario, onScenario, es }: {
 
   return (
     <section className="dv-hero">
-      <p className="dv-k">{es ? `Valor intrínseco por acción · media de ${iv.used} métodos` : `Intrinsic value per share · average of ${iv.used} methods`}</p>
+      <p className="dv-k">{es ? `Valor intrínseco por acción · media de ${iv.used} métodos${iv.engines?.custom ? " con tus supuestos" : ""}` : `Intrinsic value per share · average of ${iv.used} methods${iv.engines?.custom ? " with your assumptions" : ""}`}</p>
       <p className="dv-big" data-testid="intrinsic-value">{usd(now)}</p>
       {price > 0 && (
         <p className="dv-say" data-tone={tone}>
@@ -391,15 +395,28 @@ function Slider({ f, value, effect, onChange, es }: { key?: string; f: Field; va
 // ---------------------------------------------------------------- 6. detalle
 
 function Details({ iv, ticker, scenario, source, price, es }: { iv: IntrinsicValue; ticker: string; scenario: DcfScenarioId; source: string; price: number; es: boolean }) {
-  const model = iv.dcf, v = model.valuation!, c = model.calibration!, eq = model.equity;
   const [copied, setCopied] = useState(false);
-  const y0 = Number(String(model.anchor!.date ?? "").slice(0, 4)) || new Date().getFullYear();
   const copy = async () => {
     try { await navigator.clipboard.writeText(memoText(ticker, iv, scenario, es)); setCopied(true); setTimeout(() => setCopied(false), 2000); } catch { /* sin permiso para copiar */ }
   };
-  const cols = v.sensitivityMatrix[0];
   return (
     <div className="dv-details">
+      {iv.engines && <EnginesDetails inputs={iv.engines.result.inputs} es={es} />}
+      {!iv.dcf.block && <DcfDetails model={iv.dcf} price={price} es={es} />}
+      <footer>
+        <p>{source}</p>
+        <button type="button" className="dk-btn" onClick={copy}>{copied ? <Check size={15} /> : <Copy size={15} />}{copied ? (es ? "Copiado" : "Copied") : es ? "Copiar el cálculo" : "Copy the calculation"}</button>
+      </footer>
+    </div>
+  );
+}
+
+function DcfDetails({ model, price, es }: { model: DcfModel; price: number; es: boolean }) {
+  const v = model.valuation!, c = model.calibration!, eq = model.equity;
+  const y0 = Number(String(model.anchor!.date ?? "").slice(0, 4)) || new Date().getFullYear();
+  const cols = v.sensitivityMatrix[0];
+  return (
+    <>
       <details>
         <summary>{es ? "Si cambian la rentabilidad exigida y el crecimiento final" : "If the required return and final growth change"}<ChevronDown size={16} /></summary>
         <p>{es ? "Valor por acción según el DCF. En verde, por encima del precio." : "Value per share from the DCF. In green, above the price."}</p>
@@ -439,11 +456,7 @@ function Details({ iv, ticker, scenario, source, price, es }: { iv: IntrinsicVal
           {!eq && <div><dt>{es ? "Pago en acciones" : "Stock pay"}</dt><dd>{es ? `Cuenta como gasto (${pc(c.sbcPct)} de las ventas): no se suma a la caja.` : `Counted as an expense (${pc(c.sbcPct)} of sales): it isn't added back to cash.`}</dd></div>}
         </dl>
       </details>
-      <footer>
-        <p>{source}</p>
-        <button type="button" className="dk-btn" onClick={copy}>{copied ? <Check size={15} /> : <Copy size={15} />}{copied ? (es ? "Copiado" : "Copied") : es ? "Copiar el cálculo" : "Copy the calculation"}</button>
-      </footer>
-    </div>
+    </>
   );
 }
 

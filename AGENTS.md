@@ -575,11 +575,11 @@ Media simple de los métodos que sirven para la empresa. Las reglas para incluir
 | `history` | BPA de 12 meses × su PER mediano de 10 años (máx. 40). Inmobiliarias: caja operativa por acción × su múltiplo mediano | Sin beneficio, BPA casi nulo frente al previsto o sin historia |
 | `book` (solo bancos y aseguradoras) | Valor contable por acción × su precio/valor contable mediano de 10 años | Sin historia |
 | `peers` | BPA previsto × punto medio de los PER previstos medianos de su subsector y su sector (≥ 5 empresas, máx. 40; referencia del score). Inmobiliarias: EV/EBITDA − deuda | Sin previsión positiva o sin comparables |
-| `engines` | Precio justo de los motores de retorno (§12) en su escenario: BPA dentro de 5 años × PER de salida (a medio camino entre el de hoy y el habitual, máx. 30) + dividendos, a la tasa exigida de su pestaña. Coincide con ella salvo en cíclicas en un buen momento (BPA de un año normal) y financieras (crecimiento máx. 12 %) | Como `history`, también sin su propio PER histórico; inmobiliarias |
+| `engines` | Precio justo de los motores de retorno (§12) en su escenario: BPA dentro de 5 años × PER de salida (a medio camino entre el de hoy y el habitual, máx. 30) + dividendos, a la tasa exigida de §12. Cíclicas en un buen momento: BPA de un año normal; financieras: crecimiento máx. 12 % | Como `history`, también sin su propio PER histórico; inmobiliarias |
 | `dividends` | Dividendos en dos fases, al coste del capital propio | Reparte < 40 % o > 100 % de lo que gana |
 
 - **Cíclicas**: el BPA se lleva a un año normal con la misma proporción de márgenes que el DCF (Micron: 63 $ previstos ya ajustados).
-- **Escenarios**: crecimiento −40 % / +25 % (mín. 2 pp) y múltiplos ±15 %. Los tres promedian los métodos que sirven en el base; un DCF que en el bajista no cubre la deuda cuenta como 0. Los controles del usuario solo mueven el DCF y, a través de él, la media.
+- **Escenarios**: crecimiento −40 % / +25 % (mín. 2 pp) y múltiplos ±15 %. Los tres promedian los métodos que sirven en el base; un DCF que en el bajista no cubre la deuda cuenta como 0. Los controles del DCF y los de los motores mueven cada uno su método y, a través de él, la media.
 - Los comparables salen de la referencia del score: quien llame a `intrinsicValue` en el navegador necesita `useScoreBenchmarks` y su versión en las dependencias.
 
 **Validación** (426 empresas): 374 con valor; valor ÷ precio mediano 1,01 (percentiles 10-90: 0,59-1,57), 0,80 en el bajista y 1,18 en el alcista; financieras 1,07, inmobiliarias 0,89.
@@ -614,6 +614,8 @@ Retorno total ≈ Motor 1 (crecimiento del BPA) + Motor 2 (dividendo) + Motor 3 
 | Retorno total | TIR de: −precio hoy, dividendos que crecen con el BPA, y venta a BPA_H × PER de salida |
 | Valor justo | Los mismos flujos descontados a la tasa exigida ⇒ valor justo ≥ precio ⇔ TIR ≥ tasa exigida |
 | Tasa exigida | Por defecto, coste del capital por CAPM con beta ajustada, mínimo 8 % |
+| Dónde se ve | Dentro del valor intrínseco (`IntrinsicValue.engines`), en el agregado de la cartera, en la Proyección de Posiciones y en Simulación |
+| Ajustes de valoración | `engineInputs()` (`intrinsicValue.ts`), los mismos en todas las vistas: cíclicas según el DCF en un buen momento, BPA × (margen de medio ciclo ÷ margen de hoy); financieras, crecimiento máx. 12 % |
 | Deuda neta | No se resta: un PER ya valora solo las acciones |
 | Datos | Sin precio, sin BPA positivo o con datos de mercado de respaldo, el modelo no se calcula |
 

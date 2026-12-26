@@ -4,7 +4,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Search } from "lucide-react";
 import { getFinancials, getStock, getValuation } from "../utils/financialsCache";
-import { intrinsicValue } from "../utils/intrinsicValue";
+import { intrinsicValue, type EngineCustom } from "../utils/intrinsicValue";
 import { useScoreBenchmarks } from "../utils/useScoreBenchmarks";
 import { type DcfScenarioId, type ModelDrivers } from "../utils/threeStatementModel";
 import { CompanyLogo } from "./HoldingsTable";
@@ -27,6 +27,7 @@ export default function ThreeStatementModel({ portfolioTickers = [], initialTick
   const [view, setView] = useState<"value" | "statements">("value");
   const [scenario, setScenario] = useState<DcfScenarioId>("base");
   const [custom, setCustom] = useState<ModelDrivers | null>(null);
+  const [engines, setEngines] = useState<EngineCustom | null>(null); // supuestos tocados en los motores de retorno
   const [data, setData] = useState<{ ticker: string; fin: any; quote: any; points: any[] } | null>(null);
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
@@ -38,6 +39,7 @@ export default function ThreeStatementModel({ portfolioTickers = [], initialTick
     setFailed(false);
     setScenario("base");
     setCustom(null);
+    setEngines(null);
     Promise.all([getFinancials(ticker) as Promise<any>, getStock(ticker), getValuation(ticker).catch(() => null)])
       .then(([fin, quote, val]) => { if (on) { if (quote) setData({ ticker, fin, quote, points: Array.isArray(val?.points) ? val.points : [] }); else setFailed(true); } })
       .catch(() => on && setFailed(true));
@@ -46,7 +48,7 @@ export default function ThreeStatementModel({ portfolioTickers = [], initialTick
 
   const ready = data?.ticker === ticker ? data : null;
   const quarterly = ready?.fin?.quarterly ?? [];
-  const iv = useMemo(() => (ready ? intrinsicValue(ready.fin, ready.quote, ready.points, scenario, custom ?? undefined) : null), [ready, scenario, custom, peersVersion]);
+  const iv = useMemo(() => (ready ? intrinsicValue(ready.fin, ready.quote, ready.points, scenario, custom ?? undefined, engines) : null), [ready, scenario, custom, engines, peersVersion]);
   const model = iv?.dcf ?? null;
 
   const source = useMemo(() => {
@@ -99,6 +101,7 @@ export default function ThreeStatementModel({ portfolioTickers = [], initialTick
           key={ticker} ticker={ticker} fin={ready.fin} points={ready.points} quote={ready.quote} scenario={scenario} custom={custom} iv={iv} peersVersion={peersVersion} source={source} es={es}
           onScenario={(s) => { setScenario(s); if (s !== "custom") setCustom(null); }}
           onCustom={(d) => { setCustom(d); setScenario("custom"); }}
+          engines={engines} onEngines={setEngines}
         />
       ) : (
         <Statements key={ticker} ticker={ticker} model={model} quarterly={quarterly} es={es} />

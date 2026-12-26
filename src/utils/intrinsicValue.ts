@@ -16,7 +16,7 @@
 
 import { MIN_COST_OF_EQUITY } from "./equityDcf";
 import { runDcf, type DcfBlock, type DcfModel, type DcfScenarioId, type ModelDrivers } from "./threeStatementModel";
-import { buildBogleInputs, computeBogle, defaultHurdle, ENGINES_YEARS } from "./bogleEngine";
+import { buildBogleInputs, computeBogle, defaultExitMultiples, defaultHurdle, ENGINES_YEARS, type BogleInputs, type BogleResult } from "./bogleEngine";
 import { median, multipleStats } from "./holdingsValuation";
 import { getAllBenchmarks, getBenchmark, type BenchmarkRow } from "./scoreBenchmarks";
 import { classificationOf } from "../data/tickerClassification";
@@ -48,6 +48,24 @@ export interface ValueMethod {
   group?: string;
 }
 
+/**
+ * Supuestos de los motores que ha tocado el usuario; null = el de partida. `exit` multiplica el PER al vender de los tres
+ * escenarios: cambiando solo uno, el base podría quedar por debajo del bajista.
+ */
+export interface EngineCustom { growth: number | null; hurdle: number | null; years: number | null; exit: number | null }
+export type EngineScenario = "bear" | "base" | "bull";
+
+/** Los motores de retorno: rentabilidad esperada, de dónde sale y precio justo. */
+export interface EnginesView {
+  result: BogleResult;
+  /** Rentabilidad exigida de partida, por el riesgo de la acción */
+  hurdle0: number;
+  scenario: EngineScenario;
+  custom: EngineCustom | null;
+  /** Por qué su precio justo no cuenta en la media */
+  skip?: SkipReason;
+}
+
 export interface IntrinsicValue {
   value: number | null; // media de los métodos que sirven; null si no hay al menos dos
   low: number | null;
@@ -55,6 +73,8 @@ export interface IntrinsicValue {
   used: number;
   methods: ValueMethod[]; // en orden de pantalla; los que no sirven, con `skip`
   dcf: DcfModel;
+  /** null si no se pueden calcular (sin beneficio, sin precio…) */
+  engines: EnginesView | null;
 }
 
 /** Tope de los múltiplos históricos: por encima, el beneficio estaba hundido o el precio disparado. */
@@ -107,20 +127,58 @@ function ebitda(q: any[], a: any[]): number | null {
   return rows.length && Number.isFinite(ni) && add("reconciledDepreciation") > 0 ? ni + add("taxProvision") + add("interestExpense") + add("reconciledDepreciation") : null;
 }
 
+const isBankOf = (symbol: string, stock: any, annual: any[], quarterly: any[]): boolean => {
+  const cls = classificationOf(symbol);
+  return !!(getBenchmark(symbol)?.flags ?? computeScoreMetrics(annual, quarterly, { sector: cls?.sector ?? stock?.profile?.sector, subsector: cls?.subsector }).flags).balanceSheetFin;
+};
+
+/**
+ * Entradas de los motores de retorno con los ajustes que necesita una valoración: una cíclica en un buen momento
+ * (Micron) parte del beneficio de su margen de medio ciclo, el mismo que usa el DCF, y una financiera no crece más
+ * de un 12 %. `cycle` es esa proporción de márgenes (1 si no hay ajuste).
+ */
+function adjustInputs(raw: BogleInputs, quarterly: any[], cal: DcfModel["calibration"], isBank: boolean): { inputs: BogleInputs; cycle: number } {
+  const cycle = cal?.kind === "cyclical" && cal.opMarginStart > 0 && cal.opMarginTarget > 0 ? clamp(cal.opMarginTarget / cal.opMarginStart, 0, 1) : 1;
+  // BPA de partida: 12 meses o, en cíclicas y años con partidas extraordinarias, el normalizado (bogleEngine.ts).
+  // Sin cotización completa, el de la suma de los cuatro trimestres.
+  const eps0 = raw.epsBase ?? sum4(quarterly, "dilutedEPS");
+  const eps = eps0 === null ? null : raw.profile === "cyclical" ? eps0 : eps0 * cycle;
+  const g = raw.epsGrowthModel, growth = g !== null && isBank ? Math.min(g, MAX_BANK_GROWTH) : g;
+  const inputs: BogleInputs = { ...raw, epsTTM: raw.epsTTM ?? eps, epsBase: eps, epsGrowthModel: growth, pe0: raw.price && eps !== null && eps > 0 ? raw.price / eps : null };
+  if (eps !== null && eps0 !== null && eps0 > 0 && eps < eps0 * 0.98) {
+    const was = raw.epsTTM ?? eps0;
+    inputs.profileNotes = [{
+      en: `Cyclical company in a good moment: it starts from the profit of a normal year ($${eps.toFixed(2)} per share), not that of the last 12 months ($${was.toFixed(2)}).`,
+      es: `Empresa cíclica en un buen momento: se parte del beneficio de un año normal ($${eps.toFixed(2)} por acción), no del de los últimos 12 meses ($${was.toFixed(2)}).`,
+    }];
+  }
+  if (growth !== g) inputs.growthNotes = [...raw.growthNotes, `tope del ${MAX_BANK_GROWTH}% por ser una financiera`];
+  return { inputs, cycle };
+}
+
+/** Las mismas entradas para quien solo necesita la rentabilidad: agregado de la cartera, Posiciones y Simulación. */
+export function engineInputs(symbol: string, stock: any, fin: any, price?: number | null): BogleInputs {
+  const annual: any[] = fin?.annual ?? [], quarterly: any[] = fin?.quarterly ?? [];
+  const raw = buildBogleInputs(symbol, stock, fin, price);
+  if (!raw.valid) return raw;
+  return adjustInputs(raw, quarterly, runDcf(annual, quarterly, stock, "base").calibration, isBankOf(symbol, stock, annual, quarterly)).inputs;
+}
+
 /**
  * @param fin respuesta de /api/portfolio/financials (annual, quarterly, annualAll, medianas de PER)
  * @param points serie de /api/valuation (para el P/VC de los bancos y el P/OCF de las inmobiliarias)
  */
-export function intrinsicValue(fin: any, stock: any, points: any[] | null | undefined, scenario: DcfScenarioId = "base", custom?: ModelDrivers): IntrinsicValue {
+export function intrinsicValue(fin: any, stock: any, points: any[] | null | undefined, scenario: DcfScenarioId = "base", custom?: ModelDrivers, engineCustom?: EngineCustom | null): IntrinsicValue {
   const annual: any[] = fin?.annual ?? [], quarterly: any[] = fin?.quarterly ?? [];
   const dcf = runDcf(annual, quarterly, stock, scenario, custom);
   const symbol = String(stock?.symbol ?? "").toUpperCase();
   const cal = dcf.calibration;
-  // Los supuestos propios solo mueven el DCF; los demás métodos se quedan en su caso base
-  const s: DcfScenarioId = scenario === "custom" ? "base" : scenario;
+  // Los supuestos propios del DCF solo lo mueven a él; los demás métodos se quedan en su caso base
+  const s: EngineScenario = scenario === "custom" ? "base" : scenario;
+  let engines: EnginesView | null = null;
   const done = (methods: ValueMethod[]): IntrinsicValue => {
     const ok = methods.map((m) => m.value).filter((v): v is number => v !== null);
-    return { value: ok.length >= MIN_METHODS ? ok.reduce((x, y) => x + y, 0) / ok.length : null, low: ok.length ? Math.min(...ok) : null, high: ok.length ? Math.max(...ok) : null, used: ok.length, methods, dcf };
+    return { value: ok.length >= MIN_METHODS ? ok.reduce((x, y) => x + y, 0) / ok.length : null, low: ok.length ? Math.min(...ok) : null, high: ok.length ? Math.max(...ok) : null, used: ok.length, methods, dcf, engines };
   };
   const out = (id: ValueMethodId, skip: SkipReason, v: Record<string, number> = {}): ValueMethod => ({ id, value: null, skip, v });
   const put = (id: ValueMethodId, value: number, v: Record<string, number>, group?: string): ValueMethod => (value > 0 && Number.isFinite(value) ? { id, value, v, group } : out(id, "no_eps"));
@@ -135,22 +193,15 @@ export function intrinsicValue(fin: any, stock: any, points: any[] | null | unde
   }
   if (!cal || dcf.block === "foreign" || dcf.block === "no_data" || dcf.block === "no_shares") return done([mDcf]);
 
-  const cls = classificationOf(symbol);
   const reit = cal.kind === "reit";
-  const flags = getBenchmark(symbol)?.flags ?? computeScoreMetrics(annual, quarterly, { sector: cls?.sector ?? stock?.profile?.sector, subsector: cls?.subsector }).flags;
-  const isBank = !!flags.balanceSheetFin;
-
-  const inputs = buildBogleInputs(symbol, stock, fin);
-  // BPA de partida: 12 meses o, en cíclicas y años con partidas extraordinarias, el normalizado (bogleEngine.ts).
-  // Sin cotización completa, el de la suma de los cuatro trimestres.
-  const eps0 = inputs.epsBase ?? sum4(quarterly, "dilutedEPS");
-  // Cíclica en un buen momento (Micron): el beneficio se lleva a su margen de medio ciclo, el mismo que usa el DCF
-  const cycle = cal.kind === "cyclical" && cal.opMarginStart > 0 && cal.opMarginTarget > 0 ? clamp(cal.opMarginTarget / cal.opMarginStart, 0, 1) : 1;
-  const eps = eps0 === null ? null : inputs.profile === "cyclical" ? eps0 : eps0 * cycle;
+  const isBank = isBankOf(symbol, stock, annual, quarterly);
+  const raw = buildBogleInputs(symbol, stock, fin);
+  const { inputs, cycle } = adjustInputs(raw, quarterly, cal, isBank);
+  const eps = inputs.epsBase;
   const fwd0 = num(stock?.forwardEps), fwd = fwd0 === null ? null : fwd0 * cycle;
   const thin = eps !== null && eps > 0 && fwd !== null && eps < fwd * 0.25;
   const hasEps = eps !== null && eps > 0 && !thin;
-  const norm = eps !== null && inputs.epsTTM && Math.abs(eps / inputs.epsTTM - 1) > 0.02 ? 1 : 0; // no es el de los últimos 12 meses
+  const norm = eps !== null && raw.epsTTM && Math.abs(eps / raw.epsTTM - 1) > 0.02 ? 1 : 0; // no es el de los últimos 12 meses
   const noEps: SkipReason = thin ? "thin_eps" : "no_eps";
   const g = inputs.epsGrowthModel;
   const ke = clamp(cal.costOfEquity, MIN_COST_OF_EQUITY, 14) / 100;
@@ -185,21 +236,25 @@ export function intrinsicValue(fin: any, stock: any, points: any[] | null | unde
 
   const d0 = num(stock?.dividendRate) ?? 0;
 
-  // --- Motores de retorno: el precio justo de su pestaña (bogleEngine.ts), con el mismo plazo y la misma tasa exigida
+  // --- Motores de retorno (bogleEngine.ts): el precio justo del escenario. Se calculan siempre que haya beneficio, para
+  // enseñar la rentabilidad esperada, aunque su precio justo no cuente en la media.
+  if (inputs.price !== null && inputs.price > 0 && eps !== null && eps > 0 && g !== null) {
+    const hurdle0 = defaultHurdle(inputs.beta), e = engineCustom, pe = defaultExitMultiples(inputs), k = e?.exit ?? 1;
+    const result = computeBogle({ ...inputs, valid: true }, { horizon: e?.years ?? ENGINES_YEARS, hurdle: e?.hurdle ?? hurdle0, growth: e?.growth, peExitBear: pe.bear * k, peExitBase: pe.base * k, peExitBull: pe.bull * k });
+    if (result) engines = { result, hurdle0, scenario: s, custom: e ?? null };
+  }
   let mEngines: ValueMethod;
   if (reit) mEngines = out("engines", "reit_eps");
   else if (!hasEps) mEngines = out("engines", noEps);
   else if (g === null) mEngines = out("engines", "no_growth");
   // Sin su PER de siempre saldría a vender al de hoy: la cifra sería el propio precio
   else if (ownPe === null) mEngines = out("engines", "no_history");
-  else if (inputs.price === null) mEngines = out("engines", "no_data");
+  else if (!engines) mEngines = out("engines", "no_data");
   else {
-    // Igual que en la pestaña, salvo una cíclica en un buen momento (beneficio de un año normal) y el tope de los bancos
-    const pe0 = inputs.price / eps, growth = isBank ? Math.min(g, MAX_BANK_GROWTH) : g, hurdle = defaultHurdle(inputs.beta);
-    const r = computeBogle({ ...inputs, epsTTM: inputs.epsTTM ?? eps, epsBase: eps, pe0, valid: true }, { horizon: ENGINES_YEARS, hurdle, growth })!;
-    const sc = r[s];
-    mEngines = put("engines", sc.P_star, { growth, base: sc.EPS_H, multiple: sc.peExit, rate: hurdle, today: pe0, usual: ownPe, norm: inputs.epsBase !== null && eps < inputs.epsBase * 0.98 ? 1 : 0, capped: growth < g ? 1 : 0 });
+    const r = engines.result, sc = r[engines.scenario];
+    mEngines = put("engines", sc.P_star, { growth: r.g, base: sc.EPS_H, multiple: sc.peExit, rate: r.r * 100, today: inputs.pe0!, usual: ownPe, years: r.H });
   }
+  if (engines && mEngines.skip) engines.skip = mEngines.skip;
 
   // --- Dividendos
   let mDividends: ValueMethod;

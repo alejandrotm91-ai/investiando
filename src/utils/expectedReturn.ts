@@ -1,13 +1,14 @@
 // Rentabilidad anual esperada de una posición, para proyectar el valor de la cartera (Holdings →
 // Portfolio Projection):
 // - Acciones: TIR del escenario base del modelo de Bogle a 5 años (dividendo + crecimiento del BPA
-//   normalizado + cambio de PER hacia su mediana histórica), el mismo cálculo que la pestaña Analysis.
+//   normalizado + cambio de PER hacia su mediana histórica), el mismo cálculo que en Valor intrínseco.
 // - Fondos y ETF (sin estados financieros propios): rentabilidad anualizada del precio en los últimos
 //   10 años (al menos 3 de historia), entre −10 % y 25 %, el mismo tope que el modelo pone al
 //   crecimiento del BPA.
 // Sin datos: null (la posición no cuenta en la media).
 
-import { buildBogleInputs, computeBogle, defaultHurdle } from "./bogleEngine";
+import { computeBogle, defaultHurdle } from "./bogleEngine";
+import { engineInputs } from "./intrinsicValue";
 import { classificationOf } from "../data/tickerClassification";
 
 export type ReturnSource = "bogle" | "history";
@@ -39,8 +40,8 @@ export function expectedAnnualReturn(ticker: string, fin: any, stock: any, point
   const hasStatements = Array.isArray(fin?.annual) && fin.annual.length > 0;
   if (hasStatements && stock) {
     try {
-      const inputs = buildBogleInputs(sym, stock, fin, price ?? stock?.price ?? null);
-      // Igual que la pestaña Analysis: sector de la clasificación si Yahoo no lo da (perfil cíclico/REIT)
+      const inputs = engineInputs(sym, stock, fin, price ?? stock?.price ?? null);
+      // Sector de la clasificación si Yahoo no lo da (perfil cíclico/REIT)
       if (!inputs.sector) inputs.sector = classificationOf(sym)?.sector || "";
       if (!inputs.industry) inputs.industry = classificationOf(sym)?.subsector || "";
       const res = computeBogle(inputs, { horizon: 5, hurdle: defaultHurdle(inputs.beta) });

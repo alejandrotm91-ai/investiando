@@ -1,88 +1,40 @@
 import { usePhone } from "../lib/useMediaQuery";
 import React, { useState, useEffect, useMemo } from "react";
-import { fetchFinancialsForTickers, getFinancials, getStock } from "../utils/financialsCache";
+import { fetchFinancialsForTickers, getStock } from "../utils/financialsCache";
 import { tickersKey } from "../utils/market";
-import { buildBogleInputs, computeBogle, defaultHurdle, BogleInputs, growthNoteEN } from "../utils/bogleEngine";
+import { computeBogle, defaultHurdle, BogleInputs, growthNoteEN } from "../utils/bogleEngine";
+import { engineInputs } from "../utils/intrinsicValue";
 import { PortfolioData, Position } from "../types";
-import { Compass, BarChart3, Layers, Briefcase, FileSpreadsheet } from "lucide-react";
+import { Compass, Layers, Briefcase, FileSpreadsheet } from "lucide-react";
 import { classificationOf } from "../data/tickerClassification";
 import ThreeStatementModel from "./ThreeStatementModel";
-import EnginesOfReturn from "./bogle/EnginesOfReturn";
 import ReturnCard from "./bogle/ReturnCard";
 
 interface BogleAnalysisDashboardProps {
   portfolio?: PortfolioData;
   language?: "EN" | "ES";
   theme?: "dark" | "light";
-  /** Solo los 3 motores de este valor, sin cabecera, selector de vista ni selector de acción
-   *  (Stock Explorer › Valuation › Engines of Return) */
-  singleTicker?: string;
 }
 
 
-/* Vista de un valor: bogle/EnginesOfReturn.tsx. Aquí, la carga de datos, el agregado de la cartera y su tabla. */
+/* Pestaña Analysis: valor intrínseco de cada acción (ThreeStatementModel, con sus motores de retorno) y, aquí, los motores de toda la cartera. */
 export default function BogleAnalysisDashboard({
   portfolio: portfolioProp,
   language = "ES",
-  theme = "dark",
-  singleTicker
+  theme = "dark"
 }: BogleAnalysisDashboardProps) {
   const portfolio: PortfolioData = portfolioProp ?? ({ positions: [] } as unknown as PortfolioData);
-  const embedded = !!singleTicker;
   const es = language === "ES";
-  // Tabs: 3-Statement Model vs. Single Stock Analysis vs. Portfolio-Wide 3 Engines Rollup
   const phone = usePhone();
-  const [viewMode, setViewMode] = useState<"three-statement" | "single" | "portfolio">(embedded ? "single" : "three-statement");
+  const [viewMode, setViewMode] = useState<"three-statement" | "portfolio">("three-statement");
 
-  // Selected Ticker for single analysis
-  const initialTicker = singleTicker || portfolio.positions.find(p => !p.isCash)?.ticker || "NVDA";
+  const initialTicker = portfolio.positions.find(p => !p.isCash)?.ticker || "NVDA";
   const [selectedTicker, setSelectedTicker] = useState<string>(initialTicker);
-  // Integrado en Stock Explorer: sigue al ticker buscado
-  useEffect(() => {
-    if (singleTicker) {
-      setSelectedTicker(singleTicker);
-      setViewMode("single");
-    }
-  }, [singleTicker]);
   const [activeScenario, setActiveScenario] = useState<"bear" | "base" | "bull">("base");
-  const [loading, setLoading] = useState<boolean>(true);
-
-  // Datos del valor seleccionado (entradas del motor Bogle compartido)
-  const [stockMetrics, setStockMetrics] = useState<BogleInputs | null>(null);
 
   // Multi-stock cache for portfolio rollup
   const [portfolioMetricsMap, setPortfolioMetricsMap] = useState<Record<string, BogleInputs>>({});
   const [loadingPortfolioMap, setLoadingPortfolioMap] = useState<boolean>(false);
-
-  // Fetch single stock metrics
-  useEffect(() => {
-    let isMounted = true;
-    async function fetchStock() {
-      if (!selectedTicker) return;
-      setLoading(true);
-
-      try {
-        // Fetch quote & summary from server API
-        // Estados financieros: BPA diluido histórico, acciones e histórico de PER
-        const [sData, finData] = await Promise.all([getStock(selectedTicker), getFinancials(selectedTicker) as Promise<any>]);
-
-        if (!isMounted) return;
-
-        // Entradas del modelo sin valores de relleno (utils/bogleEngine.ts)
-        const inputs = buildBogleInputs(selectedTicker.toUpperCase(), sData, finData);
-        setStockMetrics(inputs);
-      } catch (err) {
-        console.error("Error loading stock for Bogle analysis:", err);
-      } finally {
-        if (isMounted) setLoading(false);
-      }
-    }
-
-    fetchStock();
-    return () => {
-      isMounted = false;
-    };
-  }, [selectedTicker]);
 
   // Load all portfolio holdings for rollup
   useEffect(() => {
@@ -107,7 +59,7 @@ export default function BogleAnalysisDashboard({
           const sData = stockDataList[idx];
           const sym = pos.ticker.toUpperCase();
           const finData = fins[pos.ticker] || fins[sym] || fins[pos.ticker.replace(/\./g, "-")] || null;
-          const inputs = buildBogleInputs(pos.ticker, sData, finData, pos.price || null);
+          const inputs = engineInputs(pos.ticker, sData, finData, pos.price || null);
           if (!inputs.sector) inputs.sector = classificationOf(sym)?.sector || "";
           if (!inputs.industry) inputs.industry = classificationOf(sym)?.subsector || "";
           if (!sData?.name && pos.name) inputs.name = pos.name;
@@ -186,7 +138,6 @@ export default function BogleAnalysisDashboard({
   return (
     <div className="space-y-6 w-full max-w-[1580px] mx-auto pb-12">
       {/* Top Banner Header */}
-      {!embedded && (
       <div id="bogle-header-card" className="m-bare bg-[#0f111a]/70 border border-slate-900/60 p-6 sm:p-8 rounded-3xl flex flex-col md:flex-row md:items-center md:justify-between gap-6 shadow-xl backdrop-blur-md relative overflow-hidden">
         <div className="absolute top-0 left-0 right-0 h-[2px] bg-gradient-to-r from-emerald-500/20 via-emerald-500/70 to-emerald-500/20" />
         
@@ -198,18 +149,17 @@ export default function BogleAnalysisDashboard({
           <h2 className="text-xl sm:text-2xl font-display font-extrabold text-white tracking-wide flex items-center gap-3">
             {viewMode === "three-statement"
               ? language === "EN" ? "Intrinsic value and 3 statements" : "Valor intrínseco y los 3 estados"
-              : language === "EN" ? "The 3 Engines of Return Analysis" : "Análisis de los 3 Motores de Retorno"}
+              : language === "EN" ? "Your portfolio's engines of return" : "Motores de retorno de tu cartera"}
           </h2>
           <p className="text-xs sm:text-sm text-slate-400 max-w-2xl">
             {viewMode === "three-statement"
-              ? language === "EN" ? "What each share is worth for the cash the company will generate, and where that figure comes from." : "Cuánto vale cada acción por la caja que generará la empresa, y de dónde sale esa cifra."
+              ? language === "EN" ? "What each share is worth, what you would earn a year if you bought it today, and where those figures come from." : "Cuánto vale cada acción, cuánto ganarías al año comprándola hoy y de dónde salen esas cifras."
               : language === "EN"
               ? "Decompose long-term expected returns into EPS growth (buybacks included), dividend yield and speculative multiple repricing (Δ P/E). Total return is the IRR of the investment."
               : "Descompone el retorno esperado a largo plazo en crecimiento del BPA (incluye recompras), rentabilidad por dividendo y cambio especulativo del múltiplo (Δ PER). El retorno total es la TIR de la inversión."}
           </p>
         </div>
 
-        {/* View Mode Switcher: 3-Statement vs. Single Stock Bogle vs. Portfolio Rollup */}
         <div data-toggle className="flex items-center flex-wrap bg-[#0f111a]/90 backdrop-blur-md p-1.5 rounded-2xl border border-slate-800/90 shadow-lg shrink-0 self-start md:self-center gap-1">
           <button aria-pressed={!!(viewMode === "three-statement")}
             onClick={() => setViewMode("three-statement")}
@@ -222,17 +172,6 @@ export default function BogleAnalysisDashboard({
             <FileSpreadsheet size={14} />
             <span>{language === "EN" ? "Intrinsic value" : "Valor intrínseco"}</span>
           </button>
-          <button aria-pressed={!!(viewMode === "single")}
-            onClick={() => setViewMode("single")}
-            className={`px-3.5 py-2 rounded-xl text-xs uppercase tracking-wider transition-all duration-200 flex items-center gap-2 cursor-pointer border ${
-              viewMode === "single"
-                ? "bg-white text-slate-950 border-white shadow-[0_0_20px_rgba(255,255,255,0.22)] font-extrabold"
-                : "text-slate-400 border-transparent hover:text-white hover:bg-slate-800/80 font-bold"
-            }`}
-          >
-            <BarChart3 size={14} />
-            <span>{phone ? (language === "EN" ? "Bogle engines" : "Motores Bogle") : language === "EN" ? "Bogle 3 Engines" : "Motores de Bogle"}</span>
-          </button>
           <button aria-pressed={!!(viewMode === "portfolio")}
             onClick={() => setViewMode("portfolio")}
             className={`px-3.5 py-2 rounded-xl text-xs uppercase tracking-wider transition-all duration-200 flex items-center gap-2 cursor-pointer border ${
@@ -242,15 +181,13 @@ export default function BogleAnalysisDashboard({
             }`}
           >
             <Layers size={14} />
-            <span>{phone ? (language === "EN" ? "Portfolio" : "Cartera") : language === "EN" ? "Portfolio Rollup" : "Agregado Portafolio"}</span>
+            <span>{phone ? (language === "EN" ? "Portfolio return" : "Retorno cartera") : language === "EN" ? "Portfolio return" : "Retorno de la cartera"}</span>
           </button>
         </div>
       </div>
 
-      )}
-
       {/* ========================================================
-          VIEW 0: 3-STATEMENT MODEL & DCF VALUATION (INTEGRATED)
+          VALOR INTRÍNSECO DE UNA ACCIÓN Y LOS 3 ESTADOS
           ======================================================== */}
       {viewMode === "three-statement" && (
         <ThreeStatementModel
@@ -262,66 +199,7 @@ export default function BogleAnalysisDashboard({
       )}
 
       {/* ========================================================
-          VIEW 1: SINGLE STOCK DEEP DIVE (BOGLE)
-          ======================================================== */}
-      {viewMode === "single" && (
-        <div className="space-y-6">
-          {/* Ticker Selector Bar & Quick Presets */}
-          {!embedded && (
-          <div className="bg-[#0f111a]/40 border border-slate-900/50 p-4 rounded-2xl flex flex-wrap items-center justify-between gap-4 backdrop-blur-sm shadow-md">
-            <div className="flex flex-wrap items-center gap-3 w-full md:w-auto">
-              <span className="text-[11px] font-mono font-bold uppercase tracking-wider text-slate-400">
-                {language === "EN" ? "Select ticker:" : "Seleccionar acción:"}
-              </span>
-
-              {/* Portfolio Holdings Chips */}
-              <div className="flex flex-wrap gap-1.5">
-                {portfolio.positions.filter(p => !p.isCash).map(pos => (
-                  <button
-                    key={pos.ticker}
-                    onClick={() => setSelectedTicker(pos.ticker)}
-                    className={`px-3 py-1.5 rounded-xl text-xs font-bold font-mono transition-all cursor-pointer border ${
-                      selectedTicker === pos.ticker
-                        ? "bg-emerald-500 text-slate-950 border-emerald-400 shadow-md"
-                        : "bg-slate-950/60 text-slate-300 border-slate-800 hover:border-slate-700 hover:text-white"
-                    }`}
-                  >
-                    {pos.ticker}
-                  </button>
-                ))}
-              </div>
-
-              {/* Verified Examples (NVDA / MA / AAPL) */}
-              <div className="hidden lg:flex items-center gap-1.5 pl-2 border-l border-slate-800 text-[11px]">
-                <span className="text-slate-500 text-[10px] uppercase font-mono">{language === "EN" ? "Benchmarks:" : "Ejemplos:"}</span>
-                {["NVDA", "MA", "AAPL", "MSFT"].map(tkr => (
-                  <button
-                    key={tkr}
-                    onClick={() => setSelectedTicker(tkr)}
-                    className={`px-2 py-1 rounded-lg text-[10px] font-mono font-bold cursor-pointer transition-colors ${
-                      selectedTicker === tkr ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40" : "text-slate-400 hover:text-slate-200"
-                    }`}
-                  >
-                    {tkr}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            {/* Direct Ticker Search Input */}
-          </div>
-          )}
-
-          {loading ? (
-            <div className="dv dv-grid dv-skel" aria-busy="true" aria-label={language === "EN" ? "Loading" : "Cargando"}><i /><i /></div>
-          ) : stockMetrics ? (
-            <EnginesOfReturn key={stockMetrics.symbol} inputs={stockMetrics} es={language === "ES"} />
-          ) : null}
-        </div>
-      )}
-
-      {/* ========================================================
-          VIEW 2: PORTFOLIO 3 ENGINES ROLLUP
+          MOTORES DE RETORNO DE TODA LA CARTERA
           ======================================================== */}
       {viewMode === "portfolio" && (
         <div className="space-y-6">
@@ -428,7 +306,9 @@ export default function BogleAnalysisDashboard({
                         <button
                           onClick={() => {
                             setSelectedTicker(row.ticker);
-                            setViewMode("single");
+                            setViewMode("three-statement");
+                            window.scrollTo(0, 0);
+                            document.getElementById("main-content-scroll-container")?.scrollTo(0, 0);
                           }}
                           className="px-2.5 py-1 bg-slate-900 hover:bg-emerald-500 hover:text-slate-950 text-slate-300 rounded-lg text-[11px] font-mono transition-colors cursor-pointer border border-slate-800"
                         >

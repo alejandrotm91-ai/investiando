@@ -377,7 +377,7 @@ export function buildBogleInputs(symbol: string, stock: any, fin: any, priceOver
  *  - Bajista: −20 % sobre el menor (mínimo 8×).
  * Sin histórico de PER se usa el actual como referencia.
  */
-/** Plazo de partida, en años: el de la pestaña y el del método «motores» del valor intrínseco. */
+/** Plazo de partida, en años. */
 export const ENGINES_YEARS = 5;
 export const EXIT_PE_CAP_BASE = 30;
 export const EXIT_PE_CAP_BULL = 40;
@@ -499,6 +499,7 @@ export function growthNoteEN(note: string): string {
     .replace(/ventas \+ recompras/g, "sales + buybacks")
     .replace(/recorte del 30% por efecto base/g, "30% haircut for base effect")
     .replace(/tope del 25% anual sostenido/g, "25% sustained annual cap")
+    .replace(/tope del 12% por ser una financiera/g, "12% cap because it is a financial company")
     .replace(/suelo del −10%/g, "−10% floor")
     .replace(/^cíclica: ventas ([-\d.]+)% anual/, "cyclical: sales $1% a year")
     .replace(/ \+ recompras /g, " + buybacks ")

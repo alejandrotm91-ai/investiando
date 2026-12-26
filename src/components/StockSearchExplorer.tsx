@@ -63,7 +63,6 @@ import {
 } from "recharts";
 import { CompanyLogo, getTickerSector, getTickerSubsector, getSectorSpanish, getSectorColor, getTypeBadgeConfig, registerTickerProfiles } from "./HoldingsTable";
 import { CompanyFinancials } from "./CompanyFinancials";
-import BogleAnalysisDashboard from "./BogleAnalysisDashboard";
 import ThreeStatementModel from "./ThreeStatementModel";
 import SegmentBreakdown from "./SegmentBreakdown";
 import ValuationMultiples from "./ValuationMultiples";
@@ -312,7 +311,7 @@ export default function StockSearchExplorer({
   // Active sub-tab in Stock View
   const [activeSubTab, setActiveSubTab] = useState<"overview" | "financials" | "kpis" | "valuation">(initialSubTab);
   // Dentro de Valuation: múltiplos (y valor razonable), modelo de 3 estados y DCF, o motores de retorno
-  const [valuationView, setValuationView] = useState<"multiples" | "threestatements" | "bogle">("multiples");
+  const [valuationView, setValuationView] = useState<"multiples" | "threestatements">("multiples");
   // Dentro de Financials: estados financieros o segmentos (con los KPIs)
 
   // Chart timeframe state
@@ -2415,7 +2414,6 @@ export default function StockSearchExplorer({
                   {([
                     { id: "multiples", label: language === "EN" ? "Multiples" : "Múltiplos", icon: Gauge },
                     { id: "threestatements", label: language === "EN" ? "Intrinsic value" : "Valor intrínseco", icon: FileSpreadsheet },
-                    { id: "bogle", label: language === "EN" ? "Engines of Return" : "Motores de Retorno", icon: BarChart3 },
                   ] as const).map((v) => {
                     const Icon = v.icon;
                     return (
@@ -2436,10 +2434,6 @@ export default function StockSearchExplorer({
               {valuationView === "multiples" && <ValuationMultiples ticker={stockData.symbol} language={language} theme={theme} />}
               {valuationView === "threestatements" && (
                 <ThreeStatementModel initialTicker={stockData.symbol} portfolioTickers={[stockData.symbol]} language={language} theme={theme} />
-              )}
-              {valuationView === "bogle" && (
-                // Mismo modelo y vista que los 3 motores de la pestaña Analysis de Your Portfolio
-                <BogleAnalysisDashboard singleTicker={stockData.symbol} language={language} theme={theme} />
               )}
             </div>
             </ProGate>

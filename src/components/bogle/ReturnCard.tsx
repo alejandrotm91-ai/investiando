@@ -1,5 +1,5 @@
 // Rentabilidad esperada en una sola tarjeta: un escenario a la vez, los tres motores en tres líneas y adónde llega el
-// precio. La usan la vista de un valor (EnginesOfReturn) y el agregado de la cartera (BogleAnalysisDashboard).
+// precio. La usan el valor intrínseco (EnginesOfReturn, con título de sección) y el agregado de la cartera (BogleAnalysisDashboard).
 import type { ReactNode } from "react";
 import { Info } from "lucide-react";
 import Popover from "../desktop/Popover";
@@ -18,9 +18,9 @@ const Tip = ({ name, label, text }: { name: string; label: string; text: string 
   </Popover>
 );
 
-export default function ReturnCard({ title, totals, scenario, onScenario, say, tone, engines, facts, es }: {
-  title: string; totals: Record<Scenario, number>; scenario: Scenario; onScenario: (s: Scenario) => void;
-  say?: ReactNode; tone?: "up" | "down" | "flat"; engines: Engine[]; facts: Fact[]; es: boolean;
+export default function ReturnCard({ id, title, heading, totals, scenario, onScenario, say, tone, engines, facts, children, es }: {
+  id?: string; title?: string; heading?: { title: string; text: string }; totals: Record<Scenario, number>; scenario: Scenario; onScenario: (s: Scenario) => void;
+  say?: ReactNode; tone?: "up" | "down" | "flat"; engines: Engine[]; facts: Fact[]; children?: ReactNode; es: boolean;
 }) {
   // Cascada: cada barra empieza donde acaba la anterior
   let sum = 0;
@@ -28,8 +28,8 @@ export default function ReturnCard({ title, totals, scenario, onScenario, say, t
   const min = Math.min(0, ...bars.map((b) => b.lo)), span = Math.max(0, ...bars.map((b) => b.hi)) - min || 1;
   const why = es ? "de dónde sale" : "where it comes from";
   return (
-    <section className="dv-hero dv-return">
-      <p className="dv-k">{title}</p>
+    <section id={id} className={heading ? "dv-card dv-return" : "dv-hero dv-return"}>
+      {heading ? <header><h3>{heading.title}</h3><p>{heading.text}</p></header> : <p className="dv-k">{title}</p>}
       <p className="dv-big" data-testid="bogle-return">{signed(totals[scenario])}</p>
       {say && <p className="dv-say" data-tone={tone}>{say}</p>}
       <div className="dv-scen" role="group" aria-label={es ? "Escenario" : "Scenario"}>
@@ -61,6 +61,7 @@ export default function ReturnCard({ title, totals, scenario, onScenario, say, t
           ))}
         </dl>
       )}
+      {children}
     </section>
   );
 }
