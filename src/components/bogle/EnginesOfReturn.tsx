@@ -2,7 +2,7 @@
 // Cálculo en utils/bogleEngine.ts. Se monta con `key` = ticker: al cambiar de valor se olvidan los supuestos tocados.
 import { useId, useState, type CSSProperties } from "react";
 import { AlertTriangle, ChevronDown, RotateCcw } from "lucide-react";
-import { computeBogle, defaultHurdle, EXIT_PE_CAP_BASE, EXIT_PE_CAP_BULL, growthNoteEN, type BogleInputs } from "../../utils/bogleEngine";
+import { computeBogle, defaultHurdle, ENGINES_YEARS, EXIT_PE_CAP_BASE, EXIT_PE_CAP_BULL, growthNoteEN, type BogleInputs } from "../../utils/bogleEngine";
 import { isNum, pc, scenarioName, usd } from "../dcf/dcfText";
 import ReturnCard, { signed, type Scenario } from "./ReturnCard";
 
@@ -14,7 +14,7 @@ const THIN_PE = 100;
 export default function EnginesOfReturn({ inputs, es }: { key?: string; inputs: BogleInputs; es: boolean }) {
   const hurdle0 = defaultHurdle(inputs.beta);
   const [scenario, setScenario] = useState<Scenario>("base");
-  const [years, setYears] = useState(5);
+  const [years, setYears] = useState(ENGINES_YEARS);
   const [hurdle, setHurdle] = useState(hurdle0);
   const [growth, setGrowth] = useState<number | null>(null);
   const [exit, setExit] = useState(NO_EXIT);
@@ -24,7 +24,7 @@ export default function EnginesOfReturn({ inputs, es }: { key?: string; inputs: 
   if (!res) return <Blocked inputs={inputs} es={es} />;
 
   const s = res[scenario], total = s.retorno_total, pe0 = inputs.pe0!, price = inputs.price!, eps0 = inputs.epsBase ?? inputs.epsTTM!;
-  const edited = growth !== null || hurdle !== hurdle0 || years !== 5 || Object.values(exit).some((v) => v !== null);
+  const edited = growth !== null || hurdle !== hurdle0 || years !== ENGINES_YEARS || Object.values(exit).some((v) => v !== null);
   const span = es ? `${years} ${years === 1 ? "año" : "años"}` : `${years} ${years === 1 ? "year" : "years"}`;
 
   // Qué parte del resultado depende de que cambie el PER (lo más incierto)
@@ -86,7 +86,7 @@ export default function EnginesOfReturn({ inputs, es }: { key?: string; inputs: 
         <section className="dv-card dv-assume">
           <header>
             <h3>{es ? "Cambia los supuestos" : "Change the assumptions"}</h3>
-            {edited && <button type="button" className="dv-reset" onClick={() => { setGrowth(null); setHurdle(hurdle0); setYears(5); setExit(NO_EXIT); }}><RotateCcw size={13} aria-hidden="true" />{es ? "Restablecer" : "Reset"}</button>}
+            {edited && <button type="button" className="dv-reset" onClick={() => { setGrowth(null); setHurdle(hurdle0); setYears(ENGINES_YEARS); setExit(NO_EXIT); }}><RotateCcw size={13} aria-hidden="true" />{es ? "Restablecer" : "Reset"}</button>}
           </header>
           <p className="dv-live"><b>{signed(total)}</b> {es ? `al año, escenario ${scenarioName(scenario, es).toLowerCase()}` : `a year, ${scenarioName(scenario, es).toLowerCase()} case`}</p>
           <Slider label={es ? "Crecimiento del beneficio" : "Earnings growth"} value={res.g} min={-10} max={40} step={0.5} show={pc} onChange={setGrowth}

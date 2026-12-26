@@ -6,21 +6,24 @@
 //  peers      Comparables: beneficio previsto × PER previsto, entre la mediana de su grupo y la de su sector
 //             (inmobiliarias: EV/EBITDA).
 //  earnings   Beneficio dentro de 5 años × un PER de salida prudente, más los dividendos, traído a hoy.
+//  engines    Precio justo de los motores de retorno (bogleEngine.ts): como el anterior, pero sale a un PER a medio
+//             camino entre el de hoy y el suyo de siempre, y exige la rentabilidad de su pestaña.
 //  dividends  Dividendos descontados. Solo si reparte entre el 40 y el 100 % de lo que gana.
 //  book       Valor contable × su P/VC mediano. Solo bancos, aseguradoras y similares.
 //
 // Un método entra o se queda fuera por reglas sobre la empresa, fijadas antes de ver la cifra; nunca porque el
-// resultado parezca alto o bajo. Todos pesan lo mismo. El precio de hoy no interviene en ninguno.
+// resultado parezca alto o bajo. Todos pesan lo mismo. El precio de hoy solo interviene en
+// `engines`, a través del PER de salida.
 
 import { MIN_COST_OF_EQUITY } from "./equityDcf";
 import { runDcf, type DcfBlock, type DcfModel, type DcfScenarioId, type ModelDrivers } from "./threeStatementModel";
-import { buildBogleInputs } from "./bogleEngine";
+import { buildBogleInputs, computeBogle, defaultHurdle, ENGINES_YEARS } from "./bogleEngine";
 import { median, multipleStats } from "./holdingsValuation";
 import { getAllBenchmarks, getBenchmark, type BenchmarkRow } from "./scoreBenchmarks";
 import { classificationOf } from "../data/tickerClassification";
 import { computeScoreMetrics, gicsSector } from "./scoreMetrics";
 
-export type ValueMethodId = "dcf" | "history" | "peers" | "earnings" | "dividends" | "book";
+export type ValueMethodId = "dcf" | "history" | "peers" | "earnings" | "engines" | "dividends" | "book";
 export type SkipReason =
   | DcfBlock
   | "no_eps" // sin beneficio por acción positivo
@@ -202,6 +205,22 @@ export function intrinsicValue(fin: any, stock: any, points: any[] | null | unde
     }
   }
 
+  // --- Motores de retorno: el precio justo de su pestaña (bogleEngine.ts), con el mismo plazo y la misma tasa exigida
+  let mEngines: ValueMethod;
+  if (reit) mEngines = out("engines", "reit_eps");
+  else if (!hasEps) mEngines = out("engines", noEps);
+  else if (g === null) mEngines = out("engines", "no_growth");
+  // Sin su PER de siempre saldría a vender al de hoy: la cifra sería el propio precio
+  else if (ownPe === null) mEngines = out("engines", "no_history");
+  else if (inputs.price === null) mEngines = out("engines", "no_data");
+  else {
+    // Igual que en la pestaña, salvo una cíclica en un buen momento (beneficio de un año normal) y el tope de los bancos
+    const pe0 = inputs.price / eps, growth = isBank ? Math.min(g, MAX_BANK_GROWTH) : g, hurdle = defaultHurdle(inputs.beta);
+    const r = computeBogle({ ...inputs, epsTTM: inputs.epsTTM ?? eps, epsBase: eps, pe0, valid: true }, { horizon: ENGINES_YEARS, hurdle, growth })!;
+    const sc = r[s];
+    mEngines = put("engines", sc.P_star, { growth, base: sc.EPS_H, multiple: sc.peExit, rate: hurdle, today: pe0, usual: ownPe, norm: inputs.epsBase !== null && eps < inputs.epsBase * 0.98 ? 1 : 0, capped: growth < g ? 1 : 0 });
+  }
+
   // --- Dividendos
   let mDividends: ValueMethod;
   if (!(d0 > 0)) mDividends = out("dividends", "no_dividend");
@@ -231,7 +250,7 @@ export function intrinsicValue(fin: any, stock: any, points: any[] | null | unde
     }
   }
 
-  const methods = [mDcf, mHistory, mPeers, mEarnings, mDividends];
+  const methods = [mDcf, mHistory, mPeers, mEarnings, mEngines, mDividends];
   // --- Valor contable
   if (isBank) {
     const stats = list.length ? multipleStats(list, "pb", "10Y") : null, bv = last("bvps");

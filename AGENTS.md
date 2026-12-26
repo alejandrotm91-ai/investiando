@@ -567,7 +567,7 @@ A mano = motor = centro de la tabla de sensibilidad en JPMorgan (359,35 $: gana 
 
 ### 11.7 Valor intrínseco: media de los métodos (`src/utils/intrinsicValue.ts`)
 
-Media simple de los métodos que sirven para la empresa. Las reglas para incluir uno se fijan de antemano (nunca por la cifra que da) y ninguno usa el precio actual de la propia empresa. Hacen falta dos (`MIN_METHODS`); con uno se enseña su cifra, pero no hay valor.
+Media simple de los métodos que sirven para la empresa. Las reglas para incluir uno se fijan de antemano (nunca por la cifra que da). Solo `engines` usa el precio actual de la propia empresa, a través del PER de salida. Hacen falta dos (`MIN_METHODS`); con uno se enseña su cifra, pero no hay valor.
 
 | Método | Cálculo | No cuenta si |
 |---|---|---|
@@ -576,22 +576,23 @@ Media simple de los métodos que sirven para la empresa. Las reglas para incluir
 | `book` (solo bancos y aseguradoras) | Valor contable por acción × su precio/valor contable mediano de 10 años | Sin historia |
 | `peers` | BPA previsto × punto medio de los PER previstos medianos de su subsector y su sector (≥ 5 empresas, máx. 40; referencia del score). Inmobiliarias: EV/EBITDA − deuda | Sin previsión positiva o sin comparables |
 | `earnings` | BPA dentro de 5 años × (media de su PER habitual y el de comparables, máx. 30) + dividendos, al coste del capital propio. Crecimiento máx. 25 % (financieras, 12 %) | Como `history`; inmobiliarias |
+| `engines` | Precio justo de los motores de retorno (§12) en su escenario: BPA dentro de 5 años × PER de salida (a medio camino entre el de hoy y el habitual, máx. 30) + dividendos, a la tasa exigida de su pestaña. Coincide con ella salvo en cíclicas en un buen momento (BPA de un año normal) y financieras (crecimiento máx. 12 %) | Como `history`; inmobiliarias |
 | `dividends` | Dividendos en dos fases, al coste del capital propio | Reparte < 40 % o > 100 % de lo que gana |
 
 - **Cíclicas**: el BPA se lleva a un año normal con la misma proporción de márgenes que el DCF (Micron: 63 $ previstos ya ajustados).
 - **Escenarios**: crecimiento −40 % / +25 % (mín. 2 pp) y múltiplos ±15 %. Los tres promedian los métodos que sirven en el base; un DCF que en el bajista no cubre la deuda cuenta como 0. Los controles del usuario solo mueven el DCF y, a través de él, la media.
 - Los comparables salen de la referencia del score: quien llame a `intrinsicValue` en el navegador necesita `useScoreBenchmarks` y su versión en las dependencias.
 
-**Validación** (426 empresas): 376 con valor; valor ÷ precio mediano 1,01 (percentiles 10-90: 0,58-1,66), 0,79 en el bajista y 1,22 en el alcista; financieras 1,10, inmobiliarias 0,89.
+**Validación** (426 empresas): 376 con valor; valor ÷ precio mediano 1,01 (percentiles 10-90: 0,58-1,61), 0,79 en el bajista y 1,21 en el alcista; financieras 1,07, inmobiliarias 0,89. Añadir `engines` cambia la media entre −6 % y +8 % en el 80 % de las empresas.
 
 **Repaso histórico 2019-2025** (14 fechas, sin `peers`: no hay previsiones guardadas de entonces). Correlación de rango con el exceso de rentabilidad a 12 y 24 meses, sobre las mismas empresas:
 
 | | DCF solo | Media |
 |---|---|---|
-| Todas | 0,034 / 0,073 | 0,024 / 0,066 |
-| Financieras | 0,019 / 0,070 | 0,111 / 0,200 |
+| Todas | 0,034 / 0,073 | 0,029 / 0,071 |
+| Financieras | 0,019 / 0,070 | 0,109 / 0,210 |
 
-La media no predice mejor en general; en financieras sí. Reduce los valores extremos de un solo método, no convierte el valor en una señal de compra. `history`, `peers` y `earnings` comparten el BPA: si el beneficio de hoy no es representativo, los tres fallan a la vez.
+La media no predice mejor en general; en financieras sí. Reduce los valores extremos de un solo método, no convierte el valor en una señal de compra. `history`, `peers`, `earnings` y `engines` comparten el BPA: si el beneficio de hoy no es representativo, los cuatro fallan a la vez. `earnings` y `engines` son casi la misma cuenta (correlación 0,92; cambian el PER de salida y la tasa), así que juntos dan más peso al crecimiento previsto; se incluyen los dos por decisión del titular.
 
 ---
 

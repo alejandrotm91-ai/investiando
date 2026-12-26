@@ -8,6 +8,7 @@ const NAME: Record<ValueMethodId, [string, string]> = {
   book: ["Valor contable", "Book value"],
   peers: ["Empresas parecidas", "Similar companies"],
   earnings: ["Beneficio a 5 años", "Earnings in 5 years"],
+  engines: ["Motores de retorno", "Engines of return"],
   dividends: ["Dividendos", "Dividends"],
 };
 export function methodName(m: ValueMethod, es: boolean): string {
@@ -40,6 +41,13 @@ export function methodWhy(m: ValueMethod, iv: IntrinsicValue, isBank: boolean, e
     }
     case "earnings":
       return es ? `${v.growth < 0 ? `Cayendo un ${pc(-v.growth)}` : `Creciendo un ${pc(v.growth)}`} al año ganaría ${usd(v.base)} por acción. A un PER de ${x(v.multiple)}, más los dividendos, descontado al ${pc(v.rate)}.` : `${v.growth < 0 ? `Shrinking ${pc(-v.growth)}` : `Growing ${pc(v.growth)}`} a year it would earn ${usd(v.base)} per share. At a P/E of ${x(v.multiple)}, plus dividends, discounted at ${pc(v.rate)}.`;
+    case "engines": {
+      const own = v.norm ? (es ? " Parte del beneficio de un año normal, por eso no coincide con su pestaña." : " It starts from a normal year's earnings, so it differs from its tab.")
+        : v.capped ? (es ? " El crecimiento se limita al 12% por ser una financiera, por eso no coincide con su pestaña." : " Growth is capped at 12% because it is a financial company, so it differs from its tab.") : "";
+      return es
+        ? `Lo que podrías pagar hoy para ganar un ${pc(v.rate)} al año. En 5 años ganaría ${usd(v.base)} por acción y se vendería a un PER de ${x(v.multiple)} (hoy ${x(v.today)}, lo habitual ${x(v.usual)}), más los dividendos.${own}`
+        : `What you could pay today to earn ${pc(v.rate)} a year. In 5 years it would earn ${usd(v.base)} per share and sell at a P/E of ${x(v.multiple)} (today ${x(v.today)}, usual ${x(v.usual)}), plus dividends.${own}`;
+    }
     case "dividends":
       return es ? `Reparte ${usd(v.base)} al año, el ${pc(v.payout, 0)} de lo que ${isBank || !v.cash ? "gana" : "genera"}. ${v.growth < 0 ? `Bajarían un ${pc(-v.growth)}` : `Crecerían un ${pc(v.growth)}`} al año y se descuentan al ${pc(v.rate)}.` : `It pays ${usd(v.base)} a year, ${pc(v.payout, 0)} of what it ${isBank || !v.cash ? "earns" : "generates"}. They would ${v.growth < 0 ? `fall ${pc(-v.growth)}` : `grow ${pc(v.growth)}`} a year, discounted at ${pc(v.rate)}.`;
   }

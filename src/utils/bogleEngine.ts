@@ -377,6 +377,8 @@ export function buildBogleInputs(symbol: string, stock: any, fin: any, priceOver
  *  - Bajista: −20 % sobre el menor (mínimo 8×).
  * Sin histórico de PER se usa el actual como referencia.
  */
+/** Plazo de partida, en años: el de la pestaña y el del método «motores» del valor intrínseco. */
+export const ENGINES_YEARS = 5;
 export const EXIT_PE_CAP_BASE = 30;
 export const EXIT_PE_CAP_BULL = 40;
 
