@@ -489,6 +489,9 @@ function DcfDetails({ model, price, es }: { model: DcfModel; price: number; es: 
 
 function growthWhy(c: NonNullable<DcfModel["calibration"]>, es: boolean): string {
   const g = pc(c.growthNormalized), raw = pc(c.growthRaw);
+  const spun = c.spunOff ? (es ? " Se separó de parte de su negocio, así que los años de antes no cuentan." : " It spun off or sold part of its business, so the years before that don't count.") : "";
+  if (c.spunOff && c.growthRule === "cyclical" && c.cagrYears < 4) return (es ? `Es un negocio cíclico con pocos ejercicios comparables: se supone un ${g}.` : `This is a cyclical business with few comparable years: ${g} is assumed.`) + spun;
+  if (c.spunOff && c.growthRule === "none" && c.cagrYears < 3) return (es ? `Media del último año (${pc(c.latestYoY)}) y el último trimestre (${pc(c.latestQuarterYoY)}).` : `Average of the last year (${pc(c.latestYoY)}) and the last quarter (${pc(c.latestQuarterYoY)}).`) + spun;
   switch (c.growthRule) {
     case "cut": return es ? `La media de su historia, el último año y el último trimestre es ${raw}. Nadie mantiene ese ritmo cinco años, así que se recorta al ${g}.` : `The average of its history, last year and last quarter is ${raw}. Nobody keeps that up for five years, so it is cut to ${g}.`;
     case "cap": return es ? `La media de su historia, el último año y el último trimestre es ${raw}; el tope es el ${g}.` : `The average of its history, last year and last quarter is ${raw}; the cap is ${g}.`;
@@ -497,6 +500,6 @@ function growthWhy(c: NonNullable<DcfModel["calibration"]>, es: boolean): string
     case "acquisition": return es ? `Compró otra empresa hace poco: se usa el crecimiento de los ejercicios anteriores (${g}).` : `It bought another company recently: growth from earlier fiscal years is used (${g}).`;
     case "financial": return es ? `${g} al año: la media entre el crecimiento de sus ingresos y el de su capital, sin pasar de la rentabilidad que obtiene (para crecer más tendría que emitir acciones).` : `${g} a year: the average of its revenue growth and its capital growth, never above the return it earns (to grow faster it would have to issue shares).`;
     case "default": return es ? "No hay historia suficiente: se supone un 5%." : "There isn't enough history: 5% is assumed.";
-    default: return es ? `Media de su crecimiento de ${c.cagrYears} años (${pc(c.revenueCagr)}), el último año (${pc(c.latestYoY)}) y el último trimestre (${pc(c.latestQuarterYoY)}).` : `Average of its ${c.cagrYears}-year growth (${pc(c.revenueCagr)}), the last year (${pc(c.latestYoY)}) and the last quarter (${pc(c.latestQuarterYoY)}).`;
+    default: return (es ? `Media de su crecimiento de ${c.cagrYears} años (${pc(c.revenueCagr)}), el último año (${pc(c.latestYoY)}) y el último trimestre (${pc(c.latestQuarterYoY)}).` : `Average of its ${c.cagrYears}-year growth (${pc(c.revenueCagr)}), the last year (${pc(c.latestYoY)}) and the last quarter (${pc(c.latestQuarterYoY)}).`) + spun;
   }
 }

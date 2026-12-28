@@ -192,6 +192,7 @@ export interface ModelCalibration {
   missing: string[]; // partidas sin publicar que cambian el resultado (capex, amortizaciones)
   revenueCagr: number | null; // %
   cagrYears: number;
+  spunOff?: boolean; // se separó de parte del negocio: cagrYears solo cuenta los ejercicios comparables
   latestYoY: number | null; // % 12 meses frente a los 12 anteriores (o último ejercicio)
   latestQuarterYoY: number | null; // %
   growthRaw: number | null; // %
@@ -584,6 +585,29 @@ export function normalizeGrowth(raw: number): { g: number; rule: ModelCalibratio
   return { g: round1(raw), rule: "none" };
 }
 
+/**
+ * Ejercicios comparables tras separarse de parte del negocio (GE, Western Digital, 3M, Dollar Tree): cuántos de los
+ * más recientes tienen el perímetro de hoy; undefined si no hubo separación. La señal son los trimestres rehechos
+ * por debajo de lo que publicaron en su día (≥ 2, > 10 %) y un ejercicio cuyas ventas caen más o menos lo mismo: la
+ * empresa solo rehace los últimos ejercicios, así que el salto está donde empieza lo que no rehízo. Si la caída es
+ * mucho mayor (Occidental, 2023: el precio del petróleo) o mucho menor, no se atribuye a la separación.
+ */
+export function comparableYears(revenueDesc: number[], quarterly: any[] | undefined): number | undefined {
+  const redone = (quarterly ?? []).map((p) => (num(p?.totalRevenueAsFiled) ?? 0) / (num(p?.totalRevenue) || Infinity))
+    .filter((x) => x > 1.1);
+  if (redone.length < 2) return undefined;
+  const size = Math.log(median(redone));
+  let at = -1, drop = Math.log(1.1);
+  for (let i = 0; i + 1 < revenueDesc.length; i++) {
+    const d = Math.log(revenueDesc[i + 1] / revenueDesc[i]);
+    if (d > drop) { drop = d; at = i; }
+  }
+  return at >= 0 && drop > size * 0.6 && drop < size * 1.7 ? at + 1 : undefined;
+}
+
+/** Cíclica con menos de 5 ejercicios comparables: el punto medio del intervalo de 0-5 %. */
+const CYCLICAL_SPIN_GROWTH = 2.5;
+
 const PAYMENTS_AND_DATA = /payment|exchanges & data|insurance brokers/i;
 const CYCLICAL = /airline|machinery|automobile|automotive parts|homebuilding|steel|copper|aluminum|commodity chemicals|fertilizer|agricultural chemicals|trucking|cargo ground|marine/i;
 /** Aseguradoras médicas: casi toda su caja responde de siniestros pendientes de pago; no es del accionista. */
@@ -627,7 +651,10 @@ export function calibrateModel(annualData: any[], quarterlyData: any[], quote: a
 
   // Crecimiento: media de tres lecturas, de la más estructural a la más reciente: crecimiento anual medio de
   // los ejercicios disponibles, últimos 12 meses frente a los 12 anteriores y último trimestre interanual.
-  const cagrs = computeHistoricalCAGRs(a);
+  // Si se separó de parte del negocio, los ejercicios de antes no cuentan: harían parecer que sus ventas caen.
+  const comparable = comparableYears(a.map((p) => num(p.totalRevenue) ?? 0), q);
+  const years = comparable ? a.slice(0, comparable) : a;
+  const cagrs = computeHistoricalCAGRs(years);
   const revenueCagr = Number.isFinite(cagrs.revenueCAGR) ? cagrs.revenueCAGR : null;
   const revOf = (p: any) => num(p?.totalRevenue) ?? 0;
   const gap = (x: any, y: any) => Math.round((time(x.date) - time(y.date)) / DAY);
@@ -642,7 +669,9 @@ export function calibrateModel(annualData: any[], quarterlyData: any[], quote: a
   const latestQuarterYoY = yearAgo && revOf(yearAgo) > 0
     ? round1((revOf(q[0]) / revOf(yearAgo) - 1) * 100)
     : qYahoo !== undefined && Math.abs(qYahoo) < 5 ? round1(qYahoo * 100) : null;
-  const parts = [revenueCagr, latestYoY, latestQuarterYoY].filter((v): v is number => v !== null);
+  // Con menos de 4 ejercicios comparables, uno solo pesa demasiado (Becton Dickinson: una compra): quedan las otras dos
+  const history = comparable && comparable < 4 ? null : revenueCagr;
+  const parts = [history, latestYoY, latestQuarterYoY].filter((v): v is number => v !== null);
   let growthRaw = parts.length ? round1(parts.reduce((s, v) => s + v, 0) / parts.length) : null;
   let { g: growthNormalized, rule: growthRule } = growthRaw === null ? { g: 5, rule: "default" as const } : normalizeGrowth(growthRaw);
   // Compra reciente (fondo de comercio e intangibles suben más del 10 % del activo en los dos últimos años, que son
@@ -654,7 +683,12 @@ export function calibrateModel(annualData: any[], quarterlyData: any[], quote: a
     growthNormalized = Math.min(growthNormalized, normalizeGrowth(Math.max(revenueCagr, 2)).g); // al menos la inflación (Lowe's)
     growthRule = "acquisition";
   }
-  if (kind === "cyclical" && revenueCagr !== null) {
+  if (kind === "cyclical" && comparable && comparable < 5) {
+    // Tan pocos ejercicios no cubren un ciclo: Western Digital sale de su mínimo creciendo al 27 %
+    growthRaw = revenueCagr;
+    growthNormalized = round1(clamp(revenueCagr ?? CYCLICAL_SPIN_GROWTH, 0, CYCLICAL_SPIN_GROWTH));
+    growthRule = "cyclical";
+  } else if (kind === "cyclical" && revenueCagr !== null) {
     // Cíclica: el último año dice en qué punto del ciclo está, no a qué ritmo crece
     growthRaw = revenueCagr;
     growthNormalized = round1(clamp(revenueCagr, 0, 5));
@@ -774,7 +808,7 @@ export function calibrateModel(annualData: any[], quarterlyData: any[], quote: a
   if (missing.includes("da")) notes.push("da_missing");
 
   return {
-    kind, missing, notes, revenueCagr, cagrYears: Math.max(0, a.length - 1), latestYoY, latestQuarterYoY, growthRaw, growthNormalized, growthRule,
+    kind, missing, notes, revenueCagr, cagrYears: Math.max(0, years.length - 1), spunOff: comparable !== undefined, latestYoY, latestQuarterYoY, growthRaw, growthNormalized, growthRule,
     grossMargin, opMargin, opMarginStart, opMarginHist, opMarginTarget, daPct, daTarget, acquiredAmortPct, capexPct, capexHistAvg, capexTarget, nwcPct,
     taxRate, taxYears: taxRows.length, costOfDebt, interestRate, payoutRatio, sbcPct, roic,
     beta, betaAdjusted, riskFreeRate: rf, equityRiskPremium: erp,
