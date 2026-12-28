@@ -113,6 +113,8 @@ function peersOf(symbol: string, metric: "forward_pe" | "ev_ebitda", isBank: boo
 }
 
 const sum4 = (q: any[], k: string): number | null => {
+  // Cuatro trimestres seguidos: si falta uno en medio, no son 12 meses
+  if (q[0]?.date && q[3]?.date && Math.abs((Date.parse(q[0].date) - Date.parse(q[3].date)) / 864e5 - 275) > 35) return null;
   const v = q.slice(0, 4).map((p) => num(p?.[k]));
   return v.length === 4 && v.every((x) => x !== null) ? (v as number[]).reduce((s, x) => s + x, 0) : null;
 };

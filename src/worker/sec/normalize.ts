@@ -335,6 +335,8 @@ export interface NormalizeOptions {
 
 /** Pagos en negativo, sea cual sea el signo con que los publica la empresa (salvo una cifra neta de ventas, que puede ser entrada). */
 const signed = (c: ConceptDef, val: number, tag?: string) => (c.sign !== -1 ? val : tag === OWN_CAPEX_TAG ? -val : -Math.abs(val));
+/** Trimestre más largo: 17 semanas (Kroger, Costco) o los cuatro meses de un cambio de ejercicio (FedEx 2026). */
+const MAX_QUARTER = 125;
 /** Diferencia que cuenta como cambio de perímetro o reclasificación, y no como redondeo o ajuste menor. */
 const RESTATED = 0.03;
 const differs = (a: number, b: number) => Math.abs(a - b) > RESTATED * Math.max(Math.abs(a), Math.abs(b));
@@ -675,6 +677,13 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
       const y = annual.find((a) => a.date === fy.end);
       grossFromCost = !!y?.derived.includes("grossProfit");
     }
+    const quarterStart = (qEnd: string): string | undefined => {
+      for (const key of ["totalRevenue", "netIncome"]) for (const { at } of published.get(key)!) for (const k of at.keys()) {
+        const [a, b] = k.split("|"), d = b === qEnd ? days(a, b) : 0;
+        if (d >= 80 && d <= 100) return a;
+      }
+      return undefined;
+    };
     const aligned = new Map<string, (number | undefined)[]>();
     for (const c of CONCEPTS) {
       if (c.kind !== "duration") continue;
@@ -682,7 +691,16 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
       if (v) aligned.set(c.key, v);
     }
     ends.forEach((qEnd, qi) => {
-      const qStart = prevEnd ? nextDay(prevEnd) : fy.start;
+      let qStart = prevEnd ? nextDay(prevEnd) : fy.start;
+      // Falta algún trimestre anterior (el primer año en bolsa, un informe sin cargar en la SEC): lo que va del último
+      // cierre a este no es un trimestre. Se usan los 3 meses que publica la empresa (el comparativo del año siguiente);
+      // sin ellos no hay trimestre (Shopify: las ventas de todo 2023 salían como su T4)
+      if (days(qStart, qEnd) > MAX_QUARTER) {
+        const s = quarterStart(qEnd);
+        if (!s) { qVals.push({}); prevEnd = qEnd; return; }
+        qStart = s;
+        prevEnd = new Date(t(s) - DAY).toISOString().slice(0, 10);
+      }
       const isQ4 = qEnd === fy.end;
       const directs = new Map<string, Picked>(); // cifras publicadas del trimestre (no calculadas)
       const p: SecPeriod = { date: qEnd, startDate: qStart, periodType: "quarterly", fiscalYear, fiscalQuarter: qi + 1, form: "", filed: "", accn: "", source: "sec", derived: [] };
@@ -771,7 +789,7 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
           p[c.key] = signed(c, v, cum.tag);
           p.derived.push(c.key);
           track(p, cum);
-        } else if (qVals.length === qi) {
+        } else if (qi && qVals.length === qi) {
           // sin acumulado previo: suma de los trimestres anteriores ya calculados
           const prevSum = qVals.reduce((s, q) => s + (typeof q[c.key] === "number" ? (c.sign === -1 ? Math.abs(q[c.key]) : q[c.key]) : NaN), 0);
           if (Number.isFinite(prevSum)) {
