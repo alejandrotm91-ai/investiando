@@ -70,7 +70,7 @@ function ttm(qDesc: any[], key: string): number | null {
   if (qDesc.length < 4) return null;
   const w = qDesc.slice(0, 4);
   const span = (new Date(w[0].date).getTime() - new Date(w[3].date).getTime()) / DAY;
-  if (span < 250 || span > 300) return null;
+  if (span < 250 || span > 310) return null;
   const vals = w.map((q) => num(q[key]));
   return vals.every((v) => v !== null) ? (vals as number[]).reduce((a, b) => a + b, 0) : null;
 }

@@ -127,7 +127,7 @@ export function computeDipBase(input: {
   for (let i = 3; i < quarterly.length; i++) {
     const qs = quarterly.slice(i - 3, i + 1);
     const span = (ts(qs[3].date) - ts(qs[0].date)) / DAY;
-    if (span < 250 || span > 300) continue;
+    if (span < 250 || span > 310) continue;
     ttm.push({
       from: publicFrom(qs[3], 45), end: ts(qs[3].date), kind: "Q",
       eps: sum4(qs, "dilutedEPS"), rev: sum4(qs, "totalRevenue"), fcf: sum4(qs, "freeCashFlow"), ocf: sum4(qs, "operatingCashFlow"),

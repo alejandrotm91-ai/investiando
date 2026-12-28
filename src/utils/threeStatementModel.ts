@@ -482,7 +482,7 @@ export function buildTTMStatementPeriod(quarterlyData: any[], annualData: any[])
   const last4 = q.slice(0, 4);
   // Los 4 trimestres deben ser consecutivos (aprox. 1 año entre el primero y el último).
   const span = time(last4[0].date) - time(last4[3].date);
-  if (span > 300 * DAY || span < 240 * DAY) return null;
+  if (span > 310 * DAY || span < 240 * DAY) return null;
   if (a[0] && time(q[0].date) <= time(a[0].date) + 20 * DAY) return null;
 
   const sum = (k: string, abs = false) =>

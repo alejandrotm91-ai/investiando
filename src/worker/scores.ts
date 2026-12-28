@@ -30,7 +30,7 @@ const obj = FIELDS.map((f) => `'${f}', json_extract(value, '$.${f}')`).join(", "
 const SQL = `SELECT ticker, in_universe AS u,
   (SELECT json_group_array(json_object(${obj})) FROM json_each(annual)) AS a,
   (SELECT json_group_array(json_object(${obj})) FROM json_each(quarterly) WHERE CAST(key AS INTEGER) < 8) AS q
-  FROM sec_companies WHERE quarterly IS NOT NULL AND annual IS NOT NULL`;
+  FROM sec_companies WHERE quarterly IS NOT NULL AND annual IS NOT NULL AND annual <> '[]'`;
 
 let cache: { rows: BenchmarkRow[]; asOf: string; at: number } | null = null;
 let inflight: Promise<void> | null = null;

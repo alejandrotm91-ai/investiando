@@ -1895,7 +1895,7 @@ export function registerLegacyRoutes(app: LegacyApp) {
           const w = qs.slice(i - 3, i + 1);
           const span = (new Date(w[3].date).getTime() - new Date(w[0].date).getTime()) / DAY;
           const vals = w.map(epsOf);
-          if (span < 250 || span > 300 || vals.some((v) => v === null)) continue;
+          if (span < 250 || span > 310 || vals.some((v) => v === null)) continue;
           ttm.push({ from: publicFrom(w[3], 45), eps: (vals as number[]).reduce((a, b) => a + b, 0) });
         }
         // Sin trimestres suficientes, los ejercicios anuales
@@ -2032,7 +2032,7 @@ export function registerLegacyRoutes(app: LegacyApp) {
         const qs = quarterly.slice(i - 3, i + 1);
         // 4 trimestres seguidos (~1 año entre el primero y el último)
         const span = (new Date(qs[3].date).getTime() - new Date(qs[0].date).getTime()) / DAY;
-        if (span < 250 || span > 300) continue;
+        if (span < 250 || span > 310) continue;
         const end = new Date(qs[3].date).getTime();
         ttm.push({ from: publicFrom(qs[3], 45), end, kind: "Q", eps: sum4(qs, "dilutedEPS"), rev: sum4(qs, "totalRevenue"), fcf: sum4(qs, "freeCashFlow"), ocf: sum4(qs, "operatingCashFlow"), ebitda: sum4(qs, "EBITDA"), ...pick(qs[3]) });
       }
