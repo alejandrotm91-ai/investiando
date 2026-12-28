@@ -1,6 +1,7 @@
 import React from "react";
 import type { Position } from "../../types";
 import { CompanyLogo } from "../HoldingsTable";
+import Popover from "../desktop/Popover";
 import { money, pct, toneOf, type Lang } from "./Lists";
 
 /** Cabecera del Resumen (teléfono y ordenador): el valor en grande, el día, las cifras clave y qué mueve hoy la cartera. */
@@ -23,7 +24,6 @@ export default function PortfolioHero({
   const stats: [string, string, string?][] = [
     [es ? "Dividendos/año" : "Dividends/yr", money(dividends)],
     [es ? "Efectivo" : "Cash", money(cash), value > 0 && cash > 0 ? `${((cash / value) * 100).toFixed(0)}%` : undefined],
-    ...(margin > 0 ? [[es ? "Margen" : "Margin", money(margin), marginMonthly > 0 ? `≈ ${money(marginMonthly)}/${es ? "mes" : "mo"}` : undefined] as [string, string, string?]] : []),
   ];
   return (
     <section className="hero" id="portfolio-hero">
@@ -53,6 +53,18 @@ export default function PortfolioHero({
             <dd>{v}{note && <em className="hero-note">{note}</em>}</dd>
           </div>
         ))}
+        {margin > 0 && (
+          <div>
+            <dt>{es ? "Margen" : "Margin"}</dt>
+            <dd>
+              {marginMonthly > 0 ? (
+                <Popover label={es ? `Margen ${money(margin)}: ver el pago mensual` : `Margin ${money(margin)}: see the monthly payment`} trigger={money(margin)} triggerClass="hero-more" align="end" width={220}>
+                  {() => <p className="hero-pop">{es ? "Pago mensual estimado (solo intereses)" : "Estimated monthly payment (interest only)"}<b>≈ {money(marginMonthly)}</b></p>}
+                </Popover>
+              ) : money(margin)}
+            </dd>
+          </div>
+        )}
       </dl>
       {movers.length > 0 && (
         <>

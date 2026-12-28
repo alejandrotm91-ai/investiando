@@ -152,6 +152,8 @@ button[aria-selected="true"] > .dk-cmd-go { opacity: 1; }
   .hero-movers { grid-column: 1 / -1; margin: 0; padding: 0; gap: 10px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(118px, 1fr); }
   .hero-movers button { width: auto; border-radius: 14px; }
 }
+/* Sin sitio para todo en una fila: las cifras clave bajan a la segunda */
+@media (min-width: 768px) and (max-width: 1359px) { .hero { grid-template-columns: minmax(0, 1fr); row-gap: 18px; } .hero-day-head { margin-top: 8px; } }
 @media (hover: hover) and (pointer: fine) and (min-width: 768px) { .hero-movers button { transition: transform 120ms var(--m-press), border-color 120ms ease; } .hero-movers button:hover { border-color: color-mix(in srgb, var(--m-soft) 45%, var(--m-line)); } }
 
 /* tableta: el valor de la cartera, lo primero también */
