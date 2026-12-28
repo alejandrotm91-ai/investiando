@@ -42,6 +42,7 @@ export interface SecPeriod {
   accn: string;
   source: "sec";
   derived: string[]; // campos calculados (T4 o trimestre desde acumulados)
+  estimated?: string[]; // campos llevados al perímetro de hoy tras una separación (samePerimeter)
   /**
    * Fecha del informe del que sale cada BPA y número de acciones. adjustForSplits (merge.ts) ajusta
    * cada cifra por los splits posteriores a su propio informe: Apple rehízo el BPA del T3 2019 tras el
@@ -71,6 +72,15 @@ interface ConceptDef {
 // Capex con etiqueta propia de la empresa (nvda:, cop:…): companyfacts no la trae y capex.ts la
 // lee de cada informe y la guarda bajo este nombre
 export const EXT_CAPEX_TAG = "ExtensionCapitalExpenditure";
+
+// La de las empresas que nunca lo dan con una etiqueta estándar (NextEra, Phillips 66, Cigna…; OWN_CAPEX en capex.ts)
+export const OWN_CAPEX_TAG = "OwnCapitalExpenditure";
+// Inversión de la nota de segmentos: solo donde coincide con la del flujo de caja en otros periodos (Valero, Freeport y
+// Delta dejaron de etiquetar la suya con una estándar)
+const SEGMENT_CAPEX_TAG = "SegmentExpenditureAdditionToLongLivedAssets";
+
+// Compras menos ventas de activos: si es negativa (ConocoPhillips 2022, McDonald's) son ventas, no inversión
+const NET_CAPEX_TAG = "PaymentsForProceedsFromProductiveAssets";
 
 // Conceptos y etiquetas alternativas, por prioridad.
 const CONCEPTS: ConceptDef[] = [
@@ -109,7 +119,9 @@ const CONCEPTS: ConceptDef[] = [
 
   // Flujo de caja
   { key: "operatingCashFlow", kind: "duration", tags: ["NetCashProvidedByUsedInOperatingActivities", "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"] },
-  { key: "capitalExpenditure", kind: "duration", sign: -1, tags: ["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets", "PaymentsForCapitalImprovements", "PaymentsToAcquireOtherPropertyPlantAndEquipment", "PaymentsToAcquireOtherProductiveAssets", EXT_CAPEX_TAG, "PaymentsForProceedsFromProductiveAssets"] },
+  { key: "capitalExpenditure", kind: "duration", sign: -1, tags: [OWN_CAPEX_TAG, "PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets", "PaymentsForCapitalImprovements", "PaymentsToAcquireOtherPropertyPlantAndEquipment", "PaymentsToAcquireOtherProductiveAssets", EXT_CAPEX_TAG, SEGMENT_CAPEX_TAG, "PaymentsForConstructionInProcess", "PaymentsToAcquireMachineryAndEquipment", NET_CAPEX_TAG] },
+  // Pozos de petróleo y gas (EOG, Diamondback, Antero): su inversión va aquí y la etiqueta normal solo trae el resto; finish() los suma
+  { key: "oilGasCapex", kind: "duration", sign: -1, tags: ["PaymentsToAcquireOilAndGasPropertyAndEquipment", "PaymentsToExploreAndDevelopOilAndGasProperties"] },
   // Software desarrollado o comprado (Mastercard…) y compras de intangibles (software de ADP,
   // activos de programas de RTX, espectro de T-Mobile): inversión recurrente, entra en capex como
   // hace Yahoo. No entran las adquisiciones de empresas ni los equipos para arrendar (CAT, DE).
@@ -159,17 +171,34 @@ const CONCEPTS: ConceptDef[] = [
 ];
 
 const DAY = 86400000;
-const t = (d: string) => Date.parse(d + "T00:00:00Z");
+// Las mismas ~300 fechas se leen miles de veces por empresa: se guardan (CPU de Cloudflare)
+const times = new Map<string, number>(), nextDays = new Map<string, string>();
+const t = (d: string): number => {
+  let v = times.get(d);
+  if (v === undefined) {
+    if (times.size > 5000) times.clear();
+    times.set(d, (v = Date.parse(d + "T00:00:00Z")));
+  }
+  return v;
+};
 const days = (a: string, b: string) => Math.round((t(b) - t(a)) / DAY);
-const nextDay = (d: string) => new Date(t(d) + DAY).toISOString().slice(0, 10);
+const nextDay = (d: string): string => {
+  let v = nextDays.get(d);
+  if (v === undefined) {
+    if (nextDays.size > 5000) nextDays.clear();
+    nextDays.set(d, (v = new Date(t(d) + DAY).toISOString().slice(0, 10)));
+  }
+  return v;
+};
 const ALLOWED = new Set(["10-K", "10-K/A", "10-Q", "10-Q/A", "10-KT", "10-KT/A"]);
 
-interface Picked { val: number; filed: string; form: string; accn: string; tag?: string; alts?: number[] }
+interface Pub { val: number; filed: string; accn: string }
+interface Picked extends Pub { form: string; tag?: string; alts?: number[]; pubs?: Pub[] /* todas las veces que se publicó, por fecha */ }
 
 /** Último valor presentado para cada (inicio, fin) o (fin) de una etiqueta. */
-function indexTag(facts: SecFact[] | undefined, instant: boolean): Map<string, Picked> {
+function indexTag(facts: SecFact[] | undefined, instant: boolean, tag: string): Map<string, Picked> {
   const m = new Map<string, Picked>();
-  const wrong = instant ? undefined : quarterAsYear(facts);
+  const wrong = instant ? undefined : wrongPeriod(facts);
   for (const f of facts || []) {
     if (wrong?.has(f)) continue;
     if (!ALLOWED.has(f.form) || typeof f.val !== "number") continue;
@@ -179,24 +208,64 @@ function indexTag(facts: SecFact[] | undefined, instant: boolean): Map<string, P
     // todas las cifras distintas publicadas para el periodo (fixPerShareScale elige entre ellas)
     const alts = prev?.alts ?? [];
     if (!alts.includes(f.val)) alts.push(f.val);
-    if (!prev || f.filed > prev.filed) m.set(k, { val: f.val, filed: f.filed, form: f.form, accn: f.accn, alts });
+    const pubs = prev?.pubs ?? [];
+    if (!instant) pubs.push({ val: f.val, filed: f.filed, accn: f.accn });
+    if (!prev || f.filed > prev.filed) m.set(k, { val: f.val, filed: f.filed, form: f.form, accn: f.accn, tag, alts, pubs });
     else prev.alts = alts;
   }
   return m;
 }
 
 /**
- * Cifras de un trimestre que un 10-Q etiqueta por error con las fechas del ejercicio entero: Comfort Systems puso en
- * el del T1 2026 los 1.831 M$ del T1 2025 como ventas de todo 2025 (9.102 M$ en su 10-K), y mandaba por ser posterior.
- * Son las que repiten la cifra de un trimestre del mismo informe y contradicen al 10-K de ese ejercicio.
+ * Cifras con las fechas equivocadas en el propio informe. En los dos casos el mismo informe da la misma cifra para un
+ * trimestre y para un ejercicio, y otra cifra publicada lo desmiente:
+ *  - La de un trimestre como si fuera del ejercicio: Comfort Systems, en su 10-Q del T1 2026, los 1.831 M$ del T1 2025
+ *    como ventas de todo 2025 (9.102 M$ en su 10-K).
+ *  - La del ejercicio como si fuera de un trimestre: L3Harris 2025, 2.110 M$ de beneficio operativo de todo el año en el
+ *    T4; Henry Schein, las ventas de 2019 en su T3. Se desmiente si los demás trimestres del ejercicio no son casi cero.
  */
-function quarterAsYear(facts: SecFact[] | undefined): Set<SecFact> | undefined {
-  const len = (f: SecFact) => (f.start ? days(f.start, f.end) : 0);
-  const years = (facts || []).filter((f) => f.val && f.form?.startsWith("10-Q") && len(f) >= 340 && len(f) <= 380);
-  if (!years.length) return undefined;
-  return new Set(years.filter((y) =>
-    facts!.some((f) => f.accn === y.accn && f.val === y.val && len(f) > 0 && len(f) <= 100)
-    && facts!.some((f) => f.form?.startsWith("10-K") && f.start === y.start && f.end === y.end && f.val !== y.val)));
+function wrongPeriod(facts: SecFact[] | undefined): Set<SecFact> | undefined {
+  const len = (f: SecFact) => days(f.start!, f.end);
+  const years: SecFact[] = [], quarters: SecFact[] = [];
+  const out = new Set<SecFact>();
+  for (const f of facts || []) {
+    if (!f.start || !f.val || !f.form?.startsWith("10-")) continue;
+    const d = len(f);
+    if (d >= 340 && d <= 380) years.push(f);
+    else if (d >= 80 && d <= 100) quarters.push(f);
+  }
+  // La cifra de un trimestre con las fechas de otro: Eagle Materials repitió en su 10-Q de julio de 2024 el beneficio de
+  // ese trimestre (133,8 M$) con las fechas de dos años antes (105,0 M$); Equinix, las ventas del T1 2025 en el T1 2023.
+  // Señal: una reexpresión que es, dólar a dólar, la cifra de otro trimestre
+  const periods = new Map<string, SecFact[]>(), valued = new Map<number, Set<string>>();
+  for (const q of quarters) {
+    const k = `${q.start}|${q.end}`, l = periods.get(k), set = valued.get(q.val);
+    if (l) l.push(q); else periods.set(k, [q]);
+    if (set) set.add(q.end); else valued.set(q.val, new Set([q.end]));
+  }
+  for (const l of periods.values()) {
+    if (l.length < 2) continue;
+    const first = l.reduce((a, b) => (b.filed < a.filed ? b : a));
+    for (const f of l) if (f.filed > first.filed && differs(f.val, first.val) && valued.get(f.val)!.size > 1 && String(Math.abs(f.val)).replace(/0+$/, "").length >= 5) out.add(f);
+  }
+  if (!years.length || !quarters.length) return out.size ? out : undefined;
+  const byKey = new Map<string, SecFact[]>();
+  for (const q of quarters) {
+    const k = `${q.accn}|${q.val}`, l = byKey.get(k);
+    if (l) l.push(q); else byKey.set(k, [q]);
+  }
+  for (const y of years) {
+    const same = byKey.get(`${y.accn}|${y.val}`);
+    if (!same) continue;
+    if (y.form.startsWith("10-Q") && years.some((f) => f.form.startsWith("10-K") && f.start === y.start && f.end === y.end && f.val !== y.val)) { out.add(y); continue; }
+    for (const q of same) {
+      if (q.start! < y.start! || q.end > y.end) continue;
+      const others = new Map<string, number>();
+      for (const f of quarters) if (f.start! >= y.start! && f.end <= y.end && f.end !== q.end) others.set(f.end, Math.abs(f.val));
+      if ([...others.values()].reduce((a, b) => a + b, 0) > Math.abs(y.val) * 0.1) out.add(q);
+    }
+  }
+  return out.size ? out : undefined;
 }
 
 /** Guarda en el periodo (sin enumerar) las cifras publicadas de un BPA, para fixPerShareScale. */
@@ -264,6 +333,100 @@ export interface NormalizeOptions {
   quarters?: number; // trimestres a devolver (por defecto 14)
 }
 
+/** Pagos en negativo, sea cual sea el signo con que los publica la empresa (salvo una cifra neta de ventas, que puede ser entrada). */
+const signed = (c: ConceptDef, val: number, tag?: string) => (c.sign !== -1 ? val : tag === OWN_CAPEX_TAG ? -val : -Math.abs(val));
+/** Diferencia que cuenta como cambio de perímetro o reclasificación, y no como redondeo o ajuste menor. */
+const RESTATED = 0.03;
+const differs = (a: number, b: number) => Math.abs(a - b) > RESTATED * Math.max(Math.abs(a), Math.abs(b));
+const lastBefore = (x: Picked | undefined, date: string): Pub | undefined =>
+  x?.pubs?.reduce<Pub | undefined>((m, k) => (k.filed < date && (!m || k.filed >= m.filed) ? k : m), undefined);
+const firstFrom = (x: Picked | undefined, date: string): Pub | undefined =>
+  x?.pubs?.reduce<Pub | undefined>((m, k) => (k.filed >= date && (!m || k.filed < m.filed) ? k : m), undefined);
+/** Reparte `total` entre unos trimestres con sus proporciones; si el cambio es enorme o de signo, por igual. */
+function spread(vals: number[], total: number): number[] {
+  const sum = vals.reduce((a, b) => a + b, 0), k = total / sum;
+  return k > 0.05 && k < 4 ? vals.map((v) => v * k) : vals.map((v) => v + (total - sum) / vals.length);
+}
+
+/**
+ * Trimestres de un ejercicio con el mismo perímetro. Al separarse de parte del negocio, la empresa solo rehace en cada
+ * informe el último trimestre y el acumulado; los trimestres anteriores siguen con el negocio que ya no tiene y el T4
+ * (año − 9 meses) resta cifras de dos empresas distintas: S&P Global (Mobility) daba 5.219 M$ en el T4 2025, con
+ * 3.916 M$ publicados; Honeywell sumaba en 12 meses dos trimestres con Aerospace y otros sin ella.
+ *  - T1-T2: lo que queda del acumulado rehecho al quitar su último trimestre (cifra exacta), repartido entre los
+ *    anteriores en proporción a lo que publicaron. Sin dato del trimestre (flujo de caja), con la proporción en que el
+ *    mismo informe rehízo el acumulado del año anterior (`ratios`).
+ *  - T4: el ejercicio y los nueve meses del mismo momento. Si los 9 meses se rehicieron después, ese T4 se lleva al
+ *    perímetro nuevo con la proporción de los 9 meses (estimación hasta que el 10-K siguiente lo publique).
+ * Devuelve solo los trimestres que cambian.
+ */
+function samePerimeter(
+  get: (start: string, end: string) => Picked | undefined, fyStart: string, ends: string[], hasQ4: boolean,
+  ratios: Map<string, number>, key: string,
+): (number | undefined)[] | undefined {
+  const n = Math.min(3, hasQ4 ? ends.length - 1 : ends.length);
+  if (n < 2) return undefined;
+  const cum = ends.slice(0, n).map((e) => get(fyStart, e));
+  const q = ends.slice(0, n).map((e, i) => (i ? get(nextDay(ends[i - 1]), e) : cum[0]));
+  const v = q.map((x, i) => x?.val ?? (i && cum[i] && cum[i - 1] ? cum[i]!.val - cum[i - 1]!.val : cum[i]?.val));
+  if (v.some((x) => x === undefined)) return undefined;
+  const now = v as number[], before = [...now];
+  const total = (upTo: number) => now.slice(0, upTo).reduce((a, b) => a + b, 0);
+  for (let j = 1; j < n; j++) {
+    const c = cum[j], prev = cum[j - 1], d = q[j];
+    if (!c) continue;
+    // En qué proporción rehízo este informe el acumulado, descontando lo que ya estaba rehecho en el acumulado
+    // anterior (para el año siguiente y para lo que no trae cifra del trimestre)
+    const old = lastBefore(c, c.filed), prevOld = lastBefore(prev, prev?.filed ?? "");
+    if (old && old.val && differs(old.val, c.val)) {
+      const k = c.val / old.val / (prev && prevOld && prevOld.val && prev.val ? prev.val / prevOld.val : 1);
+      if (differs(k, 1)) ratios.set(`${key}|${j}|${c.accn}`, k);
+    }
+    if (d) {
+      const rest = c.val - d.val;
+      if (d.tag === c.tag && d.accn === c.accn && q.slice(0, j).every((x) => x && x.tag === c.tag && x.filed < c.filed) && differs(rest, total(j)))
+        // Una cifra positiva que se multiplica por más de 4 es un error de etiquetado (intereses de Bloom Energy 2023)
+        if (!(total(j) > 0 && rest > 4 * total(j) && now.slice(0, j).every((x) => x > 0))) spread(now.slice(0, j), rest).forEach((x, i) => { now[i] = x; });
+    } else if (prev && prev.filed < c.filed && ratios.has(`totalRevenue|${j}|${c.accn}`)) {
+      const k = ratios.get(`${key}|${j}|${c.accn}`);
+      if (k !== undefined && k > 0.05 && k < 4) {
+        const rest = prev.val * k;
+        spread(now.slice(0, j), rest).forEach((x, i) => { now[i] = x; });
+        now[j] = c.val - rest;
+      }
+    }
+  }
+  let q4: number | undefined;
+  const c3 = cum[2], fy = hasQ4 && n === 3 ? get(fyStart, ends[3]) : undefined;
+  if (c3 && fy && fy.tag === c3.tag) {
+    const direct = get(nextDay(ends[2]), ends[3]);
+    const then = firstFrom(fy, c3.filed); // el ejercicio publicado a la vez que esos 9 meses, o justo después
+    if (then) {
+      if (!direct && then.val * fy.val > 0 && differs(then.val, fy.val)) q4 = then.val - c3.val;
+    } else {
+      // Los 9 meses son posteriores al último 10-K: se resta lo que valían en el perímetro de ese 10-K. Es lo
+      // publicado antes de él, llevado con la proporción en que se rehicieron los trimestres (o acumulados) que
+      // siguieron: Honeywell separó Solstice justo antes del 10-K de 2025 y Aerospace después
+      const upTo = c3.pubs!.reduce<Pub | undefined>((m, k) => (k.filed <= fy.filed && (!m || k.filed >= m.filed) ? k : m), undefined);
+      const amended = lastBefore(fy, fy.filed); // 10-K/A con el año ya rehecho: vale con los 9 meses de hoy (BKV)
+      if (upTo && differs(upTo.val, c3.val) && !(amended && differs(amended.val, fy.val))) {
+        const parts = q.every((x) => x) ? q : cum.slice(0, 3);
+        const known = parts.map((x) => ({ a: x!.pubs!.reduce<Pub | undefined>((m, k) => (k.filed > fy.filed && k.filed < c3.filed && (!m || k.filed >= m.filed) ? k : m), undefined)?.val, b: lastBefore(x, fy.filed)?.val })).filter((x) => x.a !== undefined && x.b);
+        let kA = known.length ? known.reduce((m, x) => m + x.a!, 0) / known.reduce((m, x) => m + x.b!, 0) : 1;
+        if (!(kA > 0.05 && kA < 4) || !differs(kA, 1)) kA = 1;
+        const nine = upTo.val * kA;
+        // Solo se escala si cambió el negocio (ventas rehechas); una simple reclasificación no toca el T4
+        const own = direct ? direct.val : fy.val - nine, k = c3.val / nine;
+        if (key === "totalRevenue" && differs(k, 1)) ratios.set(`perimeter|${fyStart}`, k);
+        q4 = k > 0.05 && k < 4 && ratios.has(`perimeter|${fyStart}`) ? own * k : own;
+      }
+    }
+  }
+  const out: (number | undefined)[] = now.map((x, i) => (differs(x, before[i]) ? x : undefined));
+  out[3] = q4;
+  return out.some((x) => x !== undefined) ? out : undefined;
+}
+
 /**
  * Empresas cuyo total de ingresos es la etiqueta general (Revenues) aunque otra sea mayor: Mastercard
  * etiqueta en RevenueFromContract… los ingresos brutos antes de incentivos a clientes (2018-2022) y en
@@ -280,6 +443,8 @@ const NET_REVENUE_CIKS = new Set([1141391, 107263]);
  */
 const CONTRACT_REVENUE_CIKS = new Set([1060391]);
 
+const COST = CONCEPTS.find((c) => c.key === "costOfRevenue")!;
+
 export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions = {}): { annual: SecPeriod[]; quarterly: SecPeriod[] } {
   const netRevenue = NET_REVENUE_CIKS.has(Number((cf as any).cik));
   const contractRevenue = CONTRACT_REVENUE_CIKS.has(Number((cf as any).cik));
@@ -294,34 +459,65 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
   for (const c of CONCEPTS) {
     for (const tag of c.tags) {
       const key = `${c.kind}:${tag}`;
-      if (!idx.has(key)) idx.set(key, indexTag(unitFacts(cf, tag, c.kind), c.kind === "instant"));
+      if (!idx.has(key)) idx.set(key, indexTag(unitFacts(cf, tag, c.kind), c.kind === "instant", tag));
     }
   }
   // `preferTag`: en los conceptos con pick "max" (ingresos), la etiqueta que usó el ejercicio. Los
   // trimestres usan la misma si la tienen, para que el T4 (año − 9 meses) cuadre: Mastercard da los
   // ingresos netos en Revenues y los brutos antes de incentivos en RevenueFromContract…, y el máximo
   // tomaba los brutos en los trimestres de 2022 (T4 negativo).
+  const published = new Map(CONCEPTS.map((c) => [c.key, c.tags.map((tag) => ({ tag, at: idx.get(`${c.kind}:${tag}`)! })).filter((x) => x.at.size)] as const));
   const getDur = (c: ConceptDef, start: string, end: string, preferTag?: string): Picked | undefined => {
     if (c.pick === "max" && netRevenue) preferTag = c.tags[0];
     if (c.pick === "max" && contractRevenue) preferTag = "RevenueFromContractWithCustomerExcludingAssessedTax";
-    if (c.pick === "max" && preferTag) {
-      const v = idx.get(`${c.kind}:${preferTag}`)?.get(`${start}|${end}`);
-      if (v) return { ...v, tag: preferTag };
+    const tags = published.get(c.key)!, k = `${start}|${end}`;
+    if (preferTag) {
+      for (const x of tags) if (x.tag === preferTag) { const v = x.at.get(k); if (v) return v; }
     }
     if (c.pick === "max") {
       let best: Picked | undefined;
-      for (const tag of c.tags) {
+      for (const { tag, at } of tags) {
         if (c.maxExclude?.includes(tag)) continue;
-        const v = idx.get(`${c.kind}:${tag}`)!.get(`${start}|${end}`);
-        if (v && (!best || v.val > best.val)) best = { ...v, tag };
+        const v = at.get(k);
+        if (v && (!best || v.val > best.val)) best = v;
       }
       if (best) return best;
     }
-    for (const tag of c.tags) {
-      const v = idx.get(`${c.kind}:${tag}`)!.get(`${start}|${end}`);
-      if (v) return v;
+    for (const { tag, at } of tags) {
+      const v = at.get(k);
+      if (v && (c.key !== "capitalExpenditure" || !partialCapex(tag, v.val))) return v;
     }
     return undefined;
+  };
+  // Etiquetas que en el ejercicio anterior eran solo una parte del capex. Si la empresa deja de usar la principal (Delta,
+  // en el T2 2026), esa parte no la sustituye: el dato falta y capex.ts lo lee del informe
+  let grossFromCost = false; // último ejercicio completo: beneficio bruto calculado, no publicado
+  let capexParts = new Set<string>();
+  // Con capex propio, las demás etiquetas son solo una parte: no se mezclan (Hertz)
+  const ownCapex = idx.get(`duration:${OWN_CAPEX_TAG}`)!.size > 0;
+  const partialCapex = (tag: string, val: number) =>
+    (tag === NET_CAPEX_TAG && val < 0) || tag === SEGMENT_CAPEX_TAG || capexParts.has(tag) || (ownCapex && tag !== OWN_CAPEX_TAG);
+  const segmentCapexOk = (() => {
+    const seg = idx.get(`duration:${SEGMENT_CAPEX_TAG}`)!;
+    let same = 0, other = 0;
+    for (const [k, v] of seg) for (const tag of ["PaymentsToAcquirePropertyPlantAndEquipment", "PaymentsToAcquireProductiveAssets"]) {
+      const x = idx.get(`duration:${tag}`)!.get(k);
+      if (x) { if (Math.abs(x.val - v.val) <= 0.02 * Math.abs(x.val)) same++; else other++; }
+    }
+    return same >= 4 && other <= same / 4;
+  })();
+  /**
+   * Etiqueta de capex de un ejercicio: la primera de la lista, salvo que sea una parte pequeña y otra etiqueta traiga la
+   * inversión de verdad (AEP: 399 M$ en la primera y 7.631 M$ en obras en curso; EOG: 479 M$ frente a 6.115 M$ en pozos).
+   */
+  const capexTag = (c: ConceptDef, start: string, end: string): string | undefined => {
+    const k = `${start}|${end}`;
+    const all = published.get(c.key)!.filter(({ tag }) => tag !== NET_CAPEX_TAG && !capexParts.has(tag)).map(({ tag, at }) => ({ tag, v: Math.abs(at.get(k)?.val ?? 0) })).filter((x) => x.v > 0);
+    if (all.length > 1 && all.some((x) => x.tag === SEGMENT_CAPEX_TAG)) all.splice(all.findIndex((x) => x.tag === SEGMENT_CAPEX_TAG), 1);
+    if (!all.length || (all[0].tag === SEGMENT_CAPEX_TAG && !segmentCapexOk)) return undefined;
+    if (ownCapex) return all[0].tag === OWN_CAPEX_TAG ? OWN_CAPEX_TAG : undefined;
+    const top = all.reduce((a, b) => (b.v > a.v ? b : a));
+    return top.v > all[0].v * (all[0].tag === "PaymentsToAcquirePropertyPlantAndEquipment" ? 20 : top.tag === "PaymentsForConstructionInProcess" && all[0].tag !== "PaymentsForCapitalImprovements" ? 1 : 4) ? top.tag : all[0].tag;
   };
   const getInst = (c: ConceptDef, end: string): Picked | undefined => {
     for (const tag of c.tags) {
@@ -341,7 +537,7 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
       const v = m.get(`${start}|${end}`);
       if (v === undefined) continue;
       if (revConcept.maxExclude?.includes(tag)) fallback ??= v;
-      else if (best === undefined || v.val > best.val) best = v;
+      else if (best === undefined || v.filed < best.filed || (v.filed === best.filed && v.val > best.val)) best = v;
     }
     return best ?? fallback;
   };
@@ -362,6 +558,7 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
 
   const annual: SecPeriod[] = [];
   const quarterly: SecPeriod[] = [];
+  const ratios = new Map<string, number>();
 
   /** Trimestres de un concepto en un ejercicio (directo o diferencia de acumulados), con o sin etiqueta preferida. */
   const quarterVals = (c: ConceptDef, fy: FiscalYear, ends: string[], pref?: string): (number | undefined)[] => {
@@ -389,6 +586,26 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
       const complete = fys.indexOf(fy) < fys.length - 1 || getDur(CONCEPTS[0], fy.start, fy.end) !== undefined;
       const ends = [...fy.quarterEnds, ...(complete ? [fy.end] : [])];
       for (const c of CONCEPTS) {
+        if (c.kind === "duration" && c.pick !== "max" && c.tags.length > 1) {
+          // Los trimestres, con la misma etiqueta que el ejercicio: si no, el T4 (año − 9 meses) resta cosas distintas
+          if (c.key === "capitalExpenditure") {
+            capexParts = new Set();
+            const before = fys[fys.indexOf(fy) - 1], main = lastFyTag.get(c.key);
+            const at = (tag: string, k: string) => Math.abs(idx.get(`${c.kind}:${tag}`)?.get(k)?.val ?? 0);
+            if (before && main && !at(main, `${fy.start}|${ends[ends.length - 1]}`)) {
+              // Los trimestres de este año con la principal dicen si la otra sigue siendo una parte (en GE, 2023, no: cambió de etiqueta)
+              const both = published.get("oilGasCapex")!.length ? [] : ends.map((e) => `${fy.start}|${e}`).filter((k) => at(main, k));
+              for (const tag of c.tags) {
+                const y = at(tag, `${before.start}|${before.end}`);
+                if (tag !== main && y > 0 && y < at(main, `${before.start}|${before.end}`) / 2 && both.every((k) => at(tag, k) < at(main, k) / 2) && (both.length || !ends.some((e) => at(main, `${fy.start}|${e}`)))) capexParts.add(tag);
+              }
+            }
+          }
+          const tag = (c.key === "capitalExpenditure" ? ends.map((e) => capexTag(c, fy.start, e)).filter(Boolean).pop() : getDur(c, fy.start, fy.end)?.tag)
+            ?? (c.key === "netIncomeCommonStockholders" ? undefined : lastFyTag.get(c.key)); // dividendos preferentes nuevos: Keurig Dr Pepper 2026
+          if (tag) { lastFyTag.set(c.key, tag); fyTag.set(c.key, tag); }
+          continue;
+        }
         if (c.pick !== "max") continue;
         const tag = getDur(c, fy.start, fy.end)?.tag ?? lastFyTag.get(c.key);
         if (!tag) continue;
@@ -409,9 +626,9 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
     if (isComplete) {
       const p: SecPeriod = { date: fy.end, startDate: fy.start, periodType: "annual", fiscalYear, fiscalQuarter: null, form: "", filed: "", accn: "", source: "sec", derived: [] };
       for (const c of CONCEPTS) {
-        const v = c.kind === "instant" ? getInst(c, fy.end) : getDur(c, fy.start, fy.end);
+        const v = c.kind === "instant" ? getInst(c, fy.end) : getDur(c, fy.start, fy.end, c.pick === "max" ? undefined : fyTag.get(c.key));
         if (!v) continue;
-        p[c.key] = c.sign === -1 ? -Math.abs(v.val) : v.val;
+        p[c.key] = signed(c, v.val, v.tag);
         if (c.kind === "perShare") keepAlts(p, c.key, v);
         if (v.filed > p.filed && v.form.startsWith("10-K")) Object.assign(p, { filed: v.filed, form: v.form, accn: v.accn });
         if (c.kind === "perShare" || c.kind === "shares" || c.key === "ordinarySharesNumber") setFiled(p, c.key, v.filed);
@@ -454,9 +671,20 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
       const alt = direct.alts!.find((v) => Math.abs(v - expected!) <= tol);
       return alt === undefined ? direct : { ...direct, val: alt };
     };
+    if (isComplete) {
+      const y = annual.find((a) => a.date === fy.end);
+      grossFromCost = !!y?.derived.includes("grossProfit");
+    }
+    const aligned = new Map<string, (number | undefined)[]>();
+    for (const c of CONCEPTS) {
+      if (c.kind !== "duration") continue;
+      const v = samePerimeter((a, b) => getDur(c, a, b, fyTag.get(c.key)), fy.start, ends, isComplete && ends.length === 4, ratios, c.key);
+      if (v) aligned.set(c.key, v);
+    }
     ends.forEach((qEnd, qi) => {
       const qStart = prevEnd ? nextDay(prevEnd) : fy.start;
       const isQ4 = qEnd === fy.end;
+      const directs = new Map<string, Picked>(); // cifras publicadas del trimestre (no calculadas)
       const p: SecPeriod = { date: qEnd, startDate: qStart, periodType: "quarterly", fiscalYear, fiscalQuarter: qi + 1, form: "", filed: "", accn: "", source: "sec", derived: [] };
       for (const c of CONCEPTS) {
         if (c.kind === "instant") {
@@ -464,12 +692,30 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
           if (v) { p[c.key] = v.val; track(p, v); if (c.key === "ordinarySharesNumber") setFiled(p, c.key, v.filed); }
           continue;
         }
+        const same = aligned.get(c.key)?.[qi];
+        if (same !== undefined) {
+          p[c.key] = signed(c, same, fyTag.get(c.key));
+          p.derived.push(c.key);
+          (p.estimated ??= []).push(c.key);
+          const src = getDur(c, qStart, qEnd, fyTag.get(c.key)) ?? getDur(c, fy.start, qEnd, fyTag.get(c.key));
+          if (src) track(p, src);
+          continue;
+        }
         // Valor directo de 3 meses
         const pref = fyTag.get(c.key);
         let direct = c.kind !== "perShare" || !isQ4 ? getDur(c, qStart, qEnd, pref) : undefined;
         if (direct && c.kind === "duration" && direct.alts && direct.alts.length > 1) direct = additiveCheck(c, direct, qi, qEnd, pref);
+        // T4 con otra etiqueta que el ejercicio y que no lo completa (Teva 2025: 1.500 M$ en Revenues, solo una parte)
+        if (direct && isQ4 && c.pick === "max" && qi === 3) {
+          const y = getDur(c, fy.start, fy.end, pref), nine = y && getDur(c, fy.start, ends[2], y.tag);
+          if (y && nine && nine.tag === y.tag && direct.tag !== y.tag) {
+            const rest = y.val - nine.val, mean = nine.val / 3;
+            if (differs(rest, direct.val) && Math.abs(Math.log(rest / mean)) < Math.abs(Math.log(direct.val / mean)) && rest > mean * 0.5) direct = undefined;
+          }
+        }
         if (direct) {
-          p[c.key] = c.sign === -1 ? -Math.abs(direct.val) : direct.val;
+          directs.set(c.key, direct);
+          p[c.key] = signed(c, direct.val, direct.tag);
           if (c.kind === "perShare") keepAlts(p, c.key, direct);
           track(p, direct);
           if (c.kind === "perShare" || c.kind === "shares") setFiled(p, c.key, direct.filed);
@@ -515,14 +761,14 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
         const cum = getDur(c, fy.start, qEnd, pref);
         if (!cum) continue;
         if (!prevEnd) {
-          p[c.key] = c.sign === -1 ? -Math.abs(cum.val) : cum.val;
+          p[c.key] = signed(c, cum.val, cum.tag);
           track(p, cum);
           continue;
         }
         const cumPrev = getDur(c, fy.start, prevEnd, pref);
         if (cumPrev) {
-          const v = cum.val - cumPrev.val;
-          p[c.key] = c.sign === -1 ? -Math.abs(v) : v;
+          const v = c.sign === -1 && cum.tag !== cumPrev.tag ? Math.abs(cum.val) - Math.abs(cumPrev.val) : cum.val - cumPrev.val;
+          p[c.key] = signed(c, v, cum.tag);
           p.derived.push(c.key);
           track(p, cum);
         } else if (qVals.length === qi) {
@@ -561,13 +807,35 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
           const sum3 = prior.reduce((a, b) => a + b, 0);
           const mean3 = sum3 / 3;
           const rest = p.totalRevenue - sum3;
-          if (p.totalRevenue > mean3 * 2.5 && rest >= mean3 * 0.5 && rest <= mean3 * 2) {
+          const known = getDur(CONCEPTS[0], fy.start, fy.end);
+          if ((!known || (known.alts ?? [known.val]).some((v) => !differs(v, p.totalRevenue))) && p.totalRevenue > mean3 * 2.5 && rest >= mean3 * 0.5 && rest <= mean3 * 2) {
             const yr = annual.find((a) => a.date === fy.end);
             if (yr && yr.totalRevenue === undefined) yr.totalRevenue = p.totalRevenue;
             p.totalRevenue = rest;
             p.derived.push("totalRevenue");
           }
         }
+      }
+      // Lo mismo con el coste de ventas (L3Harris 2025: 16.240 M$ "del cuarto trimestre")
+      if (isQ4 && typeof p.costOfRevenue === "number" && qVals.length === 3 && !getDur(COST, fy.start, fy.end)) {
+        const prior = qVals.map((q) => q.costOfRevenue);
+        const sum3 = prior.reduce((a, b) => a + (typeof b === "number" && b > 0 ? b : NaN), 0), rest = p.costOfRevenue - sum3;
+        if (p.costOfRevenue > (sum3 / 3) * 2.5 && rest >= sum3 / 6 && rest <= (sum3 / 3) * 2) {
+          const yr = annual.find((a) => a.date === fy.end);
+          if (yr && yr.costOfRevenue === undefined) { yr.costOfRevenue = p.costOfRevenue; if (yr.grossProfit === undefined && typeof yr.totalRevenue === "number") { yr.grossProfit = yr.totalRevenue - yr.costOfRevenue; yr.derived.push("grossProfit"); } }
+          p.costOfRevenue = rest;
+          p.derived.push("costOfRevenue");
+        }
+      }
+      // Beneficio bruto de otra definición: si el año no lo publica y sale de ventas − coste, los trimestres igual
+      // (IQVIA: 915 M$ publicados en el trimestre, después de amortizaciones, y 1.378 M$ en el T4)
+      // Salvo que el beneficio bruto venga con las ventas en un informe posterior al del coste, que se queda en el
+      // perímetro anterior (trimestres de 2024 de Honeywell, rehechos en su 10-K de 2025): manda y el coste sale de él
+      if (typeof p.grossProfit === "number" && typeof p.costOfRevenue === "number" && typeof p.totalRevenue === "number") {
+        const g = directs.get("grossProfit"), k = directs.get("costOfRevenue"), rev = directs.get("totalRevenue");
+        const fresh = g && rev && g.accn === rev.accn && !p.estimated?.includes("costOfRevenue") && (!k || k.filed < g.filed) && g.val < rev.val && differs(lastBefore(rev, g.filed)?.val ?? rev.val, rev.val);
+        if (fresh && differs(rev.val - g.val, p.costOfRevenue)) { p.costOfRevenue = rev.val - g.val; p.derived.push("costOfRevenue"); }
+        else if (grossFromCost && !fresh) delete p.grossProfit;
       }
       if (typeof p.totalRevenue === "number") {
         const af = asFiledRevenue(fy.start, qStart, qEnd, prevEnd);
@@ -606,7 +874,32 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
   annual.sort((a, b) => b.date.localeCompare(a.date));
   quarterly.sort((a, b) => b.date.localeCompare(a.date));
   fixShareScale(quarterly, annual);
+  addBackInterest([...annual, ...quarterly]);
   return { annual: annual.slice(0, annualYears), quarterly: quarterly.slice(0, nQuarters) };
+}
+
+/**
+ * Resultado operativo calculado como antes de impuestos − no operativo: si la empresa publica los intereses en otra
+ * línea, hay que sumarlos. Se sabe por los periodos en que sí publica el operativo (MasTec, desde 2026: 512 M$ en 2025
+ * sin sumar 173 M$ de intereses).
+ */
+function addBackInterest(periods: SecPeriod[]) {
+  const interest = (p: SecPeriod) => (p.interestExpense ?? p.interestExpenseOther) as number | undefined;
+  const calc = periods.filter((p) => p.operatingFromPretax);
+  if (calc.length) {
+    const gaps = periods.filter((p) => !p.operatingFromPretax && [p.operatingIncome, p.pretaxIncome, p.nonOperatingIncome].every((x) => typeof x === "number") && (interest(p) ?? 0) > 0)
+      .map((p) => ((p.operatingIncome as number) - (p.pretaxIncome as number) + (p.nonOperatingIncome as number)) / interest(p)!);
+    if (gaps.length >= 3 && gaps.filter((g) => g > 0.6 && g < 1.4).length >= gaps.length * 0.75) {
+      for (const p of calc) {
+        const i = interest(p);
+        if (!i) continue;
+        p.operatingIncome = (p.operatingIncome as number) + i;
+        p.EBIT = p.operatingIncome;
+        if (typeof p.EBITDA === "number") p.EBITDA += i;
+      }
+    }
+  }
+  for (const p of calc) delete p.operatingFromPretax;
 }
 
 function originalFilings(cf: CompanyFacts): Map<string, { form: string; filed: string; accn: string }> {
@@ -779,6 +1072,11 @@ function finish(p: SecPeriod): SecPeriod {
   if (n("goodwill") !== undefined || n("otherIntangibleAssets") !== undefined) {
     p.goodwillAndOtherIntangibleAssets = (n("goodwill") ?? 0) + (n("otherIntangibleAssets") ?? 0);
   }
+  if (n("oilGasCapex") && Math.abs(n("oilGasCapex")!) > Math.abs(n("capitalExpenditure") ?? 0)) {
+    p.capitalExpenditure = (n("capitalExpenditure") ?? 0) + n("oilGasCapex")!;
+    p.derived.push("capitalExpenditure");
+  }
+  delete p.oilGasCapex;
   if (n("capitalExpenditure") !== undefined && (n("capitalizedSoftware") !== undefined || n("intangiblePurchases") !== undefined)) {
     // Una compra de intangibles muy por encima de lo que invierte la empresa es una adquisición con otro
     // nombre (Synopsys 2025: Ansys, 16.681 M$; Estée Lauder 2023: Tom Ford; Verizon 2021: espectro 5G)
@@ -809,6 +1107,7 @@ function finish(p: SecPeriod): SecPeriod {
   if (p.operatingIncome === undefined && n("pretaxIncome") !== undefined && n("nonOperatingIncome") !== undefined) {
     p.operatingIncome = n("pretaxIncome")! - n("nonOperatingIncome")!;
     p.derived.push("operatingIncome");
+    p.operatingFromPretax = true; // lo revisa addBackInterest
   }
   if (n("operatingIncome") !== undefined) p.EBIT = n("operatingIncome");
   if (n("operatingIncome") !== undefined && n("reconciledDepreciation") !== undefined) {

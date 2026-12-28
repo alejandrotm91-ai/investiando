@@ -8,7 +8,7 @@
 // Lo leído se guarda en sec_meta ("capex:TICKER") para no volver a descargarlo.
 
 import { fetchBudgetLeft } from "./client";
-import { EXT_CAPEX_TAG, normalizeCompanyFacts, type CompanyFacts, type SecFact, type SecPeriod } from "./normalize";
+import { EXT_CAPEX_TAG, OWN_CAPEX_TAG, normalizeCompanyFacts, type CompanyFacts, type SecFact, type SecPeriod } from "./normalize";
 import { parseExtensionFacts } from "./xbrl";
 import type { Filing } from "./sync";
 
@@ -22,17 +22,30 @@ export const isCapexName = (tag: string) => CAPEX_NAME.test(tag) && !NOT_CAPEX.t
 const FLEET_TAG = "PaymentsToAcquirePropertySubjectToOrAvailableForOperatingLease";
 const FLEET = new Set(["URI"]);
 
+// Empresas que nunca dan el capex con una etiqueta estándar (o solo una parte): la suya, comprobada en su último 10-K y
+// 10-Q. Hertz: compras menos ventas de coches, casi toda su inversión (el 10-K usa la etiqueta estándar de `std`; sus
+// otras cifras solo cuentan edificios y equipos, 97 M$ de 1.994 M$ en 2025). Cigna: neto de ventas.
+const OWN_CAPEX: Record<string, { test: RegExp; std?: string }> = {
+  NEE: { test: /^CapitalExpendituresIndependentPowerInvestmentsAndNuclearFuelPurchases$/ },
+  PSX: { test: /^CapitalExpendituresAndInvestments$/ },
+  CI: { test: /^PaymentsForProceedsFromPropertyPlantAndEquipment$/ },
+  TKO: { test: /^PaymentsToAcquirePropertyPlantAndEquipmentAndOther$/ },
+  CNH: { test: /^ExpendituresForPropertyPlantAndEquipment(AndIntangibleAssets|NetOf\w+)$/ },
+  HTZ: { test: /^PaymentsForProceedsFromRevenueEarningEquipmentAndProductiveAssets$/, std: "PaymentsForProceedsFromProductiveAssets" },
+};
+
 const MAX_FILINGS = 6; // informes por sincronización (cada uno, 1-3 conexiones)
 const OCF_TAGS = ["NetCashProvidedByUsedInOperatingActivities", "NetCashProvidedByUsedInOperatingActivitiesContinuingOperations"];
 
 interface Cache { checked: string[]; facts: SecFact[] }
 
-const gapsOf = (periods: SecPeriod[]) => periods.filter((p) => typeof p.operatingCashFlow === "number" && typeof p.capitalExpenditure !== "number").map((p) => p.date);
+const gapsOf = (periods: SecPeriod[], own?: SecFact[]) =>
+  periods.filter((p) => typeof p.operatingCashFlow === "number" && (own ? !own.some((f) => f.end === p.date) : typeof p.capitalExpenditure !== "number")).map((p) => p.date);
 
-function inject(merged: CompanyFacts, facts: SecFact[]) {
+function inject(merged: CompanyFacts, facts: SecFact[], tag = EXT_CAPEX_TAG) {
   if (!facts.length) return;
   const gaap = (merged.facts["us-gaap"] ||= {});
-  const list = ((gaap[EXT_CAPEX_TAG] ||= { units: {} }).units.USD ||= []);
+  const list = ((gaap[tag] ||= { units: {} }).units.USD ||= []);
   for (const f of facts) if (!list.some((x) => x.start === f.start && x.end === f.end)) list.push(f);
 }
 
@@ -59,21 +72,24 @@ export async function fillExtensionCapex(
   current: { annual: SecPeriod[]; quarterly: SecPeriod[] },
   fetchInstance: (f: Filing) => Promise<string | null>,
   currency = "USD" // moneda del informe (scoreAccounts.ts: cuentas en otra moneda)
-): Promise<{ annual: SecPeriod[]; quarterly: SecPeriod[] } | null> {
+): Promise<{ annual: SecPeriod[]; quarterly: SecPeriod[]; more?: boolean } | null> {
   const all = [...current.annual, ...current.quarterly];
   // Sin capex en ningún periodo (bancos, aseguradoras): no aplica
-  if (!all.some((p) => typeof p.capitalExpenditure === "number")) return null;
+  const own = OWN_CAPEX[ticker];
+  if (!own && !all.some((p) => typeof p.capitalExpenditure === "number")) return null;
   const fleet = FLEET.has(ticker);
-  const key = `${fleet ? "capex-fleet" : "capex"}:${ticker}`;
+  const key = `${own ? "capex-own" : fleet ? "capex-fleet" : "capex"}:${ticker}`, target = own ? OWN_CAPEX_TAG : EXT_CAPEX_TAG;
   const row = await db.prepare("SELECT value FROM sec_meta WHERE key = ?").bind(key).first<{ value: string }>().catch(() => null);
   const cache: Cache = row?.value ? JSON.parse(row.value) : { checked: [], facts: [] };
-  inject(merged, cache.facts);
-  let out = cache.facts.length ? normalizeCompanyFacts(merged) : current;
+  if (own?.std) inject(merged, (merged.facts["us-gaap"]?.[own.std]?.units?.USD ?? []).filter((f) => f.start), target);
+  inject(merged, cache.facts, target);
+  const ownFacts = () => (own ? merged.facts["us-gaap"]?.[target]?.units?.USD ?? [] : undefined);
+  let out = cache.facts.length || own?.std ? normalizeCompanyFacts(merged) : current;
   let changed = false;
   const tried = new Set(cache.checked);
   for (let n = 0; n < MAX_FILINGS; n++) {
     // Del periodo más reciente al más antiguo: cada informe trae también el año anterior (10-K: dos)
-    const gaps = [...new Set(gapsOf([...out.annual, ...out.quarterly]))].sort().reverse();
+    const gaps = [...new Set(gapsOf([...out.annual, ...out.quarterly], ownFacts()))].sort().reverse();
     let filing: Filing | null = null;
     for (const d of gaps) if ((filing = originalFiling(merged, d, tried))) break;
     if (!filing || fetchBudgetLeft() < 8) break;
@@ -82,7 +98,7 @@ export async function fillExtensionCapex(
     changed = true;
     const xml = await fetchInstance(filing).catch(() => null);
     if (!xml) continue;
-    const byTag = parseExtensionFacts(xml, filing, (t) => isCapexName(t) || (fleet && t === FLEET_TAG), currency);
+    const byTag = parseExtensionFacts(xml, filing, (t) => (own ? own.test.test(t) : isCapexName(t)) || (fleet && t === FLEET_TAG), currency);
     const fleetFacts = byTag.get(FLEET_TAG);
     byTag.delete(FLEET_TAG);
     if (fleet && !fleetFacts) continue;
@@ -94,14 +110,17 @@ export async function fillExtensionCapex(
       return x ? [{ ...f, val: f.val + x.val }] : [];
     });
     cache.facts.push(...facts.filter((f) => !cache.facts.some((x) => x.start === f.start && x.end === f.end)));
-    inject(merged, facts);
-    out = normalizeCompanyFacts(merged);
+    inject(merged, facts, target);
+    if (!own) out = normalizeCompanyFacts(merged); // con etiqueta propia, los huecos salen de sus cifras: basta al final
   }
+  if (own && changed) out = normalizeCompanyFacts(merged);
   if (changed) {
     await db
       .prepare("INSERT INTO sec_meta (key, value, updated_at) VALUES (?, ?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at")
       .bind(key, JSON.stringify(cache), Date.now())
       .run();
   }
-  return cache.facts.length ? out : null;
+  // Quedan informes por leer de una empresa con etiqueta propia: se sigue en la próxima sincronización
+  const more = !!own && gapsOf([...out.annual, ...out.quarterly], ownFacts()).some((d) => originalFiling(merged, d, tried));
+  return cache.facts.length || own?.std ? { ...out, more } : null;
 }

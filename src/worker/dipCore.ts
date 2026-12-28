@@ -7,6 +7,7 @@
 // expectativas, y resta el riesgo de que sea una trampa: cuántas señales tiene de las que, en el histórico,
 // precedieron a desplomes del beneficio. Pesos, umbrales y validación: AGENTS.md §14.
 
+import { comparableQuarters } from "../utils/perimeter";
 import { adjustForSplits, type Split } from "./sec/merge";
 
 const DAY = 86400000;
@@ -14,7 +15,7 @@ const num = (v: any): number | undefined => (typeof v === "number" && Number.isF
 const r2 = (v: number | undefined | null, k = 2): number | null => (v === undefined || v === null || !Number.isFinite(v) ? null : Number(v.toFixed(k)));
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-export const DIP_BASE_VERSION = 3;
+export const DIP_BASE_VERSION = 4;
 export const HISTORY_MONTHS = 120;
 
 export type Series = (number | null)[];
@@ -115,6 +116,7 @@ export function computeDipBase(input: {
     return Number.isFinite(filed) && filed >= end && filed <= end + 120 * DAY ? filed : end + lag * DAY;
   };
   const sum4 = (qs: any[], k: string) => (qs.every((q) => num(q[k]) !== undefined) ? qs.reduce((a, q) => a + q[k], 0) : undefined);
+  const sumRev = (qs: any[]) => sum4(qs, "totalRevenue");
   const bal = (p: any) => ({
     equity: num(p.stockholdersEquity),
     debt: num(p.totalDebt) ?? 0,
@@ -195,6 +197,8 @@ export function computeDipBase(input: {
     return undefined;
   };
   const qi = quarterly.length - 1;
+  // Trimestres con el negocio de hoy: si se ha separado de una parte, no se compara con los anteriores
+  const same = comparableQuarters([...quarterly].reverse()) ?? Infinity;
   const lastQ = quarterly[qi];
   const yaQ = yearBefore(qi);
   if (yaQ) {
@@ -220,7 +224,7 @@ export function computeDipBase(input: {
   for (let i = qi; i >= 0; i--) {
     const ya = yearBefore(i);
     const a = num(quarterly[i].totalRevenue), b = num(ya?.totalRevenue);
-    if (a === undefined || b === undefined || a >= b) break;
+    if (a === undefined || b === undefined || a >= b || qi - i + 5 > same) break;
     revDown++;
   }
   f.revDownQ = revDown;
@@ -234,20 +238,22 @@ export function computeDipBase(input: {
     return best;
   };
   const t1 = ttmAt(1), t3 = ttmAt(3), t5 = ttmAt(5);
+  const same1 = same >= 8, same3 = same >= 16, same5 = same >= 24;
   f.epsTtmYoY = grow(L.eps, t1?.eps);
-  f.revTtmYoY = grow(L.rev, t1?.rev);
-  f.fcfpsTtmYoY = grow(per(L.fcf), t1?.fcf !== undefined && t1?.shares ? t1.fcf / t1.shares : undefined);
+  const lastRev = (from: number, n: number) => sumRev(quarterly.slice(quarterly.length - from - n, quarterly.length - from));
+  f.revTtmYoY = same1 ? grow(L.rev, t1?.rev) : same > 4 ? grow(lastRev(0, same - 4), lastRev(4, same - 4)) : undefined;
+  if (same1) f.fcfpsTtmYoY = grow(per(L.fcf), t1?.fcf !== undefined && t1?.shares ? t1.fcf / t1.shares : undefined);
   f.epsCagr3 = cagr(L.eps, t3?.eps, 3);
   f.epsCagr5 = cagr(L.eps, t5?.eps, 5);
-  f.revCagr3 = cagr(L.rev, t3?.rev, 3);
-  f.revCagr5 = cagr(L.rev, t5?.rev, 5);
-  f.fcfpsCagr5 = cagr(per(L.fcf), t5?.fcf !== undefined && t5?.shares ? t5.fcf / t5.shares : undefined, 5);
+  if (same3) f.revCagr3 = cagr(L.rev, t3?.rev, 3);
+  if (same5) f.revCagr5 = cagr(L.rev, t5?.rev, 5);
+  if (same5) f.fcfpsCagr5 = cagr(per(L.fcf), t5?.fcf !== undefined && t5?.shares ? t5.fcf / t5.shares : undefined, 5);
   if (L.fcf !== undefined && L.ni !== undefined && L.ni > 0) f.fcfConv = L.fcf / L.ni;
   if (L.sbc !== undefined && L.fcf !== undefined && L.fcf > 0) f.sbcShare = L.sbc / L.fcf;
   if (L.op !== undefined && L.rev) f.opMargin = L.op / L.rev;
-  if (t3?.op !== undefined && t3.rev) f.opMargin3y = t3.op / t3.rev;
+  if (same3 && t3?.op !== undefined && t3.rev) f.opMargin3y = t3.op / t3.rev;
   if (L.gross !== undefined && L.rev) f.grossMargin = L.gross / L.rev;
-  if (t3?.gross !== undefined && t3.rev) f.grossMargin3y = t3.gross / t3.rev;
+  if (same3 && t3?.gross !== undefined && t3.rev) f.grossMargin3y = t3.gross / t3.rev;
   if (L.ebitda !== undefined && L.ebitda > 0) f.ndEbitda = ((L.debt ?? 0) - (L.cash ?? 0)) / L.ebitda;
   if (L.op !== undefined && L.interest !== undefined && L.interest > 0) f.intCov = L.op / L.interest;
   if (L.ni !== undefined && L.equity && L.equity > 0) f.roe = L.ni / L.equity;

@@ -258,6 +258,13 @@ export function CompanyFinancials({
     statementType === "income" ? incomeStatementFields :
     statementType === "balance" ? balanceSheetFields : cashFlowFields;
 
+  // Cifras llevadas al negocio de hoy tras separarse de una parte (normalize.ts, samePerimeter)
+  const isEstimated = (col: any, key: string) => Array.isArray(col?.estimated) && (col.estimated.includes(key)
+    || (key === "grossProfit" && col.estimated.includes("costOfRevenue"))
+    || ((key === "EBIT" || key === "EBITDA") && col.estimated.includes("operatingIncome"))
+    || (key === "freeCashFlow" && (col.estimated.includes("operatingCashFlow") || col.estimated.includes("capitalExpenditure"))));
+  const showEstimatedNote = visibleCols.some((col) => activeFields.some((f) => isEstimated(col, f.key)));
+
   const keyIncomeFields = [
     { key: "totalRevenue", label: language === "EN" ? "Total Revenue" : "Ingresos Totales" },
     { key: "grossProfit", label: language === "EN" ? "Gross Profit" : "Beneficio Bruto" },
@@ -752,7 +759,7 @@ export function CompanyFinancials({
                                 <div className="flex flex-col items-end justify-center">
                                   <span className="text-xs md:text-sm font-mono text-theme-text-muted group-hover:text-theme-text-bright">
                                     {val !== undefined && val !== null 
-                                      ? formatFinancialNumber(val, field.isRate)
+                                      ? `${isEstimated(col, field.key) ? "≈ " : ""}${formatFinancialNumber(val, field.isRate)}`
                                       : "—"}
                                   </span>
                                   {pctChange !== null && (
@@ -769,6 +776,13 @@ export function CompanyFinancials({
                     })}
                   </tbody>
                 </table>
+                {showEstimatedNote && (
+                  <p className="pt-3 px-2 text-xs text-theme-text-muted leading-relaxed">
+                    {language === "EN"
+                      ? "≈ The company has separated from part of its business and hasn't republished this quarter without it yet. The figure is taken to today's business using what it has restated so far."
+                      : "≈ La empresa se ha separado de parte de su negocio y aún no ha vuelto a publicar este trimestre sin ella. La cifra está llevada al negocio de hoy con lo que ya ha rehecho."}
+                  </p>
+                )}
               </div>
             )}
           </div>

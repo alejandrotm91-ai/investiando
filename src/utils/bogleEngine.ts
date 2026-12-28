@@ -25,7 +25,7 @@
 //  - Un PER ya valora solo las acciones: no se resta la deuda neta.
 //  - Si falta un dato clave (precio o BPA positivo), el modelo no se calcula: nada inventado.
 
-import { comparableYears } from "./threeStatementModel";
+import { comparableYears } from "./perimeter";
 
 export interface PeHistoryPoint {
   year: number | string;
@@ -217,7 +217,7 @@ const CYCLICAL_NEUTRAL = 4;
  */
 export function peakGrowth(annualRows: any[] | undefined, quarterly: any[], buybackYield: number): { g: number; note: string } {
   const revs = cleanAnnual(annualRows).map((p) => num(p.totalRevenue) as number);
-  const same = revs.slice(0, comparableYears(revs, quarterly));
+  const same = revs.slice(0, comparableYears(cleanAnnual(annualRows), quarterly));
   const c = same.length >= 3 ? robustEpsCagr(same) : null;
   if (!c) return { g: CYCLICAL_NEUTRAL, note: `cíclica en un buen momento, sin 5 ejercicios comparables: se supone un ${CYCLICAL_NEUTRAL}%` };
   const raw = c.cagr + buybackYield;

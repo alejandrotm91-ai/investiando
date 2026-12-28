@@ -11,6 +11,7 @@
 //  - Se descuenta el flujo libre ANTES de intereses (FCFF) al WACC, a mitad de cada año; la deuda se resta después.
 //  - La compensación en acciones (SBC) no se suma al flujo: es un coste real.
 
+import { comparableQuarters, comparableYears } from "./perimeter";
 import { calibrateEquity, discountEquity, type EquityBase } from "./equityDcf";
 import { classificationOf } from "../data/tickerClassification";
 import { LOCAL_CURRENCY_SCORE } from "../data/localCurrency";
@@ -585,26 +586,6 @@ export function normalizeGrowth(raw: number): { g: number; rule: ModelCalibratio
   return { g: round1(raw), rule: "none" };
 }
 
-/**
- * Ejercicios comparables tras separarse de parte del negocio (GE, Western Digital, 3M, Dollar Tree): cuántos de los
- * más recientes tienen el perímetro de hoy; undefined si no hubo separación. La señal son los trimestres rehechos
- * por debajo de lo que publicaron en su día (≥ 2, > 10 %) y un ejercicio cuyas ventas caen más o menos lo mismo: la
- * empresa solo rehace los últimos ejercicios, así que el salto está donde empieza lo que no rehízo. Si la caída es
- * mucho mayor (Occidental, 2023: el precio del petróleo) o mucho menor, no se atribuye a la separación.
- */
-export function comparableYears(revenueDesc: number[], quarterly: any[] | undefined): number | undefined {
-  const redone = (quarterly ?? []).map((p) => (num(p?.totalRevenueAsFiled) ?? 0) / (num(p?.totalRevenue) || Infinity))
-    .filter((x) => x > 1.1);
-  if (redone.length < 2) return undefined;
-  const size = Math.log(median(redone));
-  let at = -1, drop = Math.log(1.1);
-  for (let i = 0; i + 1 < revenueDesc.length; i++) {
-    const d = Math.log(revenueDesc[i + 1] / revenueDesc[i]);
-    if (d > drop) { drop = d; at = i; }
-  }
-  return at >= 0 && drop > size * 0.6 && drop < size * 1.7 ? at + 1 : undefined;
-}
-
 /** Cíclica con menos de 5 ejercicios comparables: el punto medio del intervalo de 0-5 %. */
 const CYCLICAL_SPIN_GROWTH = 2.5;
 
@@ -652,25 +633,29 @@ export function calibrateModel(annualData: any[], quarterlyData: any[], quote: a
   // Crecimiento: media de tres lecturas, de la más estructural a la más reciente: crecimiento anual medio de
   // los ejercicios disponibles, últimos 12 meses frente a los 12 anteriores y último trimestre interanual.
   // Si se separó de parte del negocio, los ejercicios de antes no cuentan: harían parecer que sus ventas caen.
-  const comparable = comparableYears(a.map((p) => num(p.totalRevenue) ?? 0), q);
-  const years = comparable ? a.slice(0, comparable) : a;
+  const comparable = comparableYears(a, q), sameQuarters = comparableQuarters(q) ?? Infinity;
+  const years = comparable !== undefined ? a.slice(0, comparable) : a; // [] si aún no ha rehecho ningún ejercicio
   const cagrs = computeHistoricalCAGRs(years);
   const revenueCagr = Number.isFinite(cagrs.revenueCAGR) ? cagrs.revenueCAGR : null;
   const revOf = (p: any) => num(p?.totalRevenue) ?? 0;
   const gap = (x: any, y: any) => Math.round((time(x.date) - time(y.date)) / DAY);
   let latestYoY: number | null = null;
-  if (q.length >= 8 && Math.abs(gap(q[0], q[4]) - 365) < 20 && Math.abs(gap(q[0], q[7]) - 640) < 40) {
+  if (sameQuarters < 8) {
+    // Se separó hace menos de dos años: solo los trimestres comparables que tienen también el de un año antes
+    const m = sameQuarters - 4, sum = (from: number) => q.slice(from, from + m).reduce((s, p) => s + revOf(p), 0);
+    if (m > 0 && Math.abs(gap(q[0], q[4]) - 365) < 20 && sum(4) > 0) latestYoY = round1((sum(0) / sum(4) - 1) * 100);
+  } else if (q.length >= 8 && Math.abs(gap(q[0], q[4]) - 365) < 20 && Math.abs(gap(q[0], q[7]) - 640) < 40) {
     const now = q.slice(0, 4).reduce((s, p) => s + revOf(p), 0);
     const prev = q.slice(4, 8).reduce((s, p) => s + revOf(p), 0);
     if (prev > 0) latestYoY = round1((now / prev - 1) * 100);
   } else if (a[1] && revOf(a[1]) > 0) latestYoY = round1((revOf(a[0]) / revOf(a[1]) - 1) * 100);
-  const yearAgo = q[0] && q.find((x) => Math.abs(gap(q[0], x) - 365) < 20);
+  const yearAgo = q[0] && q.slice(0, sameQuarters === Infinity ? undefined : sameQuarters).find((x) => Math.abs(gap(q[0], x) - 365) < 20);
   const qYahoo = num(quote?.revenueGrowth);
   const latestQuarterYoY = yearAgo && revOf(yearAgo) > 0
     ? round1((revOf(q[0]) / revOf(yearAgo) - 1) * 100)
     : qYahoo !== undefined && Math.abs(qYahoo) < 5 ? round1(qYahoo * 100) : null;
   // Con menos de 4 ejercicios comparables, uno solo pesa demasiado (Becton Dickinson: una compra): quedan las otras dos
-  const history = comparable && comparable < 4 ? null : revenueCagr;
+  const history = comparable !== undefined && comparable < 4 ? null : revenueCagr;
   const parts = [history, latestYoY, latestQuarterYoY].filter((v): v is number => v !== null);
   let growthRaw = parts.length ? round1(parts.reduce((s, v) => s + v, 0) / parts.length) : null;
   let { g: growthNormalized, rule: growthRule } = growthRaw === null ? { g: 5, rule: "default" as const } : normalizeGrowth(growthRaw);
@@ -683,7 +668,7 @@ export function calibrateModel(annualData: any[], quarterlyData: any[], quote: a
     growthNormalized = Math.min(growthNormalized, normalizeGrowth(Math.max(revenueCagr, 2)).g); // al menos la inflación (Lowe's)
     growthRule = "acquisition";
   }
-  if (kind === "cyclical" && comparable && comparable < 5) {
+  if (kind === "cyclical" && comparable !== undefined && comparable < 5) {
     // Tan pocos ejercicios no cubren un ciclo: Western Digital sale de su mínimo creciendo al 27 %
     growthRaw = revenueCagr;
     growthNormalized = round1(clamp(revenueCagr ?? CYCLICAL_SPIN_GROWTH, 0, CYCLICAL_SPIN_GROWTH));
@@ -720,7 +705,7 @@ export function calibrateModel(annualData: any[], quarterlyData: any[], quote: a
   // Capex: punto medio entre el actual y la media de 4 ejercicios (normaliza picos de inversión)
   const reportedDa = round1(anchor ? pct(anchor.depreciationAmortization) : 0);
   const capexPct = lightCapex ? round1(Math.min(reportedDa, pct(netPPE ?? 0))) : round1(anchor ? pct(anchor.capitalExpenditures) : 0);
-  const capexRatios = a.slice(0, 4).filter((p) => num(p.capitalExpenditure) !== undefined).map((p) => (Math.abs(num(p.capitalExpenditure)!) / revOf(p)) * 100);
+  const capexRatios = (years.length ? years : a).slice(0, 4).filter((p) => num(p.capitalExpenditure) !== undefined).map((p) => (Math.abs(num(p.capitalExpenditure)!) / revOf(p)) * 100);
   if (anchor?.isTTM && known("capitalExpenditure")) capexRatios.unshift(capexPct);
   const capexHistAvg = round1(capexRatios.length ? capexRatios.reduce((s, v) => s + v, 0) / capexRatios.length : capexPct);
   const capexMid = (capexPct + capexHistAvg) / 2;

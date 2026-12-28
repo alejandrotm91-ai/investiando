@@ -242,6 +242,7 @@ export async function syncCompany(db: D1Database, ticker: string, ua?: string): 
     }
     let { annual, quarterly } = normalizeCompanyFacts(merged);
     let classEps: { result: { annual: SecPeriod[]; quarterly: SecPeriod[] } | null; more: boolean } = { result: null, more: false };
+    let moreCapex = false;
     if (foreignForms) {
       // Formulario real (20-F / 6-K): la capa 2 (segmentos) solo lee 10-K/10-Q
       for (const p of [...annual, ...quarterly]) p.form = foreignForms.get(p.accn) ?? p.form;
@@ -254,6 +255,7 @@ export async function syncCompany(db: D1Database, ticker: string, ua?: string): 
         return null;
       });
       if (withCapex) ({ annual, quarterly } = withCapex);
+      moreCapex = !!withCapex?.more;
       // BPA y acciones de empresas que solo los publican por clase de acción (classEps.ts)
       classEps = await fillClassEps(db, t, merged, { annual, quarterly }, (f) => fetchFilingText(id.cik, f, "instance", ua)).catch((e) => {
         if (isBudgetError(e)) throw e;
@@ -266,7 +268,7 @@ export async function syncCompany(db: D1Database, ticker: string, ua?: string): 
     const latest = [...annual, ...quarterly].sort((a, b) => (b.filed || "").localeCompare(a.filed || ""))[0];
     const lastPeriod = [quarterly[0]?.date, annual[0]?.date].filter(Boolean).sort().pop() ?? null;
     const now = Date.now();
-    const syncedAt = classEps.more ? 0 : now;
+    const syncedAt = classEps.more || moreCapex ? 0 : now;
     await db
       .prepare(
         `INSERT INTO sec_companies (ticker, cik, name, in_universe, annual, quarterly, last_filed, last_form, last_period, synced_at, error)
