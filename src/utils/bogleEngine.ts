@@ -25,6 +25,8 @@
 //  - Un PER ya valora solo las acciones: no se resta la deuda neta.
 //  - Si falta un dato clave (precio o BPA positivo), el modelo no se calcula: nada inventado.
 
+import { comparableYears } from "./threeStatementModel";
+
 export interface PeHistoryPoint {
   year: number | string;
   date?: string;
@@ -171,7 +173,6 @@ export function companyProfile(sector: string, industry: string): BogleInputs["p
  * la ventana avanza mientras queden al menos 3 años entre ambas. Con menos de 5 ejercicios, entre el
  * primero y el último positivos. `epsDesc` va del más reciente al más antiguo.
  */
-import { comparableYears } from "./threeStatementModel";
 export function robustEpsCagr(epsDesc: (number | null)[]): { cagr: number; years: number; label: string } | null {
   const asc = [...epsDesc].reverse();
   const med3 = (a: (number | null)[]) => {
@@ -212,14 +213,20 @@ const CYCLICAL_NEUTRAL = 4;
  * Crecimiento de una cíclica en un buen momento (Micron). Como el BPA de partida es el de un año normal, su
  * crecimiento tampoco puede salir del año excepcional: ventas de varios años, entre la mediana de los 3 primeros
  * ejercicios y la de los 3 últimos, más recompras, entre 0 y 8 %. Si se separó de parte del negocio (GE, Western
- * Digital), solo cuentan los ejercicios comparables (`comparableYears`); con menos de 5, se supone un 4 %.
+ * Digital), solo cuentan los ejercicios comparables (`comparableYears`); con menos de 5, no pasa del 4 %.
  */
 export function peakGrowth(annualRows: any[] | undefined, quarterly: any[], buybackYield: number): { g: number; note: string } {
   const revs = cleanAnnual(annualRows).map((p) => num(p.totalRevenue) as number);
   const same = revs.slice(0, comparableYears(revs, quarterly));
-  const c = same.length >= 5 ? robustEpsCagr(same) : null;
+  const c = same.length >= 3 ? robustEpsCagr(same) : null;
   if (!c) return { g: CYCLICAL_NEUTRAL, note: `cíclica en un buen momento, sin 5 ejercicios comparables: se supone un ${CYCLICAL_NEUTRAL}%` };
-  const raw = c.cagr + buybackYield, g = round1(Math.max(0, Math.min(8, raw)));
+  const raw = c.cagr + buybackYield;
+  if (same.length < 5) {
+    // Tan pocos ejercicios no cubren un ciclo: si crecen mucho no se da por hecho (GE); si caen, sí cuenta (3M)
+    const g = round1(Math.max(0, Math.min(CYCLICAL_NEUTRAL, raw)));
+    return { g, note: `cíclica en un buen momento, sin 5 ejercicios comparables: se supone un ${g}%` };
+  }
+  const g = round1(Math.max(0, Math.min(8, raw)));
   return { g, note: `cíclica en un buen momento: ventas ${c.cagr}% anual (${c.label}) + recompras ${buybackYield}% = ${round1(raw)}%, acotado a 0-8% → ${g}%` };
 }
 

@@ -701,8 +701,9 @@ export function calibrateModel(annualData: any[], quarterlyData: any[], quote: a
   const grossMargin = round1(anchor ? anchor.grossMargin * 100 : 0);
 
   // Margen del año 5: punto medio entre el actual y la mediana de 3 ejercicios, para que un cargo o un año
-  // excepcional no se proyecte para siempre. Cíclicas: la mediana de todos los ejercicios (medio ciclo).
-  const margins = a.slice(0, kind === "cyclical" ? 11 : 3)
+  // excepcional no se proyecte para siempre. Cíclicas: la mediana de todos los ejercicios (medio ciclo)
+  // con el perímetro de hoy: los del conglomerado hundían el margen de GE del 17,7 % al 6,5 %.
+  const margins = years.slice(0, kind === "cyclical" ? 11 : 3)
     .map((p) => { const e = ebitOf(p); return e === undefined ? undefined : (e / revOf(p)) * 100; })
     .filter((v): v is number => v !== undefined);
   const opMarginHist = margins.length >= 2 ? round1(median(margins)) : null;

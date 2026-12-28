@@ -169,7 +169,9 @@ interface Picked { val: number; filed: string; form: string; accn: string; tag?:
 /** Último valor presentado para cada (inicio, fin) o (fin) de una etiqueta. */
 function indexTag(facts: SecFact[] | undefined, instant: boolean): Map<string, Picked> {
   const m = new Map<string, Picked>();
+  const wrong = instant ? undefined : quarterAsYear(facts);
   for (const f of facts || []) {
+    if (wrong?.has(f)) continue;
     if (!ALLOWED.has(f.form) || typeof f.val !== "number") continue;
     if (instant ? f.start : !f.start) continue;
     const k = instant ? f.end : `${f.start}|${f.end}`;
@@ -181,6 +183,20 @@ function indexTag(facts: SecFact[] | undefined, instant: boolean): Map<string, P
     else prev.alts = alts;
   }
   return m;
+}
+
+/**
+ * Cifras de un trimestre que un 10-Q etiqueta por error con las fechas del ejercicio entero: Comfort Systems puso en
+ * el del T1 2026 los 1.831 M$ del T1 2025 como ventas de todo 2025 (9.102 M$ en su 10-K), y mandaba por ser posterior.
+ * Son las que repiten la cifra de un trimestre del mismo informe y contradicen al 10-K de ese ejercicio.
+ */
+function quarterAsYear(facts: SecFact[] | undefined): Set<SecFact> | undefined {
+  const len = (f: SecFact) => (f.start ? days(f.start, f.end) : 0);
+  const years = (facts || []).filter((f) => f.val && f.form?.startsWith("10-Q") && len(f) >= 340 && len(f) <= 380);
+  if (!years.length) return undefined;
+  return new Set(years.filter((y) =>
+    facts!.some((f) => f.accn === y.accn && f.val === y.val && len(f) > 0 && len(f) <= 100)
+    && facts!.some((f) => f.form?.startsWith("10-K") && f.start === y.start && f.end === y.end && f.val !== y.val)));
 }
 
 /** Guarda en el periodo (sin enumerar) las cifras publicadas de un BPA, para fixPerShareScale. */
