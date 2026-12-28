@@ -296,17 +296,55 @@ function unitFacts(cf: CompanyFacts, tag: string, kind: Kind): SecFact[] | undef
 
 interface FiscalYear { start: string; end: string; quarterEnds: string[] }
 
+/**
+ * Cambio de ejercicio con un 10-KT (Ferguson, de julio a diciembre en 2025): el año natural anterior al nuevo ejercicio
+ * no se publica, pero sale exacto de lo publicado: último ejercicio − los meses del periodo de transición un año antes
+ * + el periodo de transición. Se añade como un 10-K, y con él encajan los trimestres nuevos y sus comparativos.
+ */
+function withTransitionYear(cf: CompanyFacts): CompanyFacts {
+  const gaap = cf.facts["us-gaap"];
+  const kt = (gaap?.NetIncomeLoss?.units?.USD ?? gaap?.ProfitLoss?.units?.USD ?? []).filter((f) => f.start && f.form === "10-KT" && days(f.start, f.end) < 340)
+    .sort((a, b) => b.end.localeCompare(a.end))[0];
+  if (!kt?.start) return cf;
+  const len = days(kt.start, kt.end), near = (a: string, b: number) => Math.abs(t(a) - b) <= 8 * DAY;
+  const next = nextDay(kt.end), start = `${Number(next.slice(0, 4)) - 1}${next.slice(4)}`;
+  const out: Record<string, any> = { ...gaap };
+  let added = false;
+  for (const c of CONCEPTS) for (const tag of c.kind === "instant" ? [] : c.tags) {
+    const unit = c.kind === "perShare" ? "USD/shares" : c.kind === "shares" ? "shares" : "USD";
+    const list = gaap[tag]?.units?.[unit];
+    if (!list || out[tag] !== gaap[tag]) continue;
+    if (list.some((f) => f.start && days(f.start, f.end) >= 350 && f.end === kt.end)) return cf; // lo publica la empresa
+    const last = (from: number, to: number) => list.filter((f) => f.start && ALLOWED.has(f.form) && near(f.start, from) && near(f.end, to)).sort((x, y) => y.filed.localeCompare(x.filed))[0];
+    const now = last(t(kt.start), t(kt.end)), before = last(t(kt.start) - 365 * DAY, t(kt.end) - 365 * DAY), year = last(t(kt.start) - 365 * DAY, t(kt.start) - DAY);
+    if (!now || !before || !year) continue;
+    let val = year.val - before.val + now.val;
+    if (c.kind === "shares") {
+      // Acciones medias: la media de sus tres primeros trimestres y el periodo de transición
+      const q = [0, 91, 182].map((n) => last(t(start) + n * DAY, t(start) + (n + 90) * DAY)?.val);
+      val = q.every((v) => v !== undefined) ? (q as number[]).reduce((x, y) => x + y, now.val) / 4 : now.val;
+    }
+    out[tag] = { ...gaap[tag], units: { ...gaap[tag].units, [unit]: [...list, { ...now, start, val, form: "10-K" }] } };
+    added = true;
+  }
+  return added ? { ...cf, facts: { ...cf.facts, "us-gaap": out } } : cf;
+}
+
 /** Ejercicios fiscales (duración ~1 año en 10-K) y cierres de trimestre (10-Q) de cada uno. */
 function detectFiscalYears(cf: CompanyFacts): FiscalYear[] {
   const years = new Map<string, FiscalYear>();
   const anchorTags = ["NetIncomeLoss", "Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "NetCashProvidedByUsedInOperatingActivities", "ProfitLoss"];
   const qEnds = new Set<string>();
+  const cumStart = new Map<string, string>(); // primer día del acumulado de cada 10-Q
   for (const tag of anchorTags) {
     for (const f of unitFacts(cf, tag, "duration") || []) {
       if (!f.start || !ALLOWED.has(f.form)) continue;
       const d = days(f.start, f.end);
       if (d >= 350 && d <= 380 && f.form.startsWith("10-K")) years.set(f.end, { start: f.start, end: f.end, quarterEnds: [] });
-      if (f.form.startsWith("10-Q") && d >= 80) qEnds.add(f.end);
+      if (f.form.startsWith("10-Q") && d >= 80) {
+        qEnds.add(f.end);
+        if (d <= 290 && f.start < (cumStart.get(f.end) ?? "9")) cumStart.set(f.end, f.start);
+      }
     }
   }
   const list = [...years.values()].sort((a, b) => a.end.localeCompare(b.end));
@@ -317,9 +355,19 @@ function detectFiscalYears(cf: CompanyFacts): FiscalYear[] {
     const pending = [...qEnds].some((e) => e > last.end);
     if (pending && !years.has(nextEnd)) list.push({ start: nextDay(last.end), end: nextEnd, quarterEnds: [] });
   }
-  for (const fy of list) {
+  // Recién salida a bolsa, aún sin 10-K (SpaceX, Honeywell Aerospace): el ejercicio en curso y el anterior, que los
+  // 10-Q traen como comparativo
+  const newest = [...qEnds].sort().pop();
+  if (!last && newest) {
+    const start = cumStart.get(newest) ?? newest, plus = (d: string, n: number) => new Date(t(d) + n * DAY).toISOString().slice(0, 10);
+    list.push({ start: plus(start, -365), end: plus(start, -1), quarterEnds: [] }, { start, end: plus(start, 364), quarterEnds: [] });
+  }
+  for (const [i, fy] of list.entries()) {
+    // Dos ejercicios que se pisan (cambio de cierre): cada uno, solo con los trimestres de su calendario
+    const clash = [list[i - 1], list[i + 1]].some((x) => x && Math.abs(days(x.end, fy.end)) >= 15 && x.start < fy.end && x.end > nextDay(fy.start));
     fy.quarterEnds = [...qEnds]
       .filter((e) => t(e) > t(fy.start) + 60 * DAY && t(e) < t(fy.end) - 30 * DAY)
+      .filter((e) => !clash || [91, 182, 273].some((n) => Math.abs(days(fy.start, e) - n) <= 14))
       .sort()
       // un único cierre por trimestre (descarta cierres a pocos días de otro)
       .filter((e, i, arr) => i === 0 || days(arr[i - 1], e) > 60)
@@ -335,7 +383,7 @@ export interface NormalizeOptions {
 
 /** Pagos en negativo, sea cual sea el signo con que los publica la empresa (salvo una cifra neta de ventas, que puede ser entrada). */
 const signed = (c: ConceptDef, val: number, tag?: string) => (c.sign !== -1 ? val : tag === OWN_CAPEX_TAG ? -val : -Math.abs(val));
-/** Trimestre más largo: 17 semanas (Kroger, Costco) o los cuatro meses de un cambio de ejercicio (FedEx 2026). */
+/** Trimestre más largo: 17 semanas (Kroger, Costco). */
 const MAX_QUARTER = 125;
 /** Diferencia que cuenta como cambio de perímetro o reclasificación, y no como redondeo o ajuste menor. */
 const RESTATED = 0.03;
@@ -450,6 +498,7 @@ const COST = CONCEPTS.find((c) => c.key === "costOfRevenue")!;
 export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions = {}): { annual: SecPeriod[]; quarterly: SecPeriod[] } {
   const netRevenue = NET_REVENUE_CIKS.has(Number((cf as any).cik));
   const contractRevenue = CONTRACT_REVENUE_CIKS.has(Number((cf as any).cik));
+  cf = withTransitionYear(cf);
   const fys = detectFiscalYears(cf);
   const annualYears = opts.annualYears ?? 11;
   // ~11 años de trimestres (los modelos reciben 14, MODEL_QUARTERS en legacy/routes.ts; la pestaña
@@ -582,7 +631,8 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
   // la media de los demás), los trimestres usan la etiqueta del ejercicio (o la del último completo)
   let lastFyTag = new Map<string, string>();
   for (const fy of fys) {
-    const fiscalYear = Number(fy.end.slice(0, 4));
+    // Un ejercicio de 52-53 semanas que acaba el 1-7 de enero es el del año anterior (Johnson & Johnson 2022, hasta el 1-1-2023)
+    const fiscalYear = Number(new Date(t(fy.end) - 7 * DAY).toISOString().slice(0, 4));
     const fyTag = new Map<string, string>();
     {
       const complete = fys.indexOf(fy) < fys.length - 1 || getDur(CONCEPTS[0], fy.start, fy.end) !== undefined;
@@ -690,20 +740,21 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
       const v = samePerimeter((a, b) => getDur(c, a, b, fyTag.get(c.key)), fy.start, ends, isComplete && ends.length === 4, ratios, c.key);
       if (v) aligned.set(c.key, v);
     }
+    let gap = false; // falta algún trimestre del ejercicio
     ends.forEach((qEnd, qi) => {
       let qStart = prevEnd ? nextDay(prevEnd) : fy.start;
       // Falta algún trimestre anterior (el primer año en bolsa, un informe sin cargar en la SEC): lo que va del último
       // cierre a este no es un trimestre. Se usan los 3 meses que publica la empresa (el comparativo del año siguiente);
       // sin ellos no hay trimestre (Shopify: las ventas de todo 2023 salían como su T4)
-      if (days(qStart, qEnd) > MAX_QUARTER) {
+      if (days(qStart, qEnd) > 105) {
+        // Más de 15 semanas: un hueco, el cambio de ejercicio de FedEx (4 meses) o un trimestre de 16-17 semanas (Costco)
         const s = quarterStart(qEnd);
-        if (!s) { qVals.push({}); prevEnd = qEnd; return; }
-        qStart = s;
-        prevEnd = new Date(t(s) - DAY).toISOString().slice(0, 10);
+        if (s) { qStart = s; prevEnd = new Date(t(s) - DAY).toISOString().slice(0, 10); gap = true; }
+        else if (days(qStart, qEnd) > MAX_QUARTER) { qVals.push({}); prevEnd = qEnd; gap = true; return; }
       }
       const isQ4 = qEnd === fy.end;
       const directs = new Map<string, Picked>(); // cifras publicadas del trimestre (no calculadas)
-      const p: SecPeriod = { date: qEnd, startDate: qStart, periodType: "quarterly", fiscalYear, fiscalQuarter: qi + 1, form: "", filed: "", accn: "", source: "sec", derived: [] };
+      const p: SecPeriod = { date: qEnd, startDate: qStart, periodType: "quarterly", fiscalYear, fiscalQuarter: isQ4 ? 4 : Math.min(3, Math.max(qi + 1, Math.round(days(fy.start, qEnd) / 91))), form: "", filed: "", accn: "", source: "sec", derived: [] };
       for (const c of CONCEPTS) {
         if (c.kind === "instant") {
           const v = getInst(c, qEnd);
@@ -789,7 +840,7 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
           p[c.key] = signed(c, v, cum.tag);
           p.derived.push(c.key);
           track(p, cum);
-        } else if (qi && qVals.length === qi) {
+        } else if (!gap && qVals.length === qi) {
           // sin acumulado previo: suma de los trimestres anteriores ya calculados
           const prevSum = qVals.reduce((s, q) => s + (typeof q[c.key] === "number" ? (c.sign === -1 ? Math.abs(q[c.key]) : q[c.key]) : NaN), 0);
           if (Number.isFinite(prevSum)) {
@@ -889,11 +940,29 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
     if (o) Object.assign(p, o);
   }
 
+  dropOverlaps(annual, quarterly);
   annual.sort((a, b) => b.date.localeCompare(a.date));
   quarterly.sort((a, b) => b.date.localeCompare(a.date));
   fixShareScale(quarterly, annual);
   addBackInterest([...annual, ...quarterly]);
   return { annual: annual.slice(0, annualYears), quarterly: quarterly.slice(0, nQuarters) };
+}
+
+/**
+ * Periodos que se pisan al cambiar el cierre del ejercicio: queda el del calendario nuevo (Ferguson: el año natural 2025
+ * y no el ejercicio a julio, y sus trimestres naturales). Dos ejercicios con unos días de diferencia son el mismo con
+ * dos fechas (CleanSpark): queda el último, salvo que no traiga ventas ni beneficio (Yum: 2015 rehecho sin China).
+ */
+function dropOverlaps(...lists: SecPeriod[][]) {
+  for (const list of lists) {
+    list.sort((a, b) => a.date.localeCompare(b.date));
+    for (let i = list.length - 2; i >= 0; i--) {
+      const a = list[i], b = list[i + 1];
+      if (days(b.startDate, a.date) <= (a.periodType === "annual" ? 120 : 20)) continue;
+      const same = days(a.date, b.date) < 15 && (b.totalRevenue === undefined || b.netIncome === undefined) && a.totalRevenue !== undefined;
+      list.splice(same ? i + 1 : i, 1);
+    }
+  }
 }
 
 /**

@@ -4,7 +4,7 @@
 // - Yahoo solo rellena los campos que la SEC no trae para ese mismo periodo (p. ej. el BPA de Visa
 //   o Berkshire, que se publica por clase de acción, o la variación de circulante).
 // - Periodos que solo tiene Yahoo: los más recientes (un trimestre que la SEC aún no ha procesado)
-//   y los más antiguos que la SEC no cubre. Llevan source: "yahoo".
+//   los más antiguos que la SEC no cubre y los que faltan en medio. Llevan source: "yahoo".
 
 import type { SecPeriod } from "./normalize";
 
@@ -54,7 +54,9 @@ export function mergeSecWithYahoo(sec: SecPeriod[], yahoo: any[]): any[] {
     if (used.has(i)) return;
     const t = ts(y.date);
     // Fecha como "AAAA-MM-DD", igual que las de la SEC (Yahoo da Date y quien ordena usa localeCompare)
-    if (t > newest + TOLERANCE_MS || t < oldest - TOLERANCE_MS) merged.push({ ...y, date: Number.isFinite(t) ? new Date(t).toISOString().slice(0, 10) : y.date, source: "yahoo" });
+    // Un hueco entre los de la SEC (el T4 de una recién salida a bolsa, que aún no tiene 10-K) también lo llena Yahoo
+    const hole = Math.min(...sec.map((p) => Math.abs(ts(p.date) - t))) > (sec[0].periodType === "annual" ? 300 : 75) * 24 * 60 * 60 * 1000;
+    if (t > newest + TOLERANCE_MS || t < oldest - TOLERANCE_MS || hole) merged.push({ ...y, date: Number.isFinite(t) ? new Date(t).toISOString().slice(0, 10) : y.date, source: "yahoo" });
   });
   return merged.sort((a, b) => ts(b.date) - ts(a.date));
 }
