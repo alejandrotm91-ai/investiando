@@ -369,6 +369,8 @@ function detectFiscalYears(cf: CompanyFacts): FiscalYear[] {
       .filter((e) => t(e) > t(fy.start) + 60 * DAY && t(e) < t(fy.end) - 30 * DAY)
       .filter((e) => !clash || [91, 182, 273].some((n) => Math.abs(days(fy.start, e) - n) <= 14))
       .sort()
+      // El mismo trimestre con dos cierres a un día o dos (Ciena, 31-1 y 1-2-2020): el que cuenta desde el inicio de este ejercicio
+      .filter((e, _, arr) => cumStart.get(e) === fy.start || !arr.some((x) => x !== e && Math.abs(days(x, e)) < 15 && cumStart.get(x) === fy.start))
       // un único cierre por trimestre (descarta cierres a pocos días de otro)
       .filter((e, i, arr) => i === 0 || days(arr[i - 1], e) > 60)
       .slice(0, 3);
@@ -1124,6 +1126,8 @@ function finish(p: SecPeriod): SecPeriod {
     p.grossProfit = n("totalRevenue")! - n("costOfRevenue")!;
     p.derived.push("grossProfit");
   }
+  // Un beneficio bruto mayor que las ventas mezcla dos definiciones de ventas (DHT: navieras, ventas netas de costes de viaje)
+  if (n("totalRevenue")! > 0 && n("grossProfit")! > n("totalRevenue")! * 1.001) delete p.grossProfit;
   // Deuda: corriente (vencimientos a corto + préstamos a corto) y no corriente
   // Lo habitual son dos líneas (vencimientos a corto de la deuda + préstamos a corto). DebtCurrent
   // (que ya suma ambas) solo si la empresa no publica ninguna de las dos (Lilly).

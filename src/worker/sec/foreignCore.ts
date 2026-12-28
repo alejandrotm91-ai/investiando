@@ -410,3 +410,14 @@ export function factsFrom6K(periods: ExtractedPeriod[], meta: { accn: string; fi
   }
   return gaap;
 }
+
+/** Añade a las cifras etiquetadas por la empresa las leídas con IA que falten: misma partida y periodo sin XBRL. */
+export function addUntagged(gaap: CompanyFacts["facts"]["us-gaap"], read: CompanyFacts["facts"]["us-gaap"], tagged: Set<string>) {
+  for (const [tag, node] of Object.entries(read))
+    for (const [unit, list] of Object.entries(node.units))
+      for (const f of list) if (!tagged.has(factKey(tag, f))) ((gaap[tag] ||= { units: {} }).units[unit] ||= []).push(f);
+}
+const factKey = (tag: string, f: SecFact) => `${tag}|${f.start ?? ""}|${f.end}`;
+/** Partida y periodo de cada cifra ya etiquetada (para addUntagged). */
+export const factKeys = (gaap: CompanyFacts["facts"]["us-gaap"]) =>
+  new Set(Object.entries(gaap).flatMap(([tag, node]) => Object.values(node.units).flatMap((l) => l.map((f) => factKey(tag, f)))));

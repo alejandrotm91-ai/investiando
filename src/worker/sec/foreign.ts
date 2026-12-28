@@ -2,7 +2,7 @@
 // Cálculo puro en foreignCore.ts (ver allí el porqué de cada paso).
 //
 // - Anual: XBRL del 20-F/40-F (companyfacts y, si aún no lo trae, la instancia del propio informe).
-// - Trimestral: 6-K presentados de 10 a 80 días después del cierre de un trimestre. Se descarga el
+// - Trimestral: XBRL de los 6-K si lo traen (companyfacts). Si no, 6-K presentados de 10 a 80 días después del cierre de un trimestre. Se descarga el
 //   documento, se comprueba sin IA que trae una cuenta de resultados con BPA y Claude Haiku extrae las
 //   columnas de los estados; se validan contra el texto (tabla sec_foreign, migración 0014).
 // - La tarea programada (runForeignCron) revisa una vez al día los envíos de las extranjeras consultadas
@@ -16,7 +16,7 @@ import { htmlToText } from "./earnings";
 import { fetchFilingText, foreignFilingsList, isBudgetError } from "./sync";
 import {
   annualFactsFromForeign, isForeignFiler, reportsInUsd, quarterEndFor, docPriority, statementsScore, statementsExcerpt,
-  EXTRACT_SCHEMA, EXTRACT_SYSTEM, validateExtraction, factsFrom6K, LOCAL_CURRENCY_SCORE, reportingCurrency, type Extraction, type ExtractedPeriod,
+  EXTRACT_SCHEMA, EXTRACT_SYSTEM, validateExtraction, factsFrom6K, addUntagged, factKeys, LOCAL_CURRENCY_SCORE, reportingCurrency, type Extraction, type ExtractedPeriod,
 } from "./foreignCore";
 import { localGaap, scoreAccounts, SCORE_ACCOUNTS_VERSION } from "./scoreAccounts";
 import { fillExtensionCapex } from "./capex";
@@ -106,9 +106,11 @@ export async function foreignCompanyFacts(
       for (const [tag, node] of Object.entries(tags))
         for (const [unit, list] of Object.entries(node.units || {}))
           (((merged[ns] ||= {})[tag] ||= { units: {} }).units[unit] ||= []).push(...list);
-  const { gaap, forms } = annualFactsFromForeign(merged);
+  // Muchas etiquetan también los estados de sus 6-K (ARM, Alcon, Sea): esas cifras mandan sobre las leídas con IA
+  const { gaap, forms } = annualFactsFromForeign(merged, "USD", true);
 
-  // 6-K aceptados
+  const tagged = factKeys(gaap);
+  // 6-K leídos con IA: solo lo que no viene etiquetado
   const rows = (
     await db.prepare("SELECT accn, filed, data FROM sec_foreign WHERE ticker = ? AND status = 'done'").bind(ticker).all<{ accn: string; filed: string; data: string }>()
   ).results;
@@ -120,8 +122,7 @@ export async function foreignCompanyFacts(
       continue;
     }
     forms.set(r.accn, "6-K");
-    for (const [tag, node] of Object.entries(factsFrom6K(periods, { accn: r.accn, filed: r.filed })))
-      for (const [unit, list] of Object.entries(node.units)) ((gaap[tag] ||= { units: {} }).units[unit] ||= []).push(...list);
+    addUntagged(gaap, factsFrom6K(periods, { accn: r.accn, filed: r.filed }), tagged);
   }
   // Seguimiento diario de sus 6-K (runForeignCron), solo si el 20-F está en dólares: con cuentas en
   // otra moneda (Canadian National en CAD, Ferrovial en EUR) los 6-K se rechazarían todos
@@ -274,12 +275,14 @@ export async function runForeignCron(db: D1Database, env: ClaudeEnv & { SEC_USER
     const cik = Number(JSON.parse(t.value || "{}").cik);
     if (!cik) continue;
     try {
-      (report.enqueued as any)[ticker] = await enqueueForeign(db, ticker, cik, ua);
+      const added = await enqueueForeign(db, ticker, cik, ua);
+      (report.enqueued as any)[ticker] = added;
       await db.prepare("UPDATE sec_meta SET updated_at = ? WHERE key = ?").bind(Date.now(), t.key).run();
       // Un 20-F nuevo no lo ve la revisión de 10-K/10-Q: se recarga si presentó algo después de lo guardado
       const last = await db.prepare("SELECT last_filed FROM sec_companies WHERE ticker = ?").bind(ticker).first<{ last_filed: string | null }>();
       const newer = (await foreignFilingsList(cik, last?.last_filed ?? "0000", ua)).some((f) => /^(20|40)-F/.test(f.form) && f.filed > (last?.last_filed ?? ""));
-      if (newer) await db.prepare("UPDATE sec_companies SET synced_at = 0 WHERE ticker = ?").bind(ticker).run();
+      // Un 6-K nuevo puede traer ya sus cifras etiquetadas
+      if (newer || added) await db.prepare("UPDATE sec_companies SET synced_at = 0 WHERE ticker = ?").bind(ticker).run();
       checked++;
     } catch (e) {
       if (isBudgetError(e)) break;
