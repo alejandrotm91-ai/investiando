@@ -143,13 +143,16 @@ button[aria-selected="true"] > .dk-cmd-go { opacity: 1; }
   .hero dt { font-size: 13px; }
   .hero dd { margin-top: 3px; font-size: 18px; }
   .hero-note { color: var(--m-soft); }
-  .hero-day-head { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; gap: 20px; margin: 26px 0 10px; }
-  .hero-day-head .m-h { margin: 0; font-size: 15px; }
-  .hero-balance { display: flex; align-items: center; gap: 12px; margin: 0; font-size: 13px; color: var(--m-soft); font-variant-numeric: tabular-nums; }
-  .hero-balance b { margin-left: 3px; font-weight: 600; color: var(--t); }
-  .hero-balance > i { width: 120px; height: 6px; overflow: hidden; border-radius: 6px; background: var(--m-down); }
+  .hero-day-head { grid-column: 1 / -1; display: flex; align-items: center; gap: 20px; margin: 26px 0 10px; }
+  .hero-day-head .m-h { margin: 0 auto 0 0; font-size: 15px; white-space: nowrap; }
+  #hero-movers-toggle { flex: none; margin: 0; }
+  #hero-movers-toggle > button { padding-inline: 12px; }
+  .hero-balance { flex: 0 1 auto; min-width: 0; white-space: nowrap; display: flex; align-items: center; gap: 12px; margin: 0; font-size: 13px; color: var(--m-soft); font-variant-numeric: tabular-nums; }
+  .hero-balance b { font-weight: 600; color: var(--t); }
+  .hero-balance > i { flex: 0 1 auto; width: 120px; min-width: 40px; height: 6px; overflow: hidden; border-radius: 6px; background: var(--m-down); }
   .hero-balance > i > i { display: block; height: 100%; background: var(--m-up); border-right: 2px solid var(--m-ground); }
   .hero-movers { grid-column: 1 / -1; margin: 0; padding: 0; gap: 10px; display: grid; grid-auto-flow: column; grid-auto-columns: minmax(118px, 1fr); }
+  .hero-movers[data-few] { grid-auto-columns: minmax(118px, 190px); }
   .hero-movers button { width: auto; border-radius: 14px; }
 }
 /* Sin sitio para todo en una fila: las cifras clave bajan a la segunda */

@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useState } from "react";
 import type { Position } from "../../types";
 import { CompanyLogo } from "../HoldingsTable";
 import Popover from "../desktop/Popover";
@@ -20,6 +20,10 @@ export default function PortfolioHero({
   const sum = (l: Position[]) => l.reduce((a, p) => a + p.dailyPnL, 0);
   const gains = sum(up);
   const losses = sum(down);
+  // Todas por tamaño del movimiento, o solo las que suben o bajan, de mayor a menor importe
+  const [show, setShow] = useState<"all" | "up" | "down">("all");
+  const side = show === "up" && up.length ? "up" : show === "down" && down.length ? "down" : "all";
+  const shown = side === "up" ? up : side === "down" ? down : movers.slice(0, 12);
   const [int, cents] = value < 1e6 ? value.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }).split(".") : [money(value).slice(1), null];
   const stats: [string, string, string?][] = [
     [es ? "Dividendos/año" : "Dividends/yr", money(dividends)],
@@ -71,13 +75,18 @@ export default function PortfolioHero({
           <div className="hero-day-head">
             <h2 className="m-h">{es ? "Lo que mueve la cartera hoy" : "Moving the portfolio today"}</h2>
             <p className="hero-balance">
-              <span data-tone="up">{up.length} {es ? (up.length === 1 ? "sube" : "suben") : "up"} <b>{money(gains, { sign: true, cents: false })}</b></span>
+              <span data-tone="up"><b>{money(gains, { sign: true, cents: false })}</b></span>
               <i aria-hidden="true"><i style={{ width: `${(gains / (gains - losses || 1)) * 100}%` }} /></i>
-              <span data-tone="down">{down.length} {es ? (down.length === 1 ? "baja" : "bajan") : "down"} <b>{money(losses, { cents: false })}</b></span>
+              <span data-tone="down"><b>{money(losses, { cents: false })}</b></span>
             </p>
+            <div id="hero-movers-toggle" data-toggle role="group" aria-label={es ? "Qué posiciones mostrar, de mayor a menor" : "Which positions to show, largest first"}>
+              {([["all", es ? "Todas" : "All", movers.length], ["up", es ? "Suben" : "Up", up.length], ["down", es ? "Bajan" : "Down", down.length]] as const).map(([id, name, n]) => (
+                <button key={id} type="button" aria-pressed={side === id} disabled={!n} onClick={() => setShow(id)}>{name}{id !== "all" && <i>{n}</i>}</button>
+              ))}
+            </div>
           </div>
-          <div className="hero-movers">
-            {movers.slice(0, 12).map((p, i) => (
+          <div className="hero-movers" key={side} data-few={shown.length < 6 || undefined}>
+            {shown.map((p, i) => (
               <button key={`${p.ticker}-${i}`} type="button" onClick={() => onPick(p.ticker)}>
                 <span><CompanyLogo ticker={p.ticker} name={p.name} size="sm" /><b>{p.ticker}</b></span>
                 <strong data-tone={toneOf(p.dailyPnL)}>{money(p.dailyPnL, { sign: true, cents: false })}</strong>

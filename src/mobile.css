@@ -428,6 +428,16 @@ html.dark .ms-cta { color: #022c22; }
 .hero-pop { margin: 0; padding: 7px 9px; font-size: 13px; font-weight: 400; line-height: 1.4; letter-spacing: 0; white-space: normal; color: var(--m-soft); }
 .hero-pop b { display: block; margin-top: 2px; font-size: 17px; font-weight: 600; color: var(--m-ink); }
 .m-h { margin: 24px 0 10px; font: 650 17px/1.25 "Inter", sans-serif; letter-spacing: -0.015em; color: var(--m-ink); }
+#hero-movers-toggle { display: flex; margin: 0 0 10px; }
+#hero-movers-toggle > button { cursor: pointer; }
+@media (max-width: 767px) {
+  #hero-movers-toggle:not(#_t):not(#_t):not(#_t):not(#_t):not(#_t) { gap: 2px; background: var(--m-fill) !important; border: 0 !important; box-shadow: none !important; }
+  #hero-movers-toggle:not(#_t):not(#_t):not(#_t):not(#_t):not(#_t) > button { flex: 1; background: none !important; border: 0 !important; box-shadow: none !important; font-size: 13.5px; font-weight: 600; color: var(--m-soft) !important; }
+  #hero-movers-toggle:not(#_t):not(#_t):not(#_t):not(#_t):not(#_t) > button[aria-pressed="true"] { background: var(--m-surface) !important; color: var(--m-ink) !important; box-shadow: 0 1px 2px rgba(40, 34, 20, 0.14) !important; }
+  html.dark #hero-movers-toggle:not(#_t):not(#_t):not(#_t):not(#_t):not(#_t) > button[aria-pressed="true"] { background: #2a344b !important; }
+}
+#hero-movers-toggle > button:disabled { opacity: 0.45; cursor: default; }
+#hero-movers-toggle i { margin-left: 5px; font-style: normal; font-weight: 500; color: var(--m-soft); font-variant-numeric: tabular-nums; }
 .hero-movers { display: flex; gap: 8px; margin: 0 -16px; padding: 0 16px; overflow-x: auto; overscroll-behavior-x: contain; scroll-snap-type: x proximity; scroll-padding: 0 16px; scrollbar-width: none; }
 .hero-movers::-webkit-scrollbar { display: none; }
 .hero-movers button { flex: none; width: 112px; display: flex; flex-direction: column; gap: 1px; padding: 11px 12px; scroll-snap-align: start; text-align: left; background: var(--m-surface); border: 1px solid var(--m-line); border-radius: 16px; cursor: pointer; transition: transform 120ms var(--m-press); }
