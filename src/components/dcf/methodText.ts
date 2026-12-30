@@ -65,7 +65,7 @@ export function skipWhy(m: ValueMethod, es: boolean): string {
     foreign: ["Publica en otra moneda y no se han podido pasar sus cuentas a dólares por acción.", "It reports in another currency and its accounts couldn't be converted to dollars per share."],
     no_eps: ["No tiene beneficio en los últimos 12 meses.", "It made no profit in the last 12 months."],
     thin_eps: ["Gana muy poco frente a lo previsto: un múltiplo sobre casi nada no dice nada.", "It earns very little compared with forecasts: a multiple of almost nothing says nothing."],
-    one_off_eps: ["Su beneficio viene de un ingreso puntual: en los dos últimos trimestres pierde dinero.", "Its profit comes from a one-off gain: it lost money in the last two quarters."],
+    one_off_eps: ["Su beneficio viene de ganancias ajenas al negocio que no se repiten: sin ellas pierde dinero.", "Its profit comes from gains outside the business that won't repeat: without them it loses money."],
     no_history: ["No hay historia suficiente.", "There isn't enough history."],
     no_forward: ["No hay una previsión de beneficio positiva.", "There is no positive earnings forecast."],
     no_peers: ["No hay suficientes empresas con que compararla.", "There aren't enough companies to compare it with."],

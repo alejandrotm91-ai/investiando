@@ -245,7 +245,7 @@ function ownEps(fin: any, yahoo: number | null): number | null {
 }
 
 /**
- * Proporción entre el beneficio del negocio y el publicado (1 = no hay nada que quitar). Quita lo que no se repite: una
+ * Proporción entre el beneficio del negocio y el publicado (1 = no hay nada que quitar; 0 = sin eso no gana dinero). Quita lo que no se repite: una
  * plusvalía o pérdida fuera de la actividad (lo que se aparta de lo habitual, si es más de la cuarta parte del beneficio)
  * y un crédito fiscal (paga impuestos negativos quien antes pagaba al menos un 10 %; pasa al 21 %; en las
  * eléctricas no, que tienen créditos por renovables todos los años: NextEra). Solo si las dos cifras difieren en más de 1,5 veces: con menos, no acierta más que la publicada
@@ -258,7 +258,9 @@ function recurringShare(periods: any[], usual: any[][], before: any[], utility: 
   const ref = usual.map((ps) => (ps.length ? outside(ps) : NaN)).filter(Number.isFinite).sort((x, y) => x - y);
   if (!(pre > 0) || !(ni > 0) || !Number.isFinite(tax) || ref.length < 3) return 1;
   // Ganancia o pérdida de verdad, no solo menos gasto que antes (Resideo dejó de pagar su indemnización anual a Honeywell)
-  const out = outside(periods), gap = out > 0 ? clampTo(out - ref[1], 0, out) : clampTo(out - ref[1], out, 0);
+  // Si unos años gana y otros pierde fuera (las acciones que tiene Bio-Rad), lo habitual es nada
+  const base = ref[0] < 0 && ref[2] > 0 ? 0 : ref[1], out = outside(periods);
+  const gap = out > 0 ? clampTo(out - base, 0, out) : clampTo(out - base, out, 0);
   const extra = Math.abs(gap) > pre * 0.25 ? gap : 0;
   const credit = tax < 0 && !utility && sum(before, "taxProvision") / sum(before, "pretaxIncome") >= 0.1;
   if (!extra && !credit) return 1;
@@ -266,7 +268,8 @@ function recurringShare(periods: any[], usual: any[][], before: any[], utility: 
   // Lo que asumen los socios minoritarios (NextEra) se respeta; si es mucho, son actividades interrumpidas y se quita
   const others = ni - (pre - tax), partners = Math.abs(others) < pre * 0.25 ? others : 0;
   const share = ((pre - extra) * (1 - rate) + partners) / ni;
-  return share > 0 && (share < 1 / 1.5 || share > 1.5) ? share : 1;
+  if (share <= 0) return 0; // todo lo que gana viene de fuera de su negocio (Bio-Rad y sus acciones de Sartorius)
+  return share < 1 / 1.5 || share > 1.5 ? share : 1;
 }
 
 /**
@@ -332,13 +335,13 @@ export function buildBogleInputs(symbol: string, stock: any, fin: any, priceOver
 
   // BPA de partida
   let epsBase: number | null = epsOwn;
-  if (shareTTM !== 1 && epsOwn !== null) {
+  if (shareTTM !== 1 && epsOwn) {
     profileNotes.push({
       en: `12-month EPS ($${epsTTM!.toFixed(2)}) includes one-off gains, losses or tax credits that won't repeat: without them it is $${epsOwn.toFixed(2)}.`,
       es: `El BPA de 12 meses ($${epsTTM!.toFixed(2)}) incluye plusvalías, pérdidas o créditos fiscales que no se repetirán: sin ellos es de $${epsOwn.toFixed(2)}.`,
     });
   }
-  if (epsTTM !== null && epsTTM > 0 && epsOwn !== null) {
+  if (epsTTM !== null && epsTTM > 0 && epsOwn) {
     if (profile === "cyclical") {
       const last5 = epsDesc.slice(0, 5).filter((v): v is number => v !== null);
       const avg = last5.length >= 3 ? last5.reduce((a, v) => a + v, 0) / last5.length : null;

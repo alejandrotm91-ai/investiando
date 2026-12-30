@@ -216,7 +216,7 @@ export function intrinsicValue(fin: any, stock: any, points: any[] | null | unde
   const fwd0 = num(stock?.forwardEps), fwd = fwd0 === null ? null : fwd0 * cycle;
   const thin = eps !== null && eps > 0 && fwd !== null && eps < fwd * 0.25;
   // Gana dinero en 12 meses por un ingreso puntual, pero su negocio pierde en los dos últimos trimestres (Lakefront)
-  const oneOff = eps !== null && eps > 0 && !isBank && !reit && (dcf.block === "past_losses" || dcf.block === "no_profit") && [0, 1].every((i) => (num(quarterly[i]?.operatingIncome) ?? 0) < 0 && (num(quarterly[i]?.dilutedEPS) ?? 0) < eps * 0.05);
+  const oneOff = (eps === 0 && (raw.epsTTM ?? 0) > 0) || eps !== null && eps > 0 && !isBank && !reit && (dcf.block === "past_losses" || dcf.block === "no_profit") && [0, 1].every((i) => (num(quarterly[i]?.operatingIncome) ?? 0) < 0 && (num(quarterly[i]?.dilutedEPS) ?? 0) < eps * 0.05);
   const hasEps = eps !== null && eps > 0 && !thin && !oneOff;
   const norm = eps !== null && raw.epsTTM && Math.abs(eps / raw.epsTTM - 1) > 0.02 ? 1 : 0; // no es el de los últimos 12 meses
   const noEps: SkipReason = thin ? "thin_eps" : oneOff ? "one_off_eps" : "no_eps";
