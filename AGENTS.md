@@ -756,6 +756,7 @@ Reglas fijas, sin IA: la misma empresa con las mismas cuentas da siempre el mism
 - **Señales** (solo si hay dato; las que no cambian se nombran en una línea):
   - Ritmo de las ventas frente al año anterior; compras de empresas (fondo de comercio); momento del ciclo (percentil de su margen en sus ejercicios, seis como mínimo: ≥ 80 % alto, ≤ 20 % bajo; sin 2020); beneficio que no se repite (`recurringTtm`, el mismo ajuste que los motores).
   - Caja frente a beneficio: ≥ 160 % "más que su beneficio"; si es baja, solo se culpa a la inversión cuando explica al menos la mitad de la diferencia. Quema de caja: años que dura el efectivo (≥ 3 holgado, < 1,5 corto).
+  - Gráfico de la deuda cuando sobra efectivo o no hay EBITDA: efectivo menos deuda, hacia arriba en verde si sobra y hacia abajo en rojo si debe. En las señales, las barras bajo cero de una sola serie van siempre en rojo (`signed` de `Chart.tsx`).
   - Deuda neta ÷ EBITDA: 2 / 3,5 / 5; eléctricas 4,5 / 6 / 7,5; inmobiliarias 5,5 / 7,5 / 9,5. Cobertura de intereses: 1,5 / 3 / 6; en esas dos, 1,5 / 2,2 / 3.
   - Rentabilidad de lo invertido: 8 % y 15 %. Bancos y aseguradoras: rentabilidad de los fondos propios, 8 % y 12 %, eficiencia, provisiones, préstamos y depósitos, siniestralidad y capital.
   - Cobros, existencias y cobros por adelantado frente a las ventas; inversión; número de acciones; pago en acciones; dividendos y recompras frente a la caja libre (o al beneficio en financieras).

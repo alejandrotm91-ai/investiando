@@ -9,7 +9,7 @@ import { monthOf, seriesName } from "./analysisText";
 const show = (u: Unit, v: number | null) =>
   !isNum(v) ? "—" : u === "money" ? big(v) : u === "usd" ? usd(v) : u === "pct" ? pc(v, Math.abs(v) >= 100 ? 0 : 1) : u === "times" ? `${v.toFixed(1)}×` : u === "days" ? String(Math.round(v)) : v.toFixed(0);
 
-export default function Chart({ data, es, template, height = 76, alert, bare, name, fmt }: { data: Data; es: boolean; template?: Template; height?: number; alert?: boolean; bare?: boolean; name?: (id: string) => string; fmt?: (v: number | null) => string }) {
+export default function Chart({ data, es, template, height = 76, alert, signed, bare, name, fmt }: { data: Data; es: boolean; template?: Template; height?: number; alert?: boolean; /** Las barras bajo cero, en rojo: pérdidas, caja que falta, deuda. */ signed?: boolean; bare?: boolean; name?: (id: string) => string; fmt?: (v: number | null) => string }) {
   const [at, setAt] = useState<number | null>(null), plot = useRef<HTMLDivElement>(null), open = at !== null;
   useEffect(() => {
     if (!open) return;
@@ -26,7 +26,7 @@ export default function Chart({ data, es, template, height = 76, alert, bare, na
   else { const pad = (hi - lo || Math.abs(hi) || 1) * 0.12; lo -= pad; hi += pad; }
   const span = hi - lo || 1, y = (v: number) => ((hi - v) / span) * 100, x = (i: number) => ((i + 0.5) / n) * 100;
   const last = Math.max(...data.series.map((s) => s.values.reduce((k: number, v, i) => (isNum(v) ? i : k), 0)));
-  const i = at ?? last, color = (k: number) => (two && k === 0 ? "base" : alert ? "alert" : "main");
+  const i = at ?? last, color = (k: number, v?: number | null) => (two && k === 0 ? "base" : alert || (signed && bars && !two && isNum(v) && v < 0) ? "alert" : "main");
   const move = (e: PointerEvent<HTMLDivElement>) => { const r = e.currentTarget.getBoundingClientRect(); setAt(Math.min(n - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * n)))); };
   const ref = data.unit === "index" ? 100 : lo < 0 && hi > 0 ? 0 : null;
   const label = data.series.map((s) => { const f = s.values.findIndex(isNum); return `${nameOf(s.id)}: ${cell(s.values[f])} (${monthOf(data.labels[f], es)}) → ${cell(s.values[last])} (${monthOf(data.labels[last], es)})`; }).join("; ");
@@ -37,7 +37,7 @@ export default function Chart({ data, es, template, height = 76, alert, bare, na
         {!bare && at !== null && <s style={{ left: `${x(i)}%` }} />}
         {bars
           ? data.series.map((s, k) => s.values.map((v, j) => isNum(v) && v !== 0 && (
-            <i key={`${k}-${j}`} data-c={color(k)} data-neg={v < 0 || undefined} data-dim={(at !== null && j !== at) || undefined}
+            <i key={`${k}-${j}`} data-c={color(k, v)} data-neg={v < 0 || undefined} data-dim={(at !== null && j !== at) || undefined}
               style={{ left: `${(j / n) * 100 + (two ? k * 0.42 + 0.08 : 0.14) * (100 / n)}%`, width: `${(two ? 0.4 : 0.72) * (100 / n)}%`, top: `${y(Math.max(0, v))}%`, height: `max(2px, ${(Math.abs(v) / span) * 100}%)` }} />
           )))
           : <>
@@ -60,7 +60,7 @@ export default function Chart({ data, es, template, height = 76, alert, bare, na
       {!bare && (
         <figcaption>
           <span>{monthOf(data.labels[i], es)}</span>
-          {data.series.map((s, k) => <span key={k}><i data-c={color(k)} data-line={!bars || undefined} data-dash={(!bars && two && k === 0) || undefined} />{nameOf(s.id)} <b>{cell(s.values[i])}</b></span>)}
+          {data.series.map((s, k) => <span key={k}><i data-c={color(k, s.values[i])} data-line={!bars || undefined} data-dash={(!bars && two && k === 0) || undefined} />{nameOf(s.id)} <b>{cell(s.values[i])}</b></span>)}
         </figcaption>
       )}
     </figure>

@@ -250,7 +250,7 @@ export function signalText(s: Signal, a: StatementAnalysis, es: boolean): string
 
 const SERIES: Record<string, L2> = {
   revenue: ["Ventas", "Sales"], net: ["Beneficio neto", "Net profit"], fcf: ["Caja libre", "Free cash flow"], op: ["Beneficio operativo", "Operating profit"], margin: ["Margen", "Margin"], growth: ["Crecimiento anual", "Annual growth"],
-  goodwill: ["Fondo de comercio", "Goodwill"], capex: ["Inversión", "Investment"], receivables: ["Por cobrar", "Receivables"], inventory: ["Existencias", "Inventory"], advances: ["Cobrado por adelantado", "Collected in advance"], netDebt: ["Deuda neta", "Net debt"],
+  goodwill: ["Fondo de comercio", "Goodwill"], capex: ["Inversión", "Investment"], receivables: ["Por cobrar", "Receivables"], inventory: ["Existencias", "Inventory"], advances: ["Cobrado por adelantado", "Collected in advance"], netCash: ["Efectivo menos deuda", "Cash minus debt"],
   leverage: ["Deuda neta ÷ EBITDA", "Net debt ÷ EBITDA"], coverage: ["Beneficio ÷ intereses", "Profit ÷ interest"], shares: ["Acciones (inicio = 100)", "Shares (start = 100)"], sbc: ["Pago en acciones ÷ ventas", "Pay in shares ÷ sales"], given: ["Dividendos y recompras", "Dividends and buybacks"], roic: ["Rentabilidad", "Return"],
   ocf: ["Caja de su negocio", "Operating cash flow"], ffo: ["FFO", "FFO"], efficiency: ["Gastos ÷ ingresos", "Costs ÷ revenue"], roe: ["Rentabilidad del capital", "Return on equity"], capital: ["Capital ÷ activos", "Equity ÷ assets"], loans: ["Préstamos", "Loans"], deposits: ["Depósitos", "Deposits"], claims: ["Siniestros ÷ primas", "Claims ÷ premiums"], provision: ["Provisión para impagos", "Provision for bad loans"],
 };

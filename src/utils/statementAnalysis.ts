@@ -392,13 +392,13 @@ export function analyzeStatements(ticker: string, fin: any, quote?: any, want: L
     }
     // Deuda
     const lev = (r: Row) => (has(r.netDebt, r.ebitda) && r.ebitda! > 0 ? r.netDebt! / (r.ebitda! * span) : null), v = lev(now), v0 = lev(before);
-    const debtChart = chart("money", "bar", ["netDebt", (r) => r.netDebt]);
+    const netCashChart = chart("money", "bar", ["netCash", (r) => (r.netDebt === null ? null : -r.netDebt)]);
     const [ok, high, over] = template === "reit" ? [5.5, 7.5, 9.5] : template === "utility" ? [4.5, 6, 7.5] : [2, 3.5, 5];
-    if (now.netDebt !== null && now.netDebt <= 0) say("debt", "good", "net_cash", -now.netDebt, "money", { debt: now.debt!, cash: now.liquid! }, debtChart);
+    if (now.netDebt !== null && now.netDebt <= 0) say("debt", "good", "net_cash", -now.netDebt, "money", { debt: now.debt!, cash: now.liquid! }, netCashChart);
     else if (v !== null) {
       const up = v0 !== null && v - v0 > 0.5;
       say("debt", v > over ? "bad" : v > high || (up && v > ok) ? "watch" : v <= ok ? "good" : "info", v > high ? "high" : v <= ok ? "low" : up ? "rising" : "mid", v, "times", { money: now.netDebt! }, chart("times", "line", ["leverage", lev]), v0);
-    } else if (now.netDebt !== null && has(now.ebitda) && now.ebitda! <= 0) say("debt", "bad", "no_ebitda", now.netDebt, "money", { money: now.netDebt }, debtChart);
+    } else if (now.netDebt !== null && has(now.ebitda) && now.ebitda! <= 0) say("debt", "bad", "no_ebitda", now.netDebt, "money", { money: now.netDebt }, netCashChart);
     const cov = (r: Row) => { const e = template === "reit" ? r.ebitda : r.operatingIncome; return has(e, r.interest) && r.interest! > 0 ? e! / r.interest! : null; }, cv = cov(now);
     if (cv !== null && now.interest! > 0.005 * R! && template !== "early") {
       const [bad, low, fine] = heavy ? [1.5, 2.2, 3] : [1.5, 3, 6];

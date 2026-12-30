@@ -145,7 +145,7 @@ function SignalItem({ s, a, es }: { key?: string; s: Signal; a: Analysis; es: bo
       <Tip name={signalName(s.id, es)} text={signalWhat(s.id, es)} es={es} />
       <strong>{signalValue(s, es)}{s.before !== undefined && <small>{es ? "antes" : "was"} {signalValue(s, es, s.before)}</small>}</strong>
       <p>{signalText(s, a, es)}</p>
-      {s.chart && <Chart data={s.chart} es={es} template={a.template} />}
+      {s.chart && <Chart data={s.chart} es={es} template={a.template} signed={s.id !== "provisions"} />}
     </li>
   );
 }

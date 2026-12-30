@@ -182,7 +182,7 @@ function BizSignals({ b, data, fin, es }: { b: Business; data: SegmentData; fin:
             <Tip name={bizSignalName(s, es)} text={bizSignalWhat(s, es)} es={es} />
             <strong>{bizSignalValue(s)}{isNum(s.before) && <small>{es ? "antes" : "was"} {bizSignalValue(s, s.before)}</small>}</strong>
             <p>{bizSignalText(s, nameOf(s.line), b, fin, es)}</p>
-            <Chart data={chart(s.series, s.seriesUnit, s.seriesUnit === "money" ? "bar" : "line")} es={es} alert={s.id === "loss" || s.tone === "bad" || s.tone === "watch"} name={() => (s.id === "margin_down" || s.id === "margin_up" ? (es ? "Margen" : "Margin") : s.id === "loss" ? (es ? "Resultado" : "Result") : s.id === "falling" ? (es ? "Ventas" : "Sales") : es ? "Del total" : "Of the total")} />
+            <Chart data={chart(s.series, s.seriesUnit, s.seriesUnit === "money" ? "bar" : "line")} es={es} signed alert={s.id === "loss" || s.tone === "bad" || s.tone === "watch"} name={() => (s.id === "margin_down" || s.id === "margin_up" ? (es ? "Margen" : "Margin") : s.id === "loss" ? (es ? "Resultado" : "Result") : s.id === "falling" ? (es ? "Ventas" : "Sales") : es ? "Del total" : "Of the total")} />
           </li>
         ))}
       </ul>
@@ -205,7 +205,7 @@ function KpiCard({ it, data, es }: { key?: string; it: KpiItem; data: KpiData; e
         <small>{it.kind === "guidance" ? (es ? "frente a lo previsto" : "against its outlook") : it.kind === "mix" ? (es ? "en un año" : "in a year") : isNum(it.before) ? `${es ? "antes" : "was"} ${kpiValue(it.before, it.unit)}` : ""}</small>
       </strong>
       <p>{it.stale ? (es ? `Último dato, de ${monthOf(it.stale, es)}: no aparece en los comunicados posteriores. ` : `Latest figure from ${monthOf(it.stale, es)}: it isn't in later releases. `) : ""}{text}</p>
-      <Chart data={{ unit: "pct", kind: bars ? "bar" : "line", labels: it.labels, series: it.series }} es={es} alert={it.tone === "bad"} name={(id) => names[id] ?? ""} fmt={(v) => kpiValue(it.kind === "mix" && isNum(v) ? Math.round(v * 10) / 10 : v, it.unit)} />
+      <Chart data={{ unit: "pct", kind: bars ? "bar" : "line", labels: it.labels, series: it.series }} es={es} signed alert={it.tone === "bad"} name={(id) => names[id] ?? ""} fmt={(v) => kpiValue(it.kind === "mix" && isNum(v) ? Math.round(v * 10) / 10 : v, it.unit)} />
     </li>
   );
 }
