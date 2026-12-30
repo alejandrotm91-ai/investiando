@@ -796,3 +796,25 @@ Mismas ideas que §15: reglas fijas y sin IA al abrirlo, el motor da códigos y 
 ---
 
 *Memoria de Cálculo DCF — investiando.app. Generada por Claude (Anthropic) — agosto 2026. No constituye asesoría de inversión.*
+
+## 17. Divergencias entre precio y RSI (`src/worker/divergence.ts`)
+
+Lectura del gráfico de precio de Stock Explorer. **No es una señal y no entra en ninguna nota**: ver la prueba.
+
+**Reglas** (siempre con cierres diarios y RSI de 14 sesiones de Wilder):
+- Suelo = cierre más bajo de las 5 sesiones anteriores y las 5 siguientes; se confirma 5 sesiones después. Techo = lo contrario.
+- Cada suelo se compara con el cierre más bajo de los suelos anteriores separados entre 10 y 60 sesiones.
+- Alcista: el segundo cierra como mucho un 2 % por encima del primero (y no más de un 20 % por debajo), el RSI del primero era ≤ 40 y el del segundo es al menos 3 puntos mayor. Bajista: simétrica (RSI del primero ≥ 60 y el segundo al menos 3 puntos menor).
+- Varias seguidas contra el mismo primer suelo son una sola: vale la última.
+- El volumen (media de 3 sesiones alrededor de cada suelo) se muestra, pero no decide.
+
+**Prueba** (diciembre de 2026; 300 empresas del universo, 10 años; rentabilidad frente a la media de las 300 desde la confirmación):
+
+| Caso | Nº | 5 sesiones | 20 sesiones | 60 sesiones | Rompe el suelo/techo en 40 |
+|---|---|---|---|---|---|
+| Alcista | 4.788 | −0,0 % | +0,2 % (t 1,3) | −0,0 % | 56 % |
+| Dos caídas sin divergencia | 4.432 | −0,0 % | +0,2 % (t 1,0) | +0,3 % | 55 % |
+| Bajista | 9.049 | −0,0 % | −0,2 % (t −1,2) | −0,5 % (t −1,8) | 73 % |
+| Dos subidas sin divergencia | 7.644 | −0,0 % | −0,2 % (t −1,5) | −0,6 % (t −2,6) | 72 % |
+
+Exigir menos volumen no la mejora, ni usar mínimos y máximos del día u otras ventanas (3 u 8 sesiones, 40 o 90 de separación, 8 puntos de RSI). Límite: son las empresas de hoy (sesgo de supervivencia, que favorece a las alcistas). La vista muestra estas cifras (`HISTORY` en `DivergenceNote.tsx`): si cambian las reglas, rehacer la prueba con el mismo módulo.

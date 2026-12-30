@@ -12,6 +12,7 @@ import { env as cfEnv } from "cloudflare:workers";
 import { secForModels } from "../sec/sync";
 import { sparkQuotes, liveQuote, treasury10y, dailyCloses } from "../spark";
 import { dailyRsi, intradayRsi, monthEndRsi, withMissing } from "../rsi";
+import { findDivergences } from "../divergence";
 import { mergeSecWithYahoo, adjustForSplits, spinDivisor } from "../sec/merge";
 import { validTicker } from "../security/http";
 import { ADR_SHARES, LOCAL_CURRENCY } from "../../data/localCurrency";
@@ -2731,7 +2732,8 @@ export function registerLegacyRoutes(app: LegacyApp) {
           // 50 sesiones en las series diarias (~80 días naturales) y 12 meses en las mensuales
           const lookback = new Date(startDate);
           if (interval === "1mo") lookback.setMonth(lookback.getMonth() - 13);
-          else lookback.setDate(lookback.getDate() - 80);
+          // Con RSI, también las divergencias: el primer suelo puede ser de 60 sesiones antes del periodo
+          else lookback.setDate(lookback.getDate() - (closesPromise ? 120 : 80));
           const historicalData = await fetchSafeChartHistory(symbol, lookback, now, interval);
           if (historicalData && historicalData.length > 0) {
             const rows: { date: string; close: number; open?: number; high?: number; low?: number; volume?: number; partial?: boolean }[] = historicalData.map((d: any) => ({
@@ -2768,9 +2770,13 @@ export function registerLegacyRoutes(app: LegacyApp) {
             // A la serie de spark le falta a veces una sesión suelta: se completa con las barras diarias del gráfico
             const closes = closesPromise ? await closesPromise : [];
             const byDay = closes.length ? dailyRsi(monthly ? closes : withMissing(closes, rows.map((r) => [r.date, r.close]))) : null;
+            // Divergencias entre precio y RSI, en la barra de su segundo suelo o techo (solo sesiones terminadas)
+            const divs = new Map(byDay && !monthly && timeframe !== "1W"
+              ? findDivergences(rows.filter((r) => !r.partial), byDay).map((d) => [d.to, d] as const)
+              : []);
             const byMonth = byDay && monthly ? monthEndRsi(byDay) : null;
             data = rows
-              .map((r, i) => ({ ...r, volAvg: avgs[i], rsi: byMonth ? byMonth.get(r.date.slice(0, 7)) : byDay?.get(r.date) }))
+              .map((r, i) => ({ ...r, volAvg: avgs[i], rsi: byMonth ? byMonth.get(r.date.slice(0, 7)) : byDay?.get(r.date), div: divs.get(r.date) }))
               .filter((r) => r.date >= startKey);
           }
         } catch (apiError) {

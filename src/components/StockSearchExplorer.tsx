@@ -60,6 +60,7 @@ import {
   CartesianGrid, 
   ReferenceLine,
   ReferenceArea,
+  ReferenceDot,
   Legend
 } from "recharts";
 import { CompanyLogo, getTickerSector, getTickerSubsector, getSectorSpanish, getSectorColor, getTypeBadgeConfig, registerTickerProfiles } from "./HoldingsTable";
@@ -70,6 +71,8 @@ import ValuationMultiples from "./ValuationMultiples";
 import EarningsPreviewCard from "./EarningsPreviewCard";
 import EtfInside from "./EtfInside";
 import Popover from "./desktop/Popover";
+import DivergenceNote from "./DivergenceNote";
+import type { Divergence } from "../worker/divergence";
 import { CandleShape, toCandleRows, useChartMode } from "./Candles";
 import { ChartLine, ChartCandlestick } from "lucide-react";
 
@@ -317,7 +320,7 @@ export default function StockSearchExplorer({
 
   // Chart timeframe state
   const [chartRange, setChartRange] = useState<"1D" | "1W" | "1M" | "6M" | "YTD" | "1Y" | "5Y" | "ALL">("1M");
-  const [chartData, setChartData] = useState<Array<{ date: string; close: number; open?: number; high?: number; low?: number; volume?: number; volAvg?: number; partial?: boolean; rsi?: number }>>([]);
+  const [chartData, setChartData] = useState<Array<{ date: string; close: number; open?: number; high?: number; low?: number; volume?: number; volAvg?: number; partial?: boolean; rsi?: number; div?: Divergence }>>([]);
   // Gráfico de precio en línea o en velas; se recuerda en el navegador
   const [chartMode, changeChartMode] = useChartMode("investiando_explorer_chart_mode");
   const [loadingChart, setLoadingChart] = useState<boolean>(false);
@@ -881,6 +884,36 @@ export default function StockSearchExplorer({
     for (let i = plotChartData.length - 1; i >= 0; i--) { const v = (plotChartData[i] as any).rsi; if (typeof v === "number") return v; }
     return null;
   }, [plotChartData]);
+  // Divergencias precio-RSI del rango (las calcula el servidor en 1M, 6M, YTD y 1Y): una elegida, las demás tenues
+  const divs = useMemo(() => chartData.flatMap((d) => (d.div ? [d.div] : [])), [chartData]);
+  const [divPick, setDivPick] = useState<string | null>(null);
+  const pickedAt = divs.findIndex((d) => d.to === divPick);
+  const divIndex = pickedAt >= 0 ? pickedAt : divs.length - 1;
+  const [divShown, setDivShown] = useState(() => { try { return localStorage.getItem("investiando_explorer_divergences") !== "off"; } catch { return true; } });
+  const changeDivShown = (v: boolean) => { setDivShown(v); try { localStorage.setItem("investiando_explorer_divergences", v ? "on" : "off"); } catch { /* sin almacenamiento */ } };
+  const divLines = useMemo(() => {
+    if (!divs.length || !plotChartData.length) return [];
+    const base = chartData[0]?.close || 1, first = chartData[0].date;
+    const price = (c: number) => (isComparing ? (c / base - 1) * 100 : c);
+    // En velas semanales, la barra que contiene ese día
+    const bar = (date: string) => plotChartData.find((r: any) => r.date >= date)?.date;
+    return divs.flatMap((d, i) => {
+      // Si el primer suelo queda antes del rango, la línea entra por el borde izquierdo a la altura que le toca
+      const t = (x: string) => Date.parse(x), cut = d.from < first ? (t(first) - t(d.from)) / (t(d.to) - t(d.from)) : 0;
+      const x1 = bar(cut ? first : d.from), x2 = bar(d.to);
+      if (!x1 || !x2 || x1 === x2) return [];
+      return [{ i, x1, x2, starts: !cut, p1: price(d.c1 + (d.c2 - d.c1) * cut), p2: price(d.c2), r1: d.r1 + (d.r2 - d.r1) * cut, r2: d.r2 }];
+    });
+  }, [divs, chartData, plotChartData, isComparing]);
+  // Trazos para el gráfico de precio ("p") y el del RSI ("r")
+  const drawDivergences = (k: "p" | "r") => !divShown ? null : [...divLines].sort((a, b) => Number(a.i === divIndex) - Number(b.i === divIndex)).flatMap((l) => {
+    const on = l.i === divIndex, ink = theme === "light" ? "#0f172a" : "#f8fafc", paper = theme === "light" ? "#ffffff" : "#0f1115";
+    const y1 = k === "p" ? l.p1 : l.r1, y2 = k === "p" ? l.p2 : l.r2;
+    return [
+      <ReferenceLine key={`${k}${l.i}`} segment={[{ x: l.x1, y: y1 }, { x: l.x2, y: y2 }]} stroke={ink} strokeOpacity={on ? 1 : 0.3} strokeWidth={on ? 2 : 1.25} ifOverflow="visible" />,
+      ...(on ? [...(l.starts ? [[l.x1, y1] as const] : []), [l.x2, y2] as const].map(([x, y], n) => <ReferenceDot key={`${k}${l.i}-${n}`} x={x} y={y} r={4} fill={ink} stroke={paper} strokeWidth={2} ifOverflow="visible" />) : []),
+    ];
+  });
   const rsiState = (v: number) => v >= 70
     ? { tone: "high", text: language === "EN" ? "Overbought" : "Sobrecompra" }
     : v <= 30
@@ -1738,6 +1771,7 @@ export default function StockSearchExplorer({
                               dot={false}
                             />
                           )}
+                          {drawDivergences("p")}
                         </ComposedChart>
                       </ResponsiveContainer>
                       </div>
@@ -1805,6 +1839,7 @@ export default function StockSearchExplorer({
                                 <ReferenceArea y1={30} y2={70} fill={theme === "light" ? "rgba(15,23,42,0.04)" : "rgba(248,250,252,0.05)"} />
                                 {[30, 70].map((y) => <ReferenceLine key={y} y={y} stroke={theme === "light" ? "#94a3b8" : "#64748b"} strokeDasharray="3 3" />)}
                                 <Line dataKey="rsi" type="monotone" stroke={theme === "light" ? "#6d4bc3" : "#a78bfa"} strokeWidth={1.8} dot={false} activeDot={{ r: 3 }} isAnimationActive={false} />
+                                {drawDivergences("r")}
                               </ComposedChart>
                             </ResponsiveContainer>
                           </div>
@@ -1817,6 +1852,17 @@ export default function StockSearchExplorer({
                       </div>
                     )}
                   </div>
+                  {lastRsi !== null && ["1M", "6M", "YTD", "1Y"].includes(chartRange) && (
+                    <DivergenceNote
+                      list={divs}
+                      index={divIndex}
+                      onIndex={(i) => setDivPick(divs[i].to)}
+                      shown={divShown}
+                      onShown={changeDivShown}
+                      closeOn={(date) => chartData.find((d) => d.date === date)?.close}
+                      es={language !== "EN"}
+                    />
+                  )}
                 </div>
 
                 {/* WALL STREET ANALYST TARGETS & SECTOR-NORMALIZED SCORE */}

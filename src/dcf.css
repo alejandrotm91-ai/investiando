@@ -104,6 +104,19 @@ html.dark .dv-scen button[aria-pressed="true"] { background: #2a344b; }
 .rsi .dk-pop-panel { max-width: calc(100vw - 72px); padding: 12px 14px; border: 1px solid var(--m-line); }
 .rsi .dk-pop-panel p { font-size: 13.5px; line-height: 1.5; color: var(--m-ink); }
 .rsi-plot { height: 84px; }
+.div-note header { flex-wrap: wrap; justify-content: flex-start; gap: 2px 10px; }
+.div-note .dk-pop + span:not(.div-dates) { margin-left: auto; }
+.div-tools { display: flex; align-items: center; gap: 12px; margin-left: auto; }
+.div-step { display: flex; align-items: center; gap: 2px; font-variant-numeric: tabular-nums; }
+.div-step button { display: grid; place-items: center; width: 32px; height: 32px; border-radius: 8px; color: var(--m-ink); cursor: pointer; }
+.div-step button:disabled { opacity: 0.3; cursor: default; }
+.div-lines { min-height: 32px; font-weight: 550; color: var(--m-accent); cursor: pointer; }
+.div-note > p { max-width: 74ch; margin-top: 4px; font-size: 13.5px; line-height: 1.5; color: var(--m-ink); font-variant-numeric: tabular-nums; }
+.div-note > .div-history { color: var(--m-soft); font-size: 13px; }
+@media (hover: hover) and (pointer: fine) {
+  .div-step button:not(:disabled):hover { background: var(--m-line); }
+  .div-lines:hover { text-decoration: underline; text-underline-offset: 3px; }
+}
 .dv-info { position: relative; display: inline-flex; align-items: center; gap: 7px; padding: 4px 0; border-radius: 6px; text-align: left; color: var(--m-ink); }
 .dv-info::after { content: ""; position: absolute; inset: -7px -8px; }
 .dv-info svg { flex: none; color: var(--m-soft); transition: color 140ms ease; }
