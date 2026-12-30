@@ -66,13 +66,14 @@ export function calibrateEquity(a: any[], q: any[], cal: ModelCalibration, insur
   const caps = a.map(tangible).filter((v): v is number => v !== undefined && v > 0);
   const n = caps.length - 1;
   const capitalCagr = !light && n >= 3 ? (Math.pow(caps[0] / caps[n], 1 / n) - 1) * 100 : null;
-  const g = round1(clamp(capitalCagr === null ? cal.growthNormalized : (cal.growthNormalized + clamp(capitalCagr, -10, 25)) / 2, 0, Math.min(15, Math.max(target, 0))));
+  const income = Math.min(cal.growthNormalized, 25);
+  const g = round1(clamp(capitalCagr === null ? income : (income + clamp(capitalCagr, -10, 25)) / 2, 0, Math.min(15, Math.max(target, 0))));
   const ke = round1(clamp(cal.costOfEquity, MIN_COST_OF_EQUITY, 14));
   return {
     base: { earnings: ttm, capital, light, bookValue },
     calibration: {
-      ...cal, notes: [], missing: [], growthNormalized: g, growthRule: "financial",
-      opMargin: now, opMarginStart: now, opMarginHist: hist, opMarginTarget: target,
+      ...cal, notes: [], missing: [], growthNormalized: g, growthShape: null, growthRule: "financial",
+      opMargin: now, opMarginStart: now, opMarginHist: hist, opMarginTarget: target, recentLosses: false,
       waccRaw: cal.costOfEquity, wacc: ke, weightEquity: 100, weightDebt: 0,
       totalDebt: 0, totalCash: 0, minorityInterest: 0, roic: target, capexTarget: 0, capexPct: 0,
       terminalGrowth: round1(Math.min(2 + clamp(g, 0, 5) / 5, ke - 3)),

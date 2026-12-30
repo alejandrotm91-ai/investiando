@@ -109,7 +109,8 @@ export interface HistoricalCAGRs {
 export interface ModelAssumptions {
   scenario: "base" | "bull" | "bear" | "custom";
   historicalCAGRs?: HistoricalCAGRs;
-  revenueGrowthRate: number; // % crecimiento de ventas en la fase 1 (años 1–5)
+  revenueGrowthRate: number; // % crecimiento medio anual de las ventas en la fase 1 (años 1–5)
+  growthShape?: number[] | null; // empresas que crecen muy rápido: cómo se reparte ese crecimiento entre los 5 años
   operatingMarginStart: number; // % margen EBIT de partida
   operatingMarginTarget: number; // % margen EBIT que se alcanza en el año 5
   grossMarginTarget: number; // % (informativo: el gasto operativo se mantiene en % de ventas)
@@ -136,12 +137,12 @@ export interface DCFFlag {
   level: "ok" | "warn" | "bad";
   code:
     | "stale_quote" | "terminal_growth_capped" | "negative_fcff" | "terminal_heavy" | "ebitda_gap" | "terminal_multiple"
-    | "history_negative_fcf" | "low_margin" | "wacc_capped" | "ke_capped" | "return_reset" | "beta_missing" | "beta_odd" | "leverage" | "margin_reset" | "one_off" | "acquisition" | ModelCalibration["notes"][number];
+    | "history_negative_fcf" | "low_margin" | "wacc_capped" | "ke_capped" | "return_reset" | "beta_missing" | "beta_odd" | "leverage" | "margin_reset" | "recent_losses" | "one_off" | "acquisition" | ModelCalibration["notes"][number];
   v?: Record<string, number>;
 }
 
 /** Por qué no se puede valorar una empresa con un DCF. */
-export type DcfBlock = "financial" | "reit" | "no_profit" | "no_capex" | "no_shares" | "no_data" | "debt_exceeds" | "burns_capital" | "foreign";
+export type DcfBlock = "financial" | "reit" | "no_profit" | "past_losses" | "no_capex" | "no_shares" | "no_data" | "debt_exceeds" | "burns_capital" | "foreign";
 
 export interface DcfYear {
   year: number;
@@ -198,12 +199,14 @@ export interface ModelCalibration {
   latestQuarterYoY: number | null; // %
   growthRaw: number | null; // %
   growthNormalized: number; // %
+  growthShape: number[] | null; // reparto del crecimiento entre los años 1-5 (null: el mismo cada año)
   growthRule: "none" | "cut" | "cap" | "floor" | "cyclical" | "acquisition" | "financial" | "default";
   grossMargin: number; // %
   opMargin: number; // % actual (12 meses)
   opMarginStart: number; // % punto de partida: el actual, sin cargos de un solo trimestre
   opMarginHist: number | null; // % mediana de 3 ejercicios (cíclicas: media de todos)
   opMarginTarget: number; // % en el año 5
+  recentLosses: boolean; // perdió dinero en alguno de los 3 últimos ejercicios: el margen de hoy se mantiene
   daPct: number; // % (último dato)
   daTarget: number; // % (año 5)
   acquiredAmortPct: number; // %
@@ -576,15 +579,31 @@ export function computeHistoricalCAGRs(annualData: any[]): HistoricalCAGRs {
 // ---------------------------------------------------------------------------
 
 /**
- * Normaliza un crecimiento histórico para proyectarlo: recorte del 30 % si supera el 40 % (efecto base),
- * tope del 25 % y suelo del −10 %.
+ * Normaliza un crecimiento histórico para proyectarlo como media anual de 5 años: tope del 25 % y suelo del −10 %. Por
+ * encima del 40 %, un tercio de lo que crece, entre el 25 y el 30 %: lo que mantuvieron de media las que crecían así.
  */
 export function normalizeGrowth(raw: number): { g: number; rule: ModelCalibration["growthRule"] } {
-  if (raw > 40) return { g: Math.min(25, round1(raw * 0.7)), rule: "cut" };
+  if (raw > 40) return { g: round1(clamp(raw / 3, 25, 30)), rule: "cut" };
   if (raw > 25) return { g: 25, rule: "cap" };
   if (raw < -10) return { g: -10, rule: "floor" };
   return { g: round1(raw), rule: "none" };
 }
+
+/**
+ * Una empresa que crece a más del 40 % no pasa a crecer lo mismo cada año: el primero hace el 60 % de su ritmo (hasta el
+ * 60 %) y lo que pasa del 20 % se queda en un tercio cada año. Devuelve cuánto se aparta cada año de la media (producto 1),
+ * para que el crecimiento medio siga siendo el supuesto que se enseña y se puede cambiar.
+ */
+function fastGrowthShape(raw: number): number[] {
+  const first = Math.min(60, raw * 0.6);
+  const path = [0, 1, 2, 3, 4].map((t) => 1 + (20 + (first - 20) * Math.pow(0.35, t)) / 100);
+  const mean = Math.pow(path.reduce((x, y) => x * y, 1), 1 / path.length);
+  return path.map((x) => x / mean);
+}
+
+/** Crecimiento de cada uno de los años 1-5 (decimal). */
+export const growthPath = (a: Pick<ModelAssumptions, "revenueGrowthRate" | "growthShape">): number[] =>
+  [0, 1, 2, 3, 4].map((i) => (1 + a.revenueGrowthRate / 100) * (a.growthShape?.[i] ?? 1) - 1);
 
 /** Cíclica con menos de 5 ejercicios comparables: el punto medio del intervalo de 0-5 %. */
 const CYCLICAL_SPIN_GROWTH = 2.5;
@@ -595,6 +614,8 @@ const CYCLICAL = /airline|machinery|automobile|automotive parts|homebuilding|ste
 const HEALTH_PLANS = /managed health care|healthcare plans/i;
 /** Con financiera propia: su deuda incluye los préstamos a clientes y el DCF, que la resta entera, sale bajo. */
 const CAPTIVE_FINANCE = new Set(["F", "GM", "DE", "CAT", "PCAR", "HOG", "CNH", "TM", "HMC"]);
+/** De ciclos aunque sus cuentas no lo enseñen: las de SanDisk (memorias) empiezan en 2023, ya en plena caída. */
+const KNOWN_CYCLICAL = new Set(["SNDK"]);
 const STABLE_MATERIALS = /industrial gases|specialty chemicals|packaging/i;
 
 /**
@@ -608,7 +629,7 @@ export function companyKind(quote: any, annual: any[]): CompanyKind {
   const sub = c?.subsector ?? quote?.industry ?? quote?.profile?.industry ?? "";
   if (sector === "Financials" && !PAYMENTS_AND_DATA.test(sub) && !/credit services/i.test(sub)) return "financial";
   if (/\bREIT|real estate development/i.test(sub)) return "reit";
-  if (sector === "Energy" || (sector === "Materials" && !STABLE_MATERIALS.test(sub)) || CYCLICAL.test(sub)) return "cyclical";
+  if (sector === "Energy" || (sector === "Materials" && !STABLE_MATERIALS.test(sub)) || CYCLICAL.test(sub) || KNOWN_CYCLICAL.has(String(quote?.symbol ?? ""))) return "cyclical";
   const asc = cleanPeriods(annual).reverse();
   for (let i = 1; i < asc.length; i++) {
     const e = ebitOf(asc[i]);
@@ -680,6 +701,8 @@ export function calibrateModel(annualData: any[], quarterlyData: any[], quote: a
     growthRule = "cyclical";
   }
 
+  const growthShape = growthRule === "cut" && growthRaw !== null ? fastGrowthShape(growthRaw) : null;
+
   const rev = anchor?.revenue || revOf(a[0]) || 0;
   const pct = (v: number) => (rev > 0 ? (v / rev) * 100 : 0);
   const opMargin = round1(anchor ? anchor.operatingMargin * 100 : 0);
@@ -698,9 +721,13 @@ export function calibrateModel(annualData: any[], quarterlyData: any[], quote: a
   const typical = anchor?.isTTM && qm.length === 4 ? median(qm) : opMargin;
   const opMarginStart = typical > 0 && typical - opMargin > Math.max(3, typical * 0.25) ? round1(typical) : opMargin;
   // Cíclica por debajo de su media: no se da por hecha la recuperación completa
-  const opMarginTarget = opMarginHist === null ? opMarginStart
-    : kind === "cyclical" ? Math.min(opMarginHist, round1((opMarginStart + opMarginHist) / 2))
-    : round1((opMarginStart + opMarginHist) / 2);
+  const midMargin = opMarginHist === null ? opMarginStart : round1((opMarginStart + opMarginHist) / 2);
+  // Ha dejado atrás las pérdidas y sigue vendiendo más: esos años no son "lo habitual" y no tiran del margen hacia abajo.
+  // En 59 empresas con ese patrón, mantenerlo se equivocó menos que el punto medio a uno, tres y cinco años (AGENTS.md §11).
+  const recentLosses = kind === "general" && opMarginStart > midMargin && margins.some((m) => m < 0) && (latestYoY ?? 0) > 0 && !!a[1] && revOf(a[0]) > revOf(a[1]);
+  const opMarginTarget = recentLosses ? opMarginStart
+    : kind === "cyclical" && opMarginHist !== null ? Math.min(opMarginHist, midMargin)
+    : midMargin;
 
   // Capex: punto medio entre el actual y la media de 4 ejercicios (normaliza picos de inversión)
   const reportedDa = round1(anchor ? pct(anchor.depreciationAmortization) : 0);
@@ -794,8 +821,8 @@ export function calibrateModel(annualData: any[], quarterlyData: any[], quote: a
   if (missing.includes("da")) notes.push("da_missing");
 
   return {
-    kind, missing, notes, revenueCagr, cagrYears: Math.max(0, years.length - 1), spunOff: comparable !== undefined, latestYoY, latestQuarterYoY, growthRaw, growthNormalized, growthRule,
-    grossMargin, opMargin, opMarginStart, opMarginHist, opMarginTarget, daPct, daTarget, acquiredAmortPct, capexPct, capexHistAvg, capexTarget, nwcPct,
+    kind, missing, notes, revenueCagr, cagrYears: Math.max(0, years.length - 1), spunOff: comparable !== undefined, latestYoY, latestQuarterYoY, growthRaw, growthNormalized, growthShape, growthRule,
+    grossMargin, opMargin, opMarginStart, opMarginHist, opMarginTarget, recentLosses, daPct, daTarget, acquiredAmortPct, capexPct, capexHistAvg, capexTarget, nwcPct,
     taxRate, taxYears: taxRows.length, costOfDebt, interestRate, payoutRatio, sbcPct, roic,
     beta, betaAdjusted, riskFreeRate: rf, equityRiskPremium: erp,
     costOfEquity: round1(costOfEquity), costOfDebtNet: round1(costOfDebtNet),
@@ -991,14 +1018,14 @@ function projectPath(anchor: StatementPeriod, revenues: number[], a: ModelAssump
   return out;
 }
 
-/** Proyección anual a N años: crecimiento constante de la fase 1 (AGENTS.md §2.4). */
+/** Proyección anual a N años con el crecimiento de la fase 1 (`growthPath`). */
 export function projectStatements(anchor: StatementPeriod, assumptions: ModelAssumptions, projectionYears = 5): StatementPeriod[] {
-  const g = assumptions.revenueGrowthRate / 100;
+  const path = growthPath(assumptions), g = (i: number) => path[Math.min(i, path.length - 1)];
   const baseYear = anchor.date ? new Date(anchor.date).getUTCFullYear() : new Date().getUTCFullYear();
   const revenues: number[] = [];
   let r = anchor.revenue;
   for (let i = 0; i < projectionYears; i++) {
-    r = r * (1 + g);
+    r = r * (1 + g(i));
     revenues.push(r);
   }
   return projectPath(anchor, revenues, assumptions, {
@@ -1007,7 +1034,7 @@ export function projectStatements(anchor: StatementPeriod, assumptions: ModelAss
     labels: revenues.map((_, i) => `Y+${i + 1} (${baseYear + i + 1}E)`),
     dates: revenues.map(() => undefined),
     periodType: "annual",
-    growthShown: revenues.map(() => g),
+    growthShown: revenues.map((_, i) => g(i)),
   });
 }
 
@@ -1021,15 +1048,15 @@ export function projectQuarterlyStatements(
   quartersCount = 8,
   historicalQuarters: StatementPeriod[] = []
 ): StatementPeriod[] {
-  const g = assumptions.revenueGrowthRate / 100;
+  const path = growthPath(assumptions);
   const hist = historicalQuarters.length ? historicalQuarters : [latestQuarter];
   const series = hist.map((h) => h.revenue);
   const seasonal = series.length >= 4;
-  const qg = Math.pow(1 + g, 0.25) - 1;
   const revenues: number[] = [];
   const growthShown: number[] = [];
   for (let i = 0; i < quartersCount; i++) {
     const all = [...series, ...revenues];
+    const g = path[Math.min(Math.floor(i / 4), path.length - 1)], qg = Math.pow(1 + g, 0.25) - 1;
     const r = seasonal ? all[all.length - 4] * (1 + g) : all[all.length - 1] * (1 + qg);
     revenues.push(r);
     growthShown.push(seasonal ? g : qg);
@@ -1076,7 +1103,7 @@ interface DcfCore { years: DcfYear[]; terminalFcf: number; terminalValue: number
 function discount(projected: StatementPeriod[], a: ModelAssumptions, wacc: number, gT: number, equity?: EquityBase | null): DcfCore {
   if (equity) return discountEquity(equity, { growth: a.revenueGrowthRate / 100, roeStart: a.operatingMarginStart / 100, roeTarget: a.operatingMarginTarget / 100, ke: wacc, gT });
   const tax = a.taxRateTarget / 100;
-  const g1 = a.revenueGrowthRate / 100;
+  const g5 = growthPath(a)[4];
   const ronic = ronicOf(a.roic, wacc);
   const rrT = clamp(gT / ronic, 0, 0.9);
   const df = (t: number) => 1 / Math.pow(1 + wacc, t - 0.5);
@@ -1090,7 +1117,7 @@ function discount(projected: StatementPeriod[], a: ModelAssumptions, wacc: numbe
   const rr5 = y5 && y5.nopat > 0 ? y5.reinvestment / y5.nopat : rrT;
   for (let t = 6; t <= 10 && y5; t++) {
     const w = (t - 5) / 5;
-    const g = g1 + (gT - g1) * w;
+    const g = g5 + (gT - g5) * w;
     const prev = years[years.length - 1];
     const nopat = prev.nopat * (1 + g);
     const reinvestment = nopat * (rr5 + (rrT - rr5) * w);
@@ -1140,6 +1167,7 @@ export function computeDCFValuation(
   if (negatives) flags.push({ level: "bad", code: "negative_fcff", v: { n: negatives } });
   if (pctTerminalValue > 80) flags.push({ level: "warn", code: "terminal_heavy", v: { pct: pctTerminalValue } });
   if (!extras.equity && cal.opMarginTarget < 5) flags.push({ level: "warn", code: "low_margin", v: { m: cal.opMarginTarget } });
+  if (cal.recentLosses && !extras.equity) flags.push({ level: "warn", code: "recent_losses", v: { now: cal.opMarginStart } });
   if (cal.opMarginStart !== cal.opMargin) flags.push({ level: "warn", code: "one_off", v: { reported: cal.opMargin, clean: cal.opMarginStart } });
   else if (a.scenario !== "custom" && Math.abs(cal.opMarginTarget - cal.opMargin) >= Math.max(3, Math.abs(cal.opMargin) * 0.2))
     flags.push({ level: "warn", code: extras.equity ? "return_reset" : "margin_reset", v: { now: cal.opMargin, target: cal.opMarginTarget } });
@@ -1194,13 +1222,13 @@ export function baseDrivers(c: ModelCalibration): ModelDrivers {
 /**
  * Alcista y bajista cambian solo el negocio (crecimiento y margen), no el WACC: el riesgo no baja porque las
  * cosas vayan bien, y mover las dos cosas a la vez abría un abanico que no decía nada.
- *  - Alcista: crecimiento +25 % (al menos +2 puntos, tope 30 %) y margen +10 % (al menos medio punto).
+ *  - Alcista: crecimiento +25 % (al menos +2 puntos, tope 30 % o, si ya crece a más del 40 %, 37,5 %) y margen +10 % (al menos medio punto).
  *  - Bajista: crecimiento −40 % (al menos −2 puntos) y margen −15 % (al menos medio punto).
  */
 export function scenarioDrivers(c: ModelCalibration, scenario: DcfScenarioId, custom?: ModelDrivers): ModelDrivers {
   const b = baseDrivers(c);
   if (scenario === "custom") return custom ?? b;
-  if (scenario === "bull") return { ...b, revGrowth: round1(Math.min(30, b.revGrowth + Math.max(2, b.revGrowth * 0.25))), opMargin: round1(b.opMargin + Math.max(0.5, b.opMargin * 0.1)) };
+  if (scenario === "bull") return { ...b, revGrowth: round1(Math.min(c.growthRule === "cut" ? 37.5 : 30, b.revGrowth + Math.max(2, b.revGrowth * 0.25))), opMargin: round1(b.opMargin + Math.max(0.5, b.opMargin * 0.1)) };
   if (scenario === "bear") return { ...b, revGrowth: round1(b.revGrowth - Math.max(2, b.revGrowth * 0.4)), opMargin: round1(b.opMargin - Math.max(0.5, b.opMargin * 0.15)) };
   return b;
 }
@@ -1210,6 +1238,7 @@ export function buildScenarioAssumptions(c: ModelCalibration, scenario: DcfScena
   return {
     scenario,
     revenueGrowthRate: d.revGrowth,
+    growthShape: c.growthShape,
     operatingMarginStart: c.opMarginStart,
     operatingMarginTarget: d.opMargin,
     grossMarginTarget: round1(c.grossMargin + (d.opMargin - c.opMargin)),
@@ -1274,7 +1303,7 @@ export function runDcf(annual: any[] | undefined, quarterly: any[] | undefined, 
     : !(calibration.dilutedShares > 0) ? "no_shares"
     // Con supuestos propios sí: el usuario pone el margen o la inversión que la empresa no tiene o no publica
     : calibration.missing.includes("capex") && !(scenario === "custom" && assumptions.capexPercentRevenue > 0) ? "no_capex"
-    : (scenario === "custom" ? assumptions.operatingMarginTarget : calibration.opMarginTarget) <= 0 ? "no_profit"
+    : (scenario === "custom" ? assumptions.operatingMarginTarget : calibration.opMarginTarget) <= 0 ? (calibration.opMarginStart > 0 ? "past_losses" : "no_profit")
     : !(valuation.fairValuePerShare > 0) ? (equity ? "burns_capital" : "debt_exceeds")
     : null;
   return { block, history, ttm, anchor, calibration, assumptions, projection, valuation, equity };

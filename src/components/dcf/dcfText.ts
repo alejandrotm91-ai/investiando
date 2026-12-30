@@ -1,5 +1,5 @@
 // Textos (ES/EN) y formatos de la pantalla del DCF. El motor (utils/threeStatementModel.ts) solo da códigos y cifras.
-import type { DCFFlag, DcfBlock, DcfScenarioId } from "../../utils/threeStatementModel";
+import { growthPath, type DCFFlag, type DcfBlock, type DcfScenarioId } from "../../utils/threeStatementModel";
 import type { IntrinsicValue } from "../../utils/intrinsicValue";
 import { methodName, methodWhy, skipWhy } from "./methodText";
 
@@ -43,6 +43,9 @@ export function blockText(b: DcfBlock, t: string, es: boolean): { title: string;
     no_profit: [
       `${t} todavía no gana dinero con su negocio`, "Sin beneficio operativo no hay caja que descontar: cualquier valor saldría de inventarse un margen futuro. Si tienes una idea de cuál será, ponla abajo y verás qué valor da.",
       `${t} doesn't make an operating profit yet`, "Without operating profit there is no cash to discount: any value would come from making up a future margin. If you have a view on it, set it below and see the value it gives."],
+    past_losses: [
+      `${t} gana dinero hoy, pero no en un año normal`, "La mayoría de sus últimos ejercicios acabaron en pérdidas, así que no hay un beneficio normal con que calcular su caja futura. Si crees que el de hoy va a durar, pon abajo el margen y verás qué valor da.",
+      `${t} makes money today, but not in a normal year`, "Most of its recent fiscal years ended in losses, so there is no normal profit to work out its future cash from. If you think today's will last, set the margin below and see the value it gives."],
     no_capex: [
       `Falta un dato para valorar ${t}`, "La empresa no publica por separado cuánto invierte en sus instalaciones, y sin eso no se puede calcular su caja libre. Si conoces la cifra, ponla abajo en «Inversión».",
       `One figure is missing to value ${t}`, "The company doesn't report its capital spending separately, and free cash flow can't be worked out without it. If you know the figure, set it below under “Investment”."],
@@ -75,6 +78,7 @@ export function flagText(f: DCFFlag, es: boolean): string {
     case "terminal_heavy": return es ? `El ${n("pct", 0)} del valor viene de después del año 10, lo más difícil de prever.` : `${n("pct", 0)} of the value comes from after year 10, the hardest part to predict.`;
     case "low_margin": return es ? `Trabaja con márgenes muy finos (${n("m")}): medio punto más o menos cambia mucho el resultado.` : `Its margins are very thin (${n("m")}): half a point either way changes the result a lot.`;
     case "margin_reset": return es ? `Hoy gana un ${n("now")} de sus ventas, lejos de lo habitual. El modelo lo lleva al ${n("target")} en cinco años.` : `It earns ${n("now")} of sales today, far from its usual level. The model moves it to ${n("target")} over five years.`;
+    case "recent_losses": return es ? `Perdió dinero en alguno de sus tres últimos años. El modelo mantiene el margen de hoy (${n("now")}) en lugar de mezclarlo con el de entonces: si vuelve a bajar, vale menos.` : `It lost money in at least one of its last three years. The model keeps today's margin (${n("now")}) instead of blending it with those years: if it falls again, the shares are worth less.`;
     case "one_off": return es ? `El último año incluye un cargo puntual: su margen fue del ${n("reported")}. El modelo parte del ${n("clean")}, el de un trimestre normal.` : `The last year includes a one-off charge: its margin was ${n("reported")}. The model starts from ${n("clean")}, that of a normal quarter.`;
     case "acquisition": return es ? "Compró otra empresa hace poco. El salto de ventas no se repetirá, así que el crecimiento sale de los años anteriores." : "It bought another company recently. That jump in sales won't repeat, so growth comes from earlier years.";
     case "leverage": return es ? "Tiene mucha deuda para lo que vale el negocio: un cambio pequeño en los supuestos mueve mucho el valor por acción." : "It carries a lot of debt for what the business is worth: small changes in the assumptions move the value per share a lot.";
@@ -124,7 +128,7 @@ export function memoText(t: string, iv: IntrinsicValue, s: DcfScenarioId, es: bo
         row(L("Amortizaciones / capex", "D&A / capex"), `${big(k.depreciationAmortization)} / ${big(k.capitalExpenditures)}`),
         row(L("Deuda / caja", "Debt / cash"), `${big(v.totalDebt)} / ${big(v.totalCash)}`),
         shares, "", L("SUPUESTOS", "ASSUMPTIONS"),
-        row(L("Crecimiento de ventas, años 1-5", "Revenue growth, years 1-5"), pc(a.revenueGrowthRate)),
+        row(L("Crecimiento de ventas, años 1-5", "Revenue growth, years 1-5"), a.growthShape ? `${pc(a.revenueGrowthRate)} ${L("de media", "on average")} (${growthPath(a).map((g) => pc(g * 100, 0)).join(", ")})` : pc(a.revenueGrowthRate)),
         row(L("Margen operativo en el año 5", "Operating margin in year 5"), pc(a.operatingMarginTarget)),
         row(L("Capex / amortizaciones en el año 5", "Capex / D&A in year 5"), `${pc(a.capexPercentRevenue)} / ${pc(a.deprecPercentRevenue)}`),
         row(L("Impuestos", "Tax rate"), pc(a.taxRateTarget)),

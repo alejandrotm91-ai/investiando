@@ -56,6 +56,7 @@ export function skipWhy(m: ValueMethod, es: boolean): string {
     financial: ["No tiene beneficios o patrimonio con que calcularla.", "It has no profit or equity to work it out from."],
     reit: ["En una inmobiliaria la inversión depende de los edificios que compra y vende cada año.", "In real estate, investment depends on the buildings bought and sold each year."],
     no_profit: ["Todavía no gana dinero con su negocio.", "It doesn't make an operating profit yet."],
+    past_losses: ["Hoy gana dinero, pero la mayoría de sus últimos años perdió: no hay un beneficio normal con que calcularla.", "It makes money today but lost it in most recent years: there is no normal profit to work it out from."],
     no_capex: ["No publica cuánto invierte en sus instalaciones.", "It doesn't report its capital spending."],
     no_shares: ["No hay un número de acciones fiable.", "There is no reliable share count."],
     no_data: ["Aún no hay estados financieros.", "There are no financial statements yet."],
