@@ -173,9 +173,10 @@ function adjustInputs(raw: BogleInputs, fin: any, cal: DcfModel["calibration"], 
 /** Las mismas entradas para quien solo necesita la rentabilidad: agregado de la cartera, Posiciones y Simulación. */
 export function engineInputs(symbol: string, stock: any, fin: any, price?: number | null): BogleInputs {
   const annual: any[] = fin?.annual ?? [], quarterly: any[] = fin?.quarterly ?? [];
-  const raw = buildBogleInputs(symbol, stock, fin, price);
+  const cal = runDcf(annual, quarterly, stock, "base").calibration;
+  const raw = buildBogleInputs(symbol, stock, fin, price, cal?.kind);
   if (!raw.valid) return raw;
-  return adjustInputs(raw, fin, runDcf(annual, quarterly, stock, "base").calibration, isBankOf(symbol, stock, annual, quarterly)).inputs;
+  return adjustInputs(raw, fin, cal, isBankOf(symbol, stock, annual, quarterly)).inputs;
 }
 
 /**
@@ -209,7 +210,7 @@ export function intrinsicValue(fin: any, stock: any, points: any[] | null | unde
 
   const reit = cal.kind === "reit";
   const isBank = isBankOf(symbol, stock, annual, quarterly);
-  const raw = buildBogleInputs(symbol, stock, fin);
+  const raw = buildBogleInputs(symbol, stock, fin, null, cal.kind);
   const { inputs, cycle } = adjustInputs(raw, fin, cal, isBank);
   const eps = inputs.epsBase;
   const fwd0 = num(stock?.forwardEps), fwd = fwd0 === null ? null : fwd0 * cycle;

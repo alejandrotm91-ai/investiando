@@ -122,6 +122,7 @@ export interface BogleResult {
 
 const num = (v: any): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
 const round1 = (v: number) => Math.round(v * 10) / 10;
+const clampTo = (v: number, lo: number, hi: number) => Math.min(hi, Math.max(lo, v));
 
 function cleanAnnual(rows: any[] | undefined): any[] {
   if (!Array.isArray(rows)) return [];
@@ -200,6 +201,7 @@ export function robustEpsCagr(epsDesc: (number | null)[]): { cagr: number; years
     const v = asc[i];
     if (v !== null && v > 0) {
       const years = li - i;
+      if (years < 2) return null; // de un año a otro no hay tendencia (GE Vernova, su primer año con beneficio)
       return { cagr: round1((Math.pow(last / v, 1 / years) - 1) * 100), years, label: `${years} años` };
     }
   }
@@ -242,8 +244,36 @@ function ownEps(fin: any, yahoo: number | null): number | null {
   return year === null || (yahoo !== null && year > 0 && yahoo > year / 2 && yahoo < year * 2) ? yahoo : year;
 }
 
-/** Construye las entradas del modelo a partir de /api/stock y /api/portfolio/financials. */
-export function buildBogleInputs(symbol: string, stock: any, fin: any, priceOverride?: number | null): BogleInputs {
+/**
+ * Proporción entre el beneficio del negocio y el publicado (1 = no hay nada que quitar). Quita lo que no se repite: una
+ * plusvalía o pérdida fuera de la actividad (lo que se aparta de lo habitual, si es más de la cuarta parte del beneficio)
+ * y un crédito fiscal (paga impuestos negativos quien antes pagaba al menos un 10 %; pasa al 21 %; en las
+ * eléctricas no, que tienen créditos por renovables todos los años: NextEra). Solo si las dos cifras difieren en más de 1,5 veces: con menos, no acierta más que la publicada
+ * (AGENTS.md §12). `usual`: periodos con los que se mide lo habitual; `before`: los ejercicios anteriores.
+ */
+function recurringShare(periods: any[], usual: any[][], before: any[], utility: boolean): number {
+  const sum = (ps: any[], k: string) => ps.reduce((s, p) => s + (num(p?.[k]) ?? NaN), 0);
+  const outside = (ps: any[]) => sum(ps, "pretaxIncome") - sum(ps, "operatingIncome");
+  const pre = sum(periods, "pretaxIncome"), tax = sum(periods, "taxProvision"), ni = sum(periods, "netIncome");
+  const ref = usual.map((ps) => (ps.length ? outside(ps) : NaN)).filter(Number.isFinite).sort((x, y) => x - y);
+  if (!(pre > 0) || !(ni > 0) || !Number.isFinite(tax) || ref.length < 3) return 1;
+  // Ganancia o pérdida de verdad, no solo menos gasto que antes (Resideo dejó de pagar su indemnización anual a Honeywell)
+  const out = outside(periods), gap = out > 0 ? clampTo(out - ref[1], 0, out) : clampTo(out - ref[1], out, 0);
+  const extra = Math.abs(gap) > pre * 0.25 ? gap : 0;
+  const credit = tax < 0 && !utility && sum(before, "taxProvision") / sum(before, "pretaxIncome") >= 0.1;
+  if (!extra && !credit) return 1;
+  const rate = credit ? 0.21 : Math.min(0.3, Math.max(0.15, tax / pre));
+  // Lo que asumen los socios minoritarios (NextEra) se respeta; si es mucho, son actividades interrumpidas y se quita
+  const others = ni - (pre - tax), partners = Math.abs(others) < pre * 0.25 ? others : 0;
+  const share = ((pre - extra) * (1 - rate) + partners) / ni;
+  return share > 0 && (share < 1 / 1.5 || share > 1.5) ? share : 1;
+}
+
+/**
+ * Construye las entradas del modelo a partir de /api/stock y /api/portfolio/financials. `kind`: tipo de empresa del DCF;
+ * si no es cíclica para él, aquí tampoco (el sector de Yahoo mete a Eaton y GE Vernova con los fabricantes de maquinaria).
+ */
+export function buildBogleInputs(symbol: string, stock: any, fin: any, priceOverride?: number | null, kind?: string): BogleInputs {
   const issues: string[] = [];
   const notes: string[] = [];
   const price = num(priceOverride) ?? num(stock?.price);
@@ -260,11 +290,23 @@ export function buildBogleInputs(symbol: string, stock: any, fin: any, priceOver
   // Hasta 10-11 ejercicios de la SEC (annualAll); si no, los 6 de los modelos
   const annual = cleanAnnual(Array.isArray(fin?.annualAll) && fin.annualAll.length ? fin.annualAll : fin?.annual);
   const epsDesc = annual.map((p) => num(p.dilutedEPS) ?? num(p.basicEPS));
+  const sector: string = stock?.profile?.sector || "";
+  const industry: string = stock?.profile?.industry || "";
+  const byIndustry = companyProfile(sector, industry);
+  const profile = byIndustry === "cyclical" && kind === "general" ? "general" : byIndustry;
+  // BPA sin plusvalías, pérdidas ni créditos fiscales que no se repiten (GE Vernova: 38 $ publicados, unos 14 del negocio)
+  const quarters = Array.isArray(fin?.quarterly) ? fin.quarterly.slice(0, 4) : [];
+  const cleans = profile === "general" && kind !== "cyclical" && !/financial/i.test(sector);
+  const utility = /utilities/i.test(sector);
+  const shareTTM = cleans && quarters.length === 4 ? recurringShare(quarters, [quarters, annual.slice(0, 1), annual.slice(1, 2)], annual.slice(1, 3), utility) : 1;
+  const shareFy = cleans ? recurringShare(annual.slice(0, 1), [annual.slice(0, 1), annual.slice(1, 2), annual.slice(2, 3)], annual.slice(1, 3), utility) : 1;
+  const epsOwn = epsTTM !== null && epsTTM > 0 ? epsTTM * shareTTM : epsTTM;
+  if (epsDesc[0]) epsDesc[0] *= shareFy;
   const fyEps = epsDesc[0] ?? null;
   const robust = robustEpsCagr(epsDesc);
   const epsCagrHist = robust?.cagr ?? null;
   const epsCagrYears = robust?.years ?? 0;
-  const epsGrowthFwd1Y = epsTTM && epsTTM > 0 && epsFwd && epsFwd > 0 ? round1((epsFwd / epsTTM - 1) * 100) : null;
+  const epsGrowthFwd1Y = epsOwn && epsOwn > 0 && epsFwd && epsFwd > 0 ? round1((epsFwd / epsOwn - 1) * 100) : null;
 
   // Recompras (dato informativo y parte del ancla fundamental).
   let buybackYield = 0;
@@ -286,14 +328,17 @@ export function buildBogleInputs(symbol: string, stock: any, fin: any, priceOver
   const fundamental = revParts.length ? round1(revParts.reduce((s, v) => s + v, 0) / revParts.length + buybackYield) : null;
 
   // Perfil por tipo de empresa
-  const sector: string = stock?.profile?.sector || "";
-  const industry: string = stock?.profile?.industry || "";
-  const profile = companyProfile(sector, industry);
   const profileNotes: { en: string; es: string }[] = [];
 
   // BPA de partida
-  let epsBase: number | null = epsTTM;
-  if (epsTTM !== null && epsTTM > 0) {
+  let epsBase: number | null = epsOwn;
+  if (shareTTM !== 1 && epsOwn !== null) {
+    profileNotes.push({
+      en: `12-month EPS ($${epsTTM!.toFixed(2)}) includes one-off gains, losses or tax credits that won't repeat: without them it is $${epsOwn.toFixed(2)}.`,
+      es: `El BPA de 12 meses ($${epsTTM!.toFixed(2)}) incluye plusvalías, pérdidas o créditos fiscales que no se repetirán: sin ellos es de $${epsOwn.toFixed(2)}.`,
+    });
+  }
+  if (epsTTM !== null && epsTTM > 0 && epsOwn !== null) {
     if (profile === "cyclical") {
       const last5 = epsDesc.slice(0, 5).filter((v): v is number => v !== null);
       const avg = last5.length >= 3 ? last5.reduce((a, v) => a + v, 0) / last5.length : null;
@@ -304,15 +349,15 @@ export function buildBogleInputs(symbol: string, stock: any, fin: any, priceOver
           es: `Empresa cíclica: el modelo parte del BPA normalizado (media de los últimos ${last5.length} ejercicios, $${avg.toFixed(2)}) en vez del de 12 meses ($${epsTTM.toFixed(2)}), y el crecimiento sigue a ventas + recompras.`,
         });
       }
-    } else if (fyEps !== null && fyEps > 0 && Math.abs(epsTTM / fyEps - 1) > 0.3) {
-      const vals = [epsTTM, fyEps, ...(epsFwd && epsFwd > 0 ? [epsFwd] : [])].sort((a, b) => a - b);
+    } else if (fyEps !== null && fyEps > 0 && Math.abs(epsOwn / fyEps - 1) > 0.3) {
+      const vals = [epsOwn, fyEps, ...(epsFwd && epsFwd > 0 ? [epsFwd] : [])].sort((a, b) => a - b);
       const m = Math.floor(vals.length / 2);
       const mid = vals.length % 2 ? vals[m] : (vals[m - 1] + vals[m]) / 2;
-      if (Math.abs(mid / epsTTM - 1) > 0.02) {
+      if (Math.abs(mid / epsOwn - 1) > 0.02) {
         epsBase = mid;
         profileNotes.push({
-          en: `12-month EPS ($${epsTTM.toFixed(2)}) is more than 30% away from the last fiscal year ($${fyEps.toFixed(2)}), likely due to one-off items: the model starts from $${mid.toFixed(2)} (median of the two and the forecast).`,
-          es: `El BPA de 12 meses ($${epsTTM.toFixed(2)}) se aparta más de un 30 % del último ejercicio ($${fyEps.toFixed(2)}), probablemente por partidas extraordinarias: el modelo parte de $${mid.toFixed(2)} (mediana de los dos y del previsto).`,
+          en: `12-month EPS ($${epsOwn.toFixed(2)}) is more than 30% away from the last fiscal year ($${fyEps.toFixed(2)}), likely due to one-off items: the model starts from $${mid.toFixed(2)} (median of the two and the forecast).`,
+          es: `El BPA de 12 meses ($${epsOwn.toFixed(2)}) se aparta más de un 30 % del último ejercicio ($${fyEps.toFixed(2)}), probablemente por partidas extraordinarias: el modelo parte de $${mid.toFixed(2)} (mediana de los dos y del previsto).`,
         });
       }
     }

@@ -118,6 +118,7 @@ export interface ModelAssumptions {
   capexPercentRevenue: number; // % capex/ventas en el año 5
   deprecPercentRevenue: number; // % D&A/ventas en el año 5
   nwcPercentRevenue: number; // % circulante operativo / ventas (informativo, sale del balance)
+  nwcCashShare?: number; // parte del aumento del circulante que paga con su caja (1 si no se indica)
   costOfDebtInterestRate: number; // % coste bruto de la deuda
   annualDebtRepaymentPct?: number; // obsoleto: la deuda se mantiene
   dividendPayoutRatio: number; // % del beneficio que se reparte (dividendos + recompras)
@@ -206,7 +207,8 @@ export interface ModelCalibration {
   opMarginStart: number; // % punto de partida: el actual, sin cargos de un solo trimestre
   opMarginHist: number | null; // % mediana de 3 ejercicios (cíclicas: media de todos)
   opMarginTarget: number; // % en el año 5
-  recentLosses: boolean; // perdió dinero en alguno de los 3 últimos ejercicios: el margen de hoy se mantiene
+  recentLosses: boolean; // perdió dinero en alguno de los 3 últimos ejercicios: su margen no se mezcla con el de entonces
+  marginGain: number; // puntos de margen que se suman al de hoy si, tras las pérdidas, sigue mejorando
   daPct: number; // % (último dato)
   daTarget: number; // % (año 5)
   acquiredAmortPct: number; // %
@@ -214,6 +216,7 @@ export interface ModelCalibration {
   capexHistAvg: number; // %
   capexTarget: number; // % (año 5)
   nwcPct: number; // %
+  nwcCashShare: number; // 0-1: parte del circulante comercial que al crecer sale de su caja (el resto lo adelantan sus clientes)
   taxRate: number; // %
   taxYears: number; // ejercicios usados (0: tipo estándar)
   costOfDebt: number; // % lo que costaría hoy (para el WACC)
@@ -726,7 +729,13 @@ export function calibrateModel(annualData: any[], quarterlyData: any[], quote: a
   // Ha dejado atrás las pérdidas y sigue vendiendo más: esos años no son "lo habitual" y no tiran del margen hacia abajo.
   // En 59 empresas con ese patrón, mantenerlo se equivocó menos que el punto medio a uno, tres y cinco años (AGENTS.md §11).
   const recentLosses = kind === "general" && opMarginStart > midMargin && margins.some((m) => m < 0) && (latestYoY ?? 0) > 0 && !!a[1] && revOf(a[0]) > revOf(a[1]);
-  const opMarginTarget = recentLosses ? opMarginStart
+  // Y si sigue mejorando, se suma la mitad de lo que ganó el margen en el último trimestre interanual (hasta 10 puntos), sin pasar del de ese trimestre:
+  // los 12 meses van por detrás de una empresa que acaba de darse la vuelta (GE Vernova).
+  const marginOf = (p: any) => { const e = p && ebitOf(p); return e === undefined ? undefined : (e / revOf(p)) * 100; };
+  const lastM = marginOf(q[0]), agoM = marginOf(yearAgo), before = q.slice(4, 8), prevRev = before.reduce((s, p) => s + revOf(p), 0);
+  const prevM = before.length === 4 && sameQuarters >= 8 && before.every((p) => ebitOf(p) !== undefined) ? (before.reduce((s, p) => s + ebitOf(p)!, 0) / prevRev) * 100 : undefined;
+  const marginGain = recentLosses && opMarginStart > 0 && lastM !== undefined && agoM !== undefined && lastM > agoM && prevM !== undefined && opMargin > prevM ? round1(clamp(lastM - opMarginStart, 0, Math.min(lastM - agoM, 10) / 2)) : 0;
+  const opMarginTarget = recentLosses ? round1(opMarginStart + marginGain)
     : kind === "cyclical" && opMarginHist !== null ? Math.min(opMarginHist, midMargin)
     : midMargin;
 
@@ -748,6 +757,11 @@ export function calibrateModel(annualData: any[], quarterlyData: any[], quote: a
   const capexTarget = round1(Math.max(capexMid, depreciation));
 
   const nwcPct = round1(anchor ? pct(anchor.accountsReceivable + anchor.inventory - anchor.accountsPayable) : 0);
+  // Quien cobra por adelantado (turbinas, suscripciones) no pone de su bolsillo el circulante con el que crece: cuenta todo
+  // el del último ejercicio (activo y pasivo corrientes, sin caja ni deuda), no solo clientes + existencias − proveedores.
+  const y0 = a[0], trade = y0 ? (num(y0.accountsReceivable) ?? NaN) + (num(y0.inventory) ?? 0) - (num(y0.accountsPayable) ?? NaN) : NaN;
+  const whole = y0 ? (num(y0.currentAssets) ?? NaN) - (num(y0.cashAndCashEquivalents) ?? 0) - (num(y0.shortTermInvestments) ?? 0) - (num(y0.currentLiabilities) ?? NaN) + (num(y0.currentDebt) ?? 0) : NaN;
+  const nwcCashShare = nwcPct > 0 && trade > 0 && Number.isFinite(whole) ? Math.round(clamp(whole / trade, 0, 1) * 100) / 100 : 1;
 
   // Tipo efectivo de los 3 últimos ejercicios, entre el 15 % (mínimo global) y el 30 %
   let taxRate = 21;
@@ -823,7 +837,7 @@ export function calibrateModel(annualData: any[], quarterlyData: any[], quote: a
 
   return {
     kind, missing, notes, revenueCagr, cagrYears: Math.max(0, years.length - 1), spunOff: comparable !== undefined, latestYoY, latestQuarterYoY, growthRaw, growthNormalized, growthShape, growthRule,
-    grossMargin, opMargin, opMarginStart, opMarginHist, opMarginTarget, recentLosses, daPct, daTarget, acquiredAmortPct, capexPct, capexHistAvg, capexTarget, nwcPct,
+    grossMargin, opMargin, opMarginStart, opMarginHist, opMarginTarget, recentLosses, marginGain, daPct, daTarget, acquiredAmortPct, capexPct, capexHistAvg, capexTarget, nwcPct, nwcCashShare,
     taxRate, taxYears: taxRows.length, costOfDebt, interestRate, payoutRatio, sbcPct, roic,
     beta, betaAdjusted, riskFreeRate: rf, equityRiskPremium: erp,
     costOfEquity: round1(costOfEquity), costOfDebtNet: round1(costOfDebtNet),
@@ -879,7 +893,7 @@ function projectPath(anchor: StatementPeriod, revenues: number[], a: ModelAssump
   const otherCA = anchor.otherCurrentAssets;
   const gw = anchor.goodwillAndIntangibles;
   const otherNCA = anchor.totalAssets - anchor.cashAndEquivalents - anchor.accountsReceivable - anchor.inventory - otherCA - anchor.netPPE - gw;
-  const otherCL = anchor.otherCurrentLiabilities;
+  let otherCL = anchor.otherCurrentLiabilities;
   const stShare = anchor.totalDebt > 0 ? anchor.shortTermDebt / anchor.totalDebt : 0.15;
   const otherNCL = anchor.totalAssets - anchor.stockholdersEquity - anchor.accountsPayable - otherCL - anchor.totalDebt;
 
@@ -892,7 +906,9 @@ function projectPath(anchor: StatementPeriod, revenues: number[], a: ModelAssump
     ar: anchor.accountsReceivable,
     inv: anchor.inventory,
     ap: anchor.accountsPayable,
+    otherCL,
   };
+  const advanced = 1 - (a.nwcCashShare ?? 1); // lo que adelantan los clientes, en otros pasivos corrientes
 
   revenues.forEach((revenue, i) => {
     const w = Math.min(1, (i + 1) / o.periodsToTarget);
@@ -916,7 +932,9 @@ function projectPath(anchor: StatementPeriod, revenues: number[], a: ModelAssump
     const ar = annualRev * arPct;
     const inv = annualRev * invPct;
     const ap = annualRev * apPct;
-    const deltaNWC = (ar + inv - ap) - (prev.ar + prev.inv - prev.ap);
+    const deltaTrade = (ar + inv - ap) - (prev.ar + prev.inv - prev.ap);
+    const deltaNWC = deltaTrade * (1 - advanced);
+    otherCL = prev.otherCL + deltaTrade * advanced;
 
     const ocf = netIncome + da - deltaNWC;
     const fcf = ocf - capex;
@@ -1014,7 +1032,7 @@ function projectPath(anchor: StatementPeriod, revenues: number[], a: ModelAssump
       stockBasedCompensation: 0,
     };
     out.push(period);
-    prev = { revenue, cash, debt, ppe, equity, ar, inv, ap };
+    prev = { revenue, cash, debt, ppe, equity, ar, inv, ap, otherCL };
   });
   return out;
 }
@@ -1168,9 +1186,9 @@ export function computeDCFValuation(
   if (negatives) flags.push({ level: "bad", code: "negative_fcff", v: { n: negatives } });
   if (pctTerminalValue > 80) flags.push({ level: "warn", code: "terminal_heavy", v: { pct: pctTerminalValue } });
   if (!extras.equity && cal.opMarginTarget < 5) flags.push({ level: "warn", code: "low_margin", v: { m: cal.opMarginTarget } });
-  if (cal.recentLosses && !extras.equity) flags.push({ level: "warn", code: "recent_losses", v: { now: cal.opMarginStart } });
+  if (cal.recentLosses && !extras.equity) flags.push({ level: "warn", code: "recent_losses", v: { now: cal.opMarginStart, target: cal.opMarginTarget, gain: cal.marginGain } });
   if (cal.opMarginStart !== cal.opMargin) flags.push({ level: "warn", code: "one_off", v: { reported: cal.opMargin, clean: cal.opMarginStart } });
-  else if (a.scenario !== "custom" && Math.abs(cal.opMarginTarget - cal.opMargin) >= Math.max(3, Math.abs(cal.opMargin) * 0.2))
+  else if (a.scenario !== "custom" && !cal.marginGain && Math.abs(cal.opMarginTarget - cal.opMargin) >= Math.max(3, Math.abs(cal.opMargin) * 0.2))
     flags.push({ level: "warn", code: extras.equity ? "return_reset" : "margin_reset", v: { now: cal.opMargin, target: cal.opMarginTarget } });
   if (cal.growthRule === "acquisition") flags.push({ level: "warn", code: "acquisition" });
   if (equityValue > 0 && netDebt > c.ev * 0.4) flags.push({ level: "warn", code: "leverage", v: { x: c.ev / equityValue } });
@@ -1247,6 +1265,7 @@ export function buildScenarioAssumptions(c: ModelCalibration, scenario: DcfScena
     capexPercentRevenue: d.capexPct,
     deprecPercentRevenue: Math.min(c.daTarget, round1(d.capexPct + c.acquiredAmortPct)), // en estado estable, la depreciación no supera al capex
     nwcPercentRevenue: c.nwcPct,
+    nwcCashShare: c.nwcCashShare,
     costOfDebtInterestRate: c.interestRate || c.costOfDebt,
     dividendPayoutRatio: c.payoutRatio,
     discountRateWacc: d.wacc,

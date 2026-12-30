@@ -73,7 +73,7 @@ export function calibrateEquity(a: any[], q: any[], cal: ModelCalibration, insur
     base: { earnings: ttm, capital, light, bookValue },
     calibration: {
       ...cal, notes: [], missing: [], growthNormalized: g, growthShape: null, growthRule: "financial",
-      opMargin: now, opMarginStart: now, opMarginHist: hist, opMarginTarget: target, recentLosses: false,
+      opMargin: now, opMarginStart: now, opMarginHist: hist, opMarginTarget: target, recentLosses: false, marginGain: 0,
       waccRaw: cal.costOfEquity, wacc: ke, weightEquity: 100, weightDebt: 0,
       totalDebt: 0, totalCash: 0, minorityInterest: 0, roic: target, capexTarget: 0, capexPct: 0,
       terminalGrowth: round1(Math.min(2 + clamp(g, 0, 5) / 5, ke - 3)),
