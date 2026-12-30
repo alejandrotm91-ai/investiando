@@ -76,7 +76,7 @@ import type { Divergence } from "../worker/divergence";
 import { CandleShape, toCandleRows, useChartMode } from "./Candles";
 import { ChartLine, ChartCandlestick } from "lucide-react";
 
-// Velas del gráfico de precio: en dólares (cOpen…) o, al comparar con índices, en % frente al inicio del periodo
+// Velas del gráfico de precio: en dólares (cOpen…)
 const STOCK_CANDLE_KEYS = { o: "cOpen", h: "cHigh", l: "cLow", c: "cClose" };
 import { SearchResult } from "../types";
 import { saveUserCloudData, subscribeUserCloudData } from "../lib/cloudData";
@@ -306,11 +306,6 @@ export default function StockSearchExplorer({
   const [loadingBenchmarks, setLoadingBenchmarks] = useState<boolean>(false);
 
   // Benchmark overlay toggles in chart
-  const [compareSP500, setCompareSP500] = useState<boolean>(false);
-  const [compareNasdaq, setCompareNasdaq] = useState<boolean>(false);
-  const [sp500ChartData, setSp500ChartData] = useState<Array<{ date: string; close: number }>>([]);
-  const [nasdaqChartData, setNasdaqChartData] = useState<Array<{ date: string; close: number }>>([]);
-  const [loadingBenchmarkChart, setLoadingBenchmarkChart] = useState<boolean>(false);
 
   // Active sub-tab in Stock View
   const [activeSubTab, setActiveSubTab] = useState<"overview" | "financials" | "kpis" | "valuation">(initialSubTab);
@@ -523,46 +518,6 @@ export default function StockSearchExplorer({
 
     fetchLiveBenchmarks();
   }, []);
-
-  // Fetch benchmark chart data when comparison is active or range changes
-  useEffect(() => {
-    const fetchBenchmarkCharts = async () => {
-      if (!compareSP500 && !compareNasdaq) return;
-      setLoadingBenchmarkChart(true);
-      try {
-        const promises: Promise<any>[] = [];
-        if (compareSP500) {
-          promises.push(
-            fetch(`/api/chart/SPY?range=${chartRange}`)
-              .then((r) => r.json())
-              .then((data) => setSp500ChartData(Array.isArray(data) ? data : []))
-              .catch(() => setSp500ChartData([]))
-          );
-        } else {
-          setSp500ChartData([]);
-        }
-
-        if (compareNasdaq) {
-          promises.push(
-            fetch(`/api/chart/QQQ?range=${chartRange}`)
-              .then((r) => r.json())
-              .then((data) => setNasdaqChartData(Array.isArray(data) ? data : []))
-              .catch(() => setNasdaqChartData([]))
-          );
-        } else {
-          setNasdaqChartData([]);
-        }
-
-        await Promise.all(promises);
-      } catch (err) {
-        console.error("Error loading benchmark charts:", err);
-      } finally {
-        setLoadingBenchmarkChart(false);
-      }
-    };
-
-    fetchBenchmarkCharts();
-  }, [compareSP500, compareNasdaq, chartRange]);
 
   const refreshChart = useRef<() => Promise<void>>(async () => {});
   refreshChart.current = () => fetchChartData(selectedTicker, chartRange, true);
@@ -792,76 +747,30 @@ export default function StockSearchExplorer({
     };
   }, [chartData, chartRange, stockData?.previousClose]);
 
-  // Combined chart data when comparing with S&P 500 and/or NASDAQ-100
-  const isComparing = compareSP500 || compareNasdaq;
-
   const combinedChartData = useMemo(() => {
     if (!chartData || chartData.length === 0) return [];
     
     // Apertura, máximo y mínimo de cada barra (si Yahoo no los da, la vela queda plana en el cierre)
-    const ohlc = (d: { close: number; open?: number; high?: number; low?: number }, f: (v: number) => number) => {
+    const ohlc = (d: { close: number; open?: number; high?: number; low?: number }) => {
       const o = d.open ?? d.close;
       return {
-        cOpen: f(o),
-        cHigh: f(Math.max(d.high ?? d.close, o, d.close)),
-        cLow: f(Math.min(d.low ?? d.close, o, d.close)),
-        cClose: f(d.close),
+        cOpen: o,
+        cHigh: Math.max(d.high ?? d.close, o, d.close),
+        cLow: Math.min(d.low ?? d.close, o, d.close),
+        cClose: d.close,
       };
     };
 
-    if (!isComparing) {
-      return chartData.map((d) => ({
-        date: d.date,
-        close: d.close,
-        stockPrice: d.close,
-        volume: d.volume,
-        volAvg: d.volAvg,
-        partial: d.partial,
-        rsi: d.rsi,
-        ...ohlc(d, (v) => v),
-      }));
-    }
-
-    const baseStock = chartData[0]?.close || 1;
-    const baseSP500 = sp500ChartData.length > 0 ? sp500ChartData[0]?.close || 1 : 1;
-    const baseNasdaq = nasdaqChartData.length > 0 ? nasdaqChartData[0]?.close || 1 : 1;
-
-    const sp500Map = new Map<string, number>();
-    sp500ChartData.forEach((d) => sp500Map.set(d.date, d.close));
-
-    const nasdaqMap = new Map<string, number>();
-    nasdaqChartData.forEach((d) => nasdaqMap.set(d.date, d.close));
-
-    return chartData.map((d, index) => {
-      const stockReturn = baseStock > 0 ? Number((((d.close - baseStock) / baseStock) * 100).toFixed(2)) : 0;
-      
-      // Look up SPY price by date or relative index fallback
-      const spClose = sp500Map.get(d.date) ?? sp500ChartData[index]?.close;
-      const sp500Return = compareSP500 && spClose && baseSP500 > 0 
-        ? Number((((spClose - baseSP500) / baseSP500) * 100).toFixed(2)) 
-        : undefined;
-
-      // Look up QQQ price by date or relative index fallback
-      const ndxClose = nasdaqMap.get(d.date) ?? nasdaqChartData[index]?.close;
-      const nasdaqReturn = compareNasdaq && ndxClose && baseNasdaq > 0 
-        ? Number((((ndxClose - baseNasdaq) / baseNasdaq) * 100).toFixed(2)) 
-        : undefined;
-
-      return {
-        date: d.date,
-        close: d.close,
-        stockPrice: d.close,
-        stockReturn,
-        sp500Return,
-        nasdaqReturn,
-        volume: d.volume,
-        volAvg: d.volAvg,
-        partial: d.partial,
-        rsi: d.rsi,
-        ...ohlc(d, (v) => (baseStock > 0 ? Number((((v - baseStock) / baseStock) * 100).toFixed(2)) : 0)),
-      };
-    });
-  }, [chartData, sp500ChartData, nasdaqChartData, compareSP500, compareNasdaq, isComparing]);
+    return chartData.map((d) => ({
+      date: d.date,
+      close: d.close,
+      volume: d.volume,
+      volAvg: d.volAvg,
+      partial: d.partial,
+      rsi: d.rsi,
+      ...ohlc(d),
+    }));
+  }, [chartData]);
 
   // Datos dibujados: en velas, con más de 90 barras se agrupan (diarias → semanales, mensuales → trimestrales)
   const plotChartData = useMemo(
@@ -896,8 +805,7 @@ export default function StockSearchExplorer({
   const changeDivShown = (v: boolean) => { setDivShown(v); try { localStorage.setItem("investiando_explorer_divergences", v ? "on" : "off"); } catch { /* sin almacenamiento */ } };
   const divLines = useMemo(() => {
     if (!divs.length || !plotChartData.length) return [];
-    const base = chartData[0]?.close || 1, first = chartData[0].date;
-    const price = (c: number) => (isComparing ? (c / base - 1) * 100 : c);
+    const first = chartData[0].date;
     // En velas semanales, la barra que contiene ese día
     const bar = (date: string) => plotChartData.find((r: any) => r.date >= date)?.date;
     return divs.flatMap((d, i) => {
@@ -905,9 +813,9 @@ export default function StockSearchExplorer({
       const t = (x: string) => Date.parse(x), cut = d.from < first ? (t(first) - t(d.from)) / (t(d.to) - t(d.from)) : 0;
       const x1 = bar(cut ? first : d.from), x2 = bar(d.to);
       if (!x1 || !x2 || x1 === x2) return [];
-      return [{ i, x1, x2, starts: !cut, p1: price(d.c1 + (d.c2 - d.c1) * cut), p2: price(d.c2), r1: d.r1 + (d.r2 - d.r1) * cut, r2: d.r2 }];
+      return [{ i, x1, x2, starts: !cut, p1: d.c1 + (d.c2 - d.c1) * cut, p2: d.c2, r1: d.r1 + (d.r2 - d.r1) * cut, r2: d.r2 }];
     });
-  }, [divs, chartData, plotChartData, isComparing]);
+  }, [divs, chartData, plotChartData]);
   // Trazos para el gráfico de precio ("p") y el del RSI ("r")
   const drawDivergences = (k: "p" | "r") => !chartAnalysis || !divShown ? null : [...divLines].sort((a, b) => Number(a.i === divIndex) - Number(b.i === divIndex)).flatMap((l) => {
     const on = l.i === divIndex, ink = theme === "light" ? "#0f172a" : "#f8fafc", paper = theme === "light" ? "#ffffff" : "#0f1115";
@@ -961,37 +869,6 @@ export default function StockSearchExplorer({
       </span>
     );
   };
-
-  // Relative benchmark alpha performance calculations
-  const benchmarkAlpha = useMemo(() => {
-    const stockReturn = chartPerformance.changePct;
-    let sp500Return = 0;
-    let nasdaqReturn = 0;
-
-    if (sp500ChartData.length >= 2) {
-      const first = sp500ChartData[0]?.close || 1;
-      const last = sp500ChartData[sp500ChartData.length - 1]?.close || 1;
-      sp500Return = Number((((last - first) / first) * 100).toFixed(2));
-    } else {
-      sp500Return = benchmarksData[0]?.changePct || 0.55;
-    }
-
-    if (nasdaqChartData.length >= 2) {
-      const first = nasdaqChartData[0]?.close || 1;
-      const last = nasdaqChartData[nasdaqChartData.length - 1]?.close || 1;
-      nasdaqReturn = Number((((last - first) / first) * 100).toFixed(2));
-    } else {
-      nasdaqReturn = benchmarksData[1]?.changePct || 0.72;
-    }
-
-    return {
-      stockReturn,
-      sp500Return,
-      nasdaqReturn,
-      alphaVsSP500: Number((stockReturn - sp500Return).toFixed(2)),
-      alphaVsNasdaq: Number((stockReturn - nasdaqReturn).toFixed(2)),
-    };
-  }, [chartPerformance, sp500ChartData, nasdaqChartData, benchmarksData]);
 
   // Clean, non-repetitive X-axis ticks for month and year displays
   // Marcas del eje horizontal: 1D, una por hora; resto, 6 fechas repartidas a intervalos iguales (en el
@@ -1491,7 +1368,7 @@ export default function StockSearchExplorer({
             <div className="space-y-6">
               {/* Gráfico de precio y, a su derecha en pantallas anchas, Score Fundamental & Consenso */}
               <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1.7fr)_minmax(0,1fr)] gap-6 items-stretch">
-                {/* 4. INTERACTIVE PRICE CHART SECTION & BENCHMARK COMPARISON */}
+                {/* 4. INTERACTIVE PRICE CHART SECTION */}
                 <div className="bg-theme-card border border-theme-border p-6 rounded-2xl shadow-md flex flex-col min-w-0">
                   <div className="flex flex-col 2xl:flex-row 2xl:items-center justify-between gap-4 mb-5">
                     <div>
@@ -1500,9 +1377,7 @@ export default function StockSearchExplorer({
                         <h3 className="text-sm sm:text-base font-bold text-theme-text-bright uppercase tracking-wider whitespace-nowrap truncate">
                           <span className="sm:hidden">{language === "EN" ? "Performance" : "Rendimiento"}</span>
                           <span className="max-sm:hidden">
-                            {isComparing
-                              ? (language === "EN" ? "Performance vs Benchmarks" : "Rendimiento vs Índices")
-                              : (language === "EN" ? "Price Performance Chart" : "Gráfico de Rendimiento")}
+                            {language === "EN" ? "Price Performance Chart" : "Gráfico de Rendimiento"}
                           </span>
                         </h3>
                         <button
@@ -1531,30 +1406,10 @@ export default function StockSearchExplorer({
                             <span className="text-theme-text-muted font-normal ml-0.5">({chartRange})</span>
                           </span>
                         </div>
-
-                        {compareSP500 && (
-                          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber-500/10 border border-amber-500/30 text-amber-400">
-                            <span className="font-bold">S&P 500:</span>
-                            <span>{formatPercent(benchmarkAlpha.sp500Return)}</span>
-                            <span className={`font-black text-[11px] ${benchmarkAlpha.alphaVsSP500 >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-                              ({benchmarkAlpha.alphaVsSP500 >= 0 ? "+" : ""}{benchmarkAlpha.alphaVsSP500}% Alpha)
-                            </span>
-                          </div>
-                        )}
-
-                        {compareNasdaq && (
-                          <div className="flex items-center gap-1.5 px-2 py-0.5 rounded bg-sky-500/10 border border-sky-500/30 text-sky-400">
-                            <span className="font-bold">NASDAQ-100:</span>
-                            <span>{formatPercent(benchmarkAlpha.nasdaqReturn)}</span>
-                            <span className={`font-black text-[11px] ${benchmarkAlpha.alphaVsNasdaq >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
-                              ({benchmarkAlpha.alphaVsNasdaq >= 0 ? "+" : ""}{benchmarkAlpha.alphaVsNasdaq}% Alpha)
-                            </span>
-                          </div>
-                        )}
                       </div>
                     </div>
 
-                    {/* Controles: comparar e índices y, al lado, la escala temporal (una sola fila) */}
+                    {/* Controles: línea o velas y, al lado, la escala temporal */}
                     <div className="flex flex-wrap items-center gap-2 min-w-0">
                       
                       {/* Línea / Velas */}
@@ -1579,38 +1434,8 @@ export default function StockSearchExplorer({
                         ))}
                       </div>
 
-                      {/* Benchmark Overlays Toggles */}
-                      <div data-toggle className="flex items-center gap-1.5 bg-theme-input p-1 rounded-xl border border-theme-border text-xs font-mono">
-                        <span className="text-[10px] text-theme-text-muted px-1 uppercase font-bold flex items-center gap-1 whitespace-nowrap" title={language === "EN" ? "Compare" : "Comparar"}>
-                          <Scale size={11} />
-                          <span className="hidden 2xl:inline">{language === "EN" ? "Compare:" : "Comparar:"}</span>
-                        </span>
-                        
-                        <button aria-pressed={!!(compareSP500)}
-                          onClick={() => setCompareSP500(!compareSP500)}
-                          className={`px-2 py-1 rounded-lg font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-                            compareSP500
-                              ? "bg-amber-500 text-slate-950 font-black shadow-xs"
-                              : "text-amber-400 hover:bg-amber-500/10"
-                          }`}
-                        >
-                          <span>S&P 500</span>
-                        </button>
-
-                        <button aria-pressed={!!(compareNasdaq)}
-                          onClick={() => setCompareNasdaq(!compareNasdaq)}
-                          className={`px-2 py-1 rounded-lg font-bold transition-all cursor-pointer flex items-center gap-1.5 whitespace-nowrap ${
-                            compareNasdaq
-                              ? "bg-sky-500 text-slate-950 font-black shadow-xs"
-                              : "text-sky-400 hover:bg-sky-500/10"
-                          }`}
-                        >
-                          <span>NASDAQ-100</span>
-                        </button>
-                      </div>
-
                       {/* Range Toggle Buttons */}
-                      <div data-toggle className="inline-flex bg-theme-input p-1 rounded-xl border border-theme-border text-xs font-mono font-bold">
+                      <div data-toggle id="explorer-range" className="inline-flex bg-theme-input p-1 rounded-xl border border-theme-border text-xs font-mono font-bold">
                         {(["1D", "1W", "1M", "6M", "YTD", "1Y", "5Y", "ALL"] as const).map((r) => (
                           <button aria-pressed={!!(chartRange === r)}
                             key={r}
@@ -1630,7 +1455,7 @@ export default function StockSearchExplorer({
 
                   {/* Chart Canvas */}
                   <div className={`${chartAnalysis && lastRsi !== null ? "h-96 sm:h-[27rem] xl:min-h-[27rem]" : "h-72 sm:h-80 xl:min-h-[20rem]"} xl:h-auto xl:flex-1 w-full relative`}>
-                    {(loadingChart || loadingBenchmarkChart) && (
+                    {loadingChart && (
                       <div className="absolute inset-0 bg-theme-card/60 backdrop-blur-xs flex items-center justify-center z-10">
                         <RefreshCw size={24} className="animate-spin text-emerald-400" />
                       </div>
@@ -1643,7 +1468,7 @@ export default function StockSearchExplorer({
                         <ComposedChart data={plotChartData} syncId="explorer-price" margin={{ top: 10, right: 10, left: -15, bottom: 0 }} barCategoryGap="22%">
                           <defs>
                             <linearGradient id="stockChartGrad" x1="0" y1="0" x2="0" y2="1">
-                              <stop offset="5%" stopColor={chartPerformance.isPositive ? "#10b981" : "#f43f5e"} stopOpacity={isComparing ? 0.15 : 0.35} />
+                              <stop offset="5%" stopColor={chartPerformance.isPositive ? "#10b981" : "#f43f5e"} stopOpacity={0.35} />
                               <stop offset="95%" stopColor={chartPerformance.isPositive ? "#10b981" : "#f43f5e"} stopOpacity={0.0} />
                             </linearGradient>
                           </defs>
@@ -1683,7 +1508,7 @@ export default function StockSearchExplorer({
                             tickLine={false} 
                             axisLine={false} 
                             tick={{ fill: theme === "light" ? "#64748b" : "#94a3b8", fontSize: 10 }}
-                            tickFormatter={(v) => isComparing ? `${v >= 0 ? "+" : ""}${v.toFixed(0)}%` : `$${v.toFixed(0)}`}
+                            tickFormatter={(v) => `$${v.toFixed(0)}`}
                           />
                           <Tooltip 
                             contentStyle={{
@@ -1699,7 +1524,7 @@ export default function StockSearchExplorer({
                             formatter={(val: any, name: any, item: any) => {
                               if (name === "candle") {
                                 const r = item?.payload || {};
-                                const fmt = (v: number) => (isComparing ? `${v >= 0 ? "+" : ""}${v.toFixed(2)}%` : `$${v.toFixed(2)}`);
+                                const fmt = (v: number) => `$${v.toFixed(2)}`;
                                 if (![r.cOpen, r.cHigh, r.cLow, r.cClose].every((v) => typeof v === "number")) return [null, stockData.symbol];
                                 const L = language === "EN" ? ["O", "H", "L", "C"] : ["A", "Máx", "Mín", "C"];
                                 return [
@@ -1711,18 +1536,7 @@ export default function StockSearchExplorer({
                                   stockData.symbol,
                                 ];
                               }
-                              if (name === "stockReturn" || name === "close") {
-                                if (isComparing) {
-                                  return [`${val >= 0 ? "+" : ""}${val}%`, stockData.symbol];
-                                }
-                                return [`$${Number(val).toFixed(2)}`, stockData.symbol];
-                              }
-                              if (name === "sp500Return") {
-                                return [`${val >= 0 ? "+" : ""}${val}%`, "S&P 500 (SPY)"];
-                              }
-                              if (name === "nasdaqReturn") {
-                                return [`${val >= 0 ? "+" : ""}${val}%`, "NASDAQ-100 (QQQ)"];
-                              }
+                              if (name === "close") return [`$${Number(val).toFixed(2)}`, stockData.symbol];
                               return [val, name];
                             }}
                             labelFormatter={(label, payload: any) => withVolumeLine(payload, (() => {
@@ -1751,43 +1565,19 @@ export default function StockSearchExplorer({
                               }
                             })())}
                           />
-                          {isComparing && (
-                            <ReferenceLine y={0} stroke={theme === "light" ? "#94a3b8" : "#475569"} strokeDasharray="3 3" />
-                          )}
                           {chartMode === "candles" ? (
                             <Bar dataKey="candleRange" name="candle" isAnimationActive={false} fill={theme === "light" ? "#0f172a" : "#f8fafc"} shape={<CandleShape light={theme === "light"} keys={STOCK_CANDLE_KEYS} />} />
                           ) : (
                           <Area 
                             type="monotone" 
-                            dataKey={isComparing ? "stockReturn" : "close"} 
-                            name={isComparing ? "stockReturn" : "close"}
+                            dataKey="close"
+                            name="close"
                             stroke={chartPerformance.isPositive ? "#10b981" : "#f43f5e"} 
                             strokeWidth={2.5} 
                             fillOpacity={1} 
                             fill="url(#stockChartGrad)" 
+                            isAnimationActive={false}
                           />
-                          )}
-                          {compareSP500 && (
-                            <Line 
-                              type="monotone" 
-                              dataKey="sp500Return" 
-                              name="sp500Return"
-                              stroke="#f59e0b" 
-                              strokeWidth={2.2} 
-                              strokeDasharray="4 4"
-                              dot={false}
-                            />
-                          )}
-                          {compareNasdaq && (
-                            <Line 
-                              type="monotone" 
-                              dataKey="nasdaqReturn" 
-                              name="nasdaqReturn"
-                              stroke="#38bdf8" 
-                              strokeWidth={2.2} 
-                              strokeDasharray="4 4"
-                              dot={false}
-                            />
                           )}
                           {drawDivergences("p")}
                         </ComposedChart>

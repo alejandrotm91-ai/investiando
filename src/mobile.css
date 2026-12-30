@@ -584,6 +584,11 @@ html.dark .sh-follow[aria-pressed="true"] { color: var(--m-ink); }
   #stock-targets > div { padding: 10px; }
   #stock-targets > div > div { flex-direction: column; align-items: flex-start; gap: 4px; }
   #stock-targets > div > :last-child { font-size: 15px; }
+  /* Línea/velas y rango en una sola fila */
+  div:has(> #explorer-range) { flex-wrap: nowrap; }
+  #explorer-chart-mode { flex: none; }
+  #explorer-range { flex: 1; min-width: 0; }
+  main #explorer-range > button { flex: 1 1 auto; padding-inline: 0; font-size: 12px; font-weight: 600; }
   .m-recents { flex-wrap: nowrap !important; margin: 8px -16px 0 !important; padding: 0 16px !important; border: 0 !important; overflow-x: auto; scrollbar-width: none; }
   .m-recents::-webkit-scrollbar { display: none; }
   .m-recents > span { display: none; }
