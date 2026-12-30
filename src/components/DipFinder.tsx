@@ -10,6 +10,7 @@ import DipScoreWhy, { DIP_PARTS, SIGNALS, dipColor } from "./DipScoreWhy";
 import { SortSelect, StockRow } from "./mobile/Lists";
 import type { Profile, ProfileId } from "../utils/businessProfile";
 import ProfilePicker from "./dip/ProfilePicker";
+import ProfileList from "./dip/ProfileList";
 import { PROFILES, profileOf, profileSentence } from "./dip/profileText";
 
 // Dip Finder (Stock Explorer): acciones del S&P 500 que cotizan por debajo de su propia valoración
@@ -58,7 +59,7 @@ interface Resp { asOf: string; universe: number | null; analyzed: number; rows: 
 interface Props {
   language: "EN" | "ES";
   theme: "dark" | "light";
-  onOpenTicker: (t: string) => void;
+  onOpenTicker: (t: string, sub?: "financials") => void;
 }
 
 const SEL_KEY = "investiando_dip_selection";
@@ -81,8 +82,11 @@ const save = (k: string, v: string[]) => {
 };
 
 // "NVIDIA CORP" → "Nvidia Corp" (la SEC da muchos nombres en mayúsculas)
-const niceName = (n: string | null) =>
-  !n || n !== n.toUpperCase() ? n : n.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase()).replace(/\b(Inc|Corp|Co|Ltd|Plc|Nv|Sa|Ag)\b/g, (m) => (m === "Nv" || m === "Sa" || m === "Ag" ? m.toUpperCase() : m));
+const niceName = (raw: string | null) => {
+  // La SEC añade el estado de constitución: "COSTCO WHOLESALE CORP /NEW", "US BANCORP \\DE\\"
+  const n = raw?.replace(/\s*[/\\]\s*([A-Z]{2,3}\s*[/\\]?)?\s*$/i, "").replace(/\s+/g, " ") ?? null;
+  return !n || n !== n.toUpperCase() ? n : n.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase()).replace(/\b(Inc|Corp|Co|Ltd|Plc|Nv|Sa|Ag)\b/g, (m) => (m === "Nv" || m === "Sa" || m === "Ag" ? m.toUpperCase() : m));
+};
 const pct = (v: number | null | undefined, d = 0) => (v === null || v === undefined || !Number.isFinite(v) ? "—" : `${v > 0 ? "+" : ""}${(v * 100).toFixed(d)}%`);
 const fx = (v: number | null | undefined, d = 1) => (v === null || v === undefined || !Number.isFinite(v) ? "—" : v.toFixed(d));
 
@@ -393,19 +397,20 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
   }, [universeRows]);
   // Bases calculadas antes de que existieran los perfiles (profile sin definir); null = sin cifras comparables
   const waiting = universeRows.filter((r) => r.profile === undefined).length;
-  const profileSel = useMemo(() => {
-    if (!profile) return [];
-    const list = universeRows.filter((r) => r.profile?.id === profile && (!onlyDips || r.isDip));
-    return list.sort((a, b) => (onlyDips ? b.score - a.score : (a.rank ?? 9999) - (b.rank ?? 9999))).slice(0, phone ? 15 : 30).map((r) => r.t);
-  }, [universeRows, profile, onlyDips, phone]);
+  // Todas las del grupo elegido, sin cortes: en la lista y en el mapa
+  const profileRows = useMemo(() => (profile ? universeRows.filter((r) => r.profile?.id === profile && (!onlyDips || r.isDip)) : []), [universeRows, profile, onlyDips]);
+  const profileSel = useMemo(() => profileRows.map((r) => r.t), [profileRows]);
+  const [groupMap, setGroupMap] = useState(false);
   const [tab, setTab] = useState<"accounts" | "etf" | "sectors">("accounts");
   const view = tab === "accounts" && !profiles.size ? "etf" : tab;
   const follows = !!profile && linked;
+  const showMap = view !== "accounts" || !profile || groupMap;
   const selection = follows ? profileSel : (sel ?? defaultSel).filter((t) => byT.has(t));
   const setSelection = (next: string[]) => {
     setSel(next);
     save(SEL_KEY, next);
     setLinked(false);
+    setGroupMap(true);
     save(PROFILE_KEY, []);
   };
   const leaveProfile = () => {
@@ -416,7 +421,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
   };
   const pickProfile = (id: ProfileId | null) => {
     if (!id || (id === profile && linked)) return leaveProfile();
-    if (id !== profile) setOnlyDips(false);
+    if (id !== profile) { setOnlyDips(false); setGroupMap(false); }
     setProfile(id);
     setLinked(true);
     setLimit(30);
@@ -663,7 +668,29 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
         <>
           {/* Mapa de la selección */}
           <section id="dip-map" className={card}>
-            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 mb-4">
+            <div data-toggle className="pf-tabs" role="group" aria-label={es ? "Grupos de empresas" : "Company groups"}>
+              {([...(profiles.size ? ["accounts"] : []), "etf", "sectors"] as const).map((k) => (
+                <button key={k} type="button" aria-pressed={view === k} onClick={() => setTab(k as typeof tab)}>
+                  {k === "accounts" ? (es ? "Según sus cuentas" : "By their accounts") : k === "etf" ? (es ? "Destacados y ETF" : "Featured & ETFs") : es ? "Sectores" : "Sectors"}
+                </button>
+              ))}
+            </div>
+            {view === "accounts" ? (
+              <ProfilePicker es={es} counts={profiles} waiting={waiting} active={profile} onlyDips={onlyDips} onOnlyDips={setOnlyDips} map={groupMap} onMap={setGroupMap} linked={linked} list={<ProfileList rows={profileRows} onOpen={(t) => onOpenTicker?.(t, "financials")} es={es} />} noData={noXData.length} onPick={pickProfile} />
+            ) : <GroupPicker
+              view={view}
+              es={es}
+              light={light}
+              selection={selection}
+              top8={defaultSel}
+              mag7={groups.mag7}
+              mag7Dips={groups.mag7Dips}
+              etfs={groups.etfGroups}
+              sectors={groups.sectorGroups}
+              onPick={pickGroup}
+            />}
+            {showMap && <>
+            <div id="dip-controls" className="flex flex-col xl:flex-row xl:items-center justify-between gap-3 mb-4">
               <div className="flex flex-wrap items-center gap-2">
                 <label className="relative flex items-center bg-theme-input border border-theme-border rounded-xl pl-3 pr-8 py-1.5 cursor-pointer">
                   <span className="text-[10px] font-bold uppercase tracking-wider text-theme-text-muted mr-2 whitespace-nowrap">{es ? "Eje X" : "X axis"}</span>
@@ -712,27 +739,6 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
                 </button>
               </div>
             </div>
-            <div data-toggle className="pf-tabs" role="group" aria-label={es ? "Grupos de empresas" : "Company groups"}>
-              {([...(profiles.size ? ["accounts"] : []), "etf", "sectors"] as const).map((k) => (
-                <button key={k} type="button" aria-pressed={view === k} onClick={() => setTab(k as typeof tab)}>
-                  {k === "accounts" ? (es ? "Según sus cuentas" : "By their accounts") : k === "etf" ? (es ? "Destacados y ETF" : "Featured & ETFs") : es ? "Sectores" : "Sectors"}
-                </button>
-              ))}
-            </div>
-            {view === "accounts" ? (
-              <ProfilePicker es={es} counts={profiles} waiting={waiting} active={profile} onlyDips={onlyDips} onOnlyDips={setOnlyDips} shown={follows ? profileSel.length : null} noData={noXData.length} onPick={pickProfile} />
-            ) : <GroupPicker
-              view={view}
-              es={es}
-              light={light}
-              selection={selection}
-              top8={defaultSel}
-              mag7={groups.mag7}
-              mag7Dips={groups.mag7Dips}
-              etfs={groups.etfGroups}
-              sectors={groups.sectorGroups}
-              onPick={pickGroup}
-            />}
             {selection.length > 0 && !follows && (
               <div className="m-hscroll flex flex-wrap gap-1.5 mb-3">
                 {selection.map((t) => (
@@ -762,7 +768,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
                 title={es ? xDef.titleEs : xDef.titleEn}
                 yLabel={T.y[yWin]}
                 subtitle={`${points.length} ${es ? "empresas" : "companies"} · ${new Date(data!.asOf).toLocaleDateString(es ? "es-ES" : "en-US", { day: "numeric", month: "short", year: "numeric" })}`}
-                onPick={onOpenTicker}
+                onPick={(t) => onOpenTicker?.(t)}
               />
             ) : (
               <p className="text-center text-sm text-theme-text-muted py-16">
@@ -775,6 +781,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
                 {extraRows.map((r) => `${r.t} (Dip Score ${r.score})`).join(" · ")}
               </p>
             )}
+            </>}
           </section>
 
           {/* Resultados */}

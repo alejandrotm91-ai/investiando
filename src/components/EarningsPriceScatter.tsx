@@ -78,11 +78,18 @@ export default function EarningsPriceScatter({ points, language, theme, xLabel, 
   }, []);
 
   const narrow = w < 560;
-  const H = narrow ? 420 : 540;
+  // Con muchas empresas el mapa crece y los logos encogen hasta que caben sin taparse; si ni así, sin su símbolo encima
+  const many = points.length > (narrow ? 20 : 40);
+  const H = narrow ? (many ? 560 : 420) : many ? 680 : 540;
   const M = { l: narrow ? 46 : 64, r: narrow ? 14 : 28, t: 18, b: narrow ? 52 : 60 };
   const PW = Math.max(100, w - M.l - M.r);
   const PH = H - M.t - M.b;
-  const R = narrow ? 16 : 22; // radio de cada logo
+  const { R, labels } = useMemo(() => {
+    const room = (PW * PH * (points.length > 30 ? 0.3 : 0.5)) / Math.max(1, points.length);
+    for (let r = narrow ? 16 : 22; r >= 13; r--) if ((r * 2 + 10) * (r * 2 + 18) <= room) return { R: r, labels: true };
+    for (let r = 13; r > 10; r--) if ((r * 2 + 4) ** 2 <= room) return { R: r, labels: false };
+    return { R: 10, labels: false }; // menos no se acierta con el dedo
+  }, [points.length, PW, PH, narrow]); // radio de cada logo
 
   const C = light
     ? { grid: "#e7e3d8", zero: "#8a857a", text: "#5f5a50", strong: "#1b1917", ring: "#c9c3b4", bg: "#ffffff", zone: "rgba(16,185,129,0.06)", tip: "#ffffff", tipBorder: "#ded9cb" }
@@ -105,8 +112,8 @@ export default function EarningsPriceScatter({ points, language, theme, xLabel, 
     // el logo con su punto real si se ha desplazado)
     const pos = points.map((p, i) => ({ t: p.t, tx: px(xs[i]), ty: py(ys[i]), x: px(xs[i]), y: py(ys[i]) }));
     // Cada logo ocupa una caja (círculo + su ticker encima): se separan por el eje en que menos se solapan
-    const BW = R * 2 + 10, BH = R * 2 + 18;
-    for (let it = 0; it < 80; it++) {
+    const BW = R * 2 + (labels ? 10 : 3), BH = R * 2 + (labels ? 18 : 3);
+    for (let it = 0; it < (many ? 240 : 80); it++) {
       let moved = false;
       for (let a = 0; a < pos.length; a++)
         for (let b = a + 1; b < pos.length; b++) {
@@ -124,7 +131,7 @@ export default function EarningsPriceScatter({ points, language, theme, xLabel, 
         }
       for (const p of pos) {
         p.x = Math.max(M.l + R, Math.min(M.l + PW - R, p.x));
-        p.y = Math.max(M.t + R + 12, Math.min(M.t + PH - R, p.y));
+        p.y = Math.max(M.t + R + (labels ? 12 : 0), Math.min(M.t + PH - R, p.y));
       }
       if (!moved) break;
     }
@@ -142,7 +149,7 @@ export default function EarningsPriceScatter({ points, language, theme, xLabel, 
     xt = thin(xt, (v) => px(sl(v, CX)), narrow ? 34 : 40);
     yt = thin(yt, (v) => py(sl(v, CY)), 16);
     return { px, py, pos, xt, yt, zx: px(0), zy: py(0) };
-  }, [points, w, H]);
+  }, [points, w, H, R, labels]);
 
   const hovered = hover ? points.find((p) => p.t === hover) : null;
   const hp = hover ? geo.pos.find((p) => p.t === hover) : null;
@@ -223,12 +230,12 @@ export default function EarningsPriceScatter({ points, language, theme, xLabel, 
             onBlur={() => setHover(null)}
             onClick={() => onPick?.(p.t)}
             className="absolute flex flex-col items-center cursor-pointer"
-            style={{ left: p.x - R, top: p.y - R - 15, width: R * 2, zIndex: hover === p.t ? 20 : 10 }}
+            style={{ left: p.x - R, top: p.y - R - (labels ? 15 : 0), width: R * 2, zIndex: hover === p.t ? 20 : 10 }}
             aria-label={p.t}
           >
-            <span className="text-[10px] sm:text-[11px] font-bold leading-none mb-[3px] whitespace-nowrap" style={{ color: C.strong }}>
+            {labels && <span className="text-[10px] sm:text-[11px] font-bold leading-none mb-[3px] whitespace-nowrap" style={{ color: C.strong }}>
               {p.t}
-            </span>
+            </span>}
             <span
               className="rounded-full flex items-center justify-center overflow-hidden transition-transform"
               style={{
@@ -257,6 +264,7 @@ export default function EarningsPriceScatter({ points, language, theme, xLabel, 
               zIndex: 30,
             }}
           >
+            {!labels && <b className="block mb-1" style={{ color: C.strong }}>{hovered.t}{hovered.name ? ` · ${hovered.name}` : ""}</b>}
             <div className="flex justify-between gap-3" style={{ color: C.text }}>
               <span>{xLabel}</span>
               <b className="font-mono" style={{ color: hovered.x >= 0 ? "#10b981" : "#f43f5e" }}>{fmtX(hovered.x * 100)}</b>

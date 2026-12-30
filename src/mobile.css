@@ -604,13 +604,13 @@ html.dark .sh-follow[aria-pressed="true"] { color: var(--m-ink); }
 
   /* Dip Finder */
   #dip-map { padding: 14px; }
-  #dip-map > div:first-child { gap: 8px; }
-  #dip-map > div:first-child > div, #dip-map label { width: 100%; }
-  #dip-map label select { flex: 1; max-width: none; font-size: 14px; }
-  #dip-map > div:first-child [data-toggle] { width: 100%; }
+  #dip-controls { gap: 8px; }
+  #dip-controls > div, #dip-map #dip-controls label { width: 100%; }
+  #dip-controls label select { flex: 1; max-width: none; font-size: 14px; }
+  #dip-controls [data-toggle] { width: 100%; }
   #dip-map form { flex: 1; min-width: 0; }
   #dip-map form input { flex: 1; width: 0; }
-  #dip-map > div:first-child > div:last-child { flex-wrap: nowrap; }
+  #dip-controls > div:last-child { flex-wrap: nowrap; }
   #dip-groups .m-hscroll, #dip-map .m-hscroll { margin: 0 -14px; padding: 0 14px; }
   #dip-groups .m-hscroll > button { min-height: 44px; }
   #dip-results > div:first-child { gap: 10px; margin-bottom: 10px; }

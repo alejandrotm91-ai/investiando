@@ -151,7 +151,7 @@ export default function App() {
   const [startPlace] = useState(() => placeFromHash(window.location.hash));
   const [sidebarTab, setSidebarTab] = useState<SidebarTabType>(startPlace?.tab ?? "market");
   // Pestaña con la que se abre Stock Explorer (Valuation al venir del Dip Finder); vuelve a Fundamental al salir
-  const [explorerSubTab, setExplorerSubTab] = useState<"overview" | "valuation">("overview");
+  const [explorerSubTab, setExplorerSubTab] = useState<"overview" | "financials" | "valuation">("overview");
   useEffect(() => {
     if (sidebarTab !== "stocks") setExplorerSubTab("overview");
   }, [sidebarTab]);
@@ -1736,10 +1736,10 @@ export default function App() {
                     <DipFinder
                       language={language}
                       theme={theme}
-                      onOpenTicker={(t) => {
-                        // La flecha de cada fila abre Stock Explorer → Valuation → Multiples del valor
+                      onOpenTicker={(t, sub = "valuation") => {
+                        // Cada fila abre Stock Explorer en Valuation → Multiples; desde un grupo según sus cuentas, en Financials
                         setSelectedStockTicker(t);
-                        setExplorerSubTab("valuation");
+                        setExplorerSubTab(sub);
                         setSidebarTab("stocks");
                       }}
                     />

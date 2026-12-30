@@ -510,7 +510,7 @@ html.dark .fa-sig[data-tone="watch"] .fa-tone { color: #fbbf24; }
 .pf-tabs button { padding: 0 14px; }
 .pf { margin-bottom: 14px; font-family: "Inter", sans-serif; color: var(--m-ink); }
 .pf-wait { font-size: 12.5px; color: var(--m-soft); }
-.pf-wait { margin-top: 8px; }
+.pf-wait { margin-bottom: 10px; }
 .pf-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
 .pf .pf-card { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 1px; padding: 10px 12px 9px; border: 1px solid var(--m-line); border-radius: 12px; background: none; text-align: left; cursor: pointer; transition: transform 140ms var(--m-press), border-color 140ms ease, background-color 140ms ease; }
 .pf .pf-card:active { transform: scale(0.98); }
@@ -529,6 +529,25 @@ html.dark .fa-sig[data-tone="watch"] .fa-tone { color: #fbbf24; }
 .pf-seg { display: inline-flex; font-variant-numeric: tabular-nums; }
 .pf-seg button { padding: 0 12px; }
 .pf-seg button:disabled { opacity: 0.45; }
+.pf-list { margin-top: 12px; }
+.pf-list-top { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; margin-bottom: 4px; font-size: 12.5px; color: var(--m-soft); }
+.pf-list-top label { display: inline-flex; align-items: center; gap: 6px; }
+.pf-list-top select { padding: 4px 2px; border: 0; background: none; font-size: 12.5px; font-weight: 600; color: var(--m-ink); cursor: pointer; outline-offset: 2px; }
+.pf-list ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); column-gap: 24px; margin: 0; padding: 0; list-style: none; }
+.pf-list li { border-top: 1px solid var(--m-line); }
+.pf .pf-co { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 50px; padding: 5px 0; background: none; text-align: left; cursor: pointer; transition: opacity 120ms ease; }
+.pf .pf-co:active { opacity: 0.6; }
+.pf-co:focus-visible { outline: 2px solid var(--m-accent); outline-offset: 1px; border-radius: 8px; }
+@media (hover: hover) and (pointer: fine) { .pf-co:hover .pf-who b { text-decoration: underline; text-underline-offset: 3px; } }
+.pf-who { flex: 1; min-width: 0; line-height: 1.3; }
+.pf-who b { font-size: 13.5px; font-weight: 620; color: var(--m-ink); }
+.pf-who em { margin-left: 6px; font-style: normal; font-size: 11.5px; font-weight: 600; color: var(--m-up); }
+.pf-who small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; color: var(--m-soft); }
+.pf-num { flex: none; text-align: right; line-height: 1.3; font-variant-numeric: tabular-nums; }
+.pf-num b { display: block; font-size: 13.5px; font-weight: 600; color: var(--m-ink); }
+.pf-num b[data-tone="up"] { color: var(--m-up); }
+.pf-num b[data-tone="down"] { color: var(--m-down); }
+.pf-num small { font-size: 12px; color: var(--m-soft); }
 .pf-link { font-size: 12.5px; font-weight: 600; color: var(--m-accent); cursor: pointer; }
 .pf-line { max-width: 90ch; font-size: 13px; line-height: 1.5; color: var(--m-ink); }
 .pf-line b { font-weight: 650; }
