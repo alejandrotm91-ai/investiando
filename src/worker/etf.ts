@@ -26,6 +26,9 @@ const DAY = 86400000;
 const HOLDINGS_TTL = DAY; // se comprueba si hay un N-PORT nuevo como mucho una vez al día
 const RESPONSE_TTL = 6 * 60 * 60 * 1000;
 const MAX_SENT = 300; // posiciones que se envían al navegador
+/** Fondos sin N-PORT (son «unit trusts») y otro que sigue el mismo índice con las mismas acciones: S&P 500 y S&P MidCap 400. */
+const SAME_INDEX: Record<string, string> = { SPY: "VOO", MDY: "IJH" };
+const HOLDINGS_VERSION = 2; // 2: las permutas sobre acciones cuentan como acciones
 
 interface StoredHoldings {
   seriesId: string;
@@ -39,6 +42,7 @@ interface StoredHoldings {
   holdings: NportHolding[];
   otherPct: number; // peso de las posiciones no guardadas
   checkedAt: number;
+  version?: number;
 }
 
 const num = (v: any): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -97,21 +101,23 @@ async function latestNport(seriesId: string, ua?: string): Promise<{ accession: 
 async function fundHoldings(ticker: string, ua?: string, waitUntil?: (p: Promise<unknown>) => void): Promise<StoredHoldings | null> {
   const key = `ETFH:${ticker}`;
   const saved = await recallPayload<StoredHoldings>(key);
-  if (saved?.data && Date.now() - (saved.data.checkedAt || 0) < HOLDINGS_TTL) return saved.data;
+  // Guardado antes de leer las permutas: solo se rehace si el fondo tiene derivados que pesen
+  const old = !!saved?.data && saved.data.version !== HOLDINGS_VERSION && saved.data.holdings.some((h) => h.k === "DE" && Math.abs(h.p) > 0.05);
+  if (saved?.data && !old && Date.now() - (saved.data.checkedAt || 0) < HOLDINGS_TTL) return saved.data;
   try {
     const series = saved?.data ? { cik: saved.data.cik, seriesId: saved.data.seriesId } : await seriesOf(ticker, ua);
     if (!series) return null;
     const latest = await latestNport(series.seriesId, ua);
     if (!latest) return saved?.data ?? null;
     let out: StoredHoldings;
-    if (saved?.data && saved.data.accession === latest.accession) {
+    if (saved?.data && !old && saved.data.accession === latest.accession) {
       out = { ...saved.data, checkedAt: Date.now() };
     } else {
       const [r, names] = await Promise.all([secFetch(`${latest.folder}/primary_doc.xml`, ua), tickerIndex(ua)]);
       if (!r.ok) return saved?.data ?? null;
       const parsed = parseNport(await r.text(), names);
       if (!parsed.holdings.length) return saved?.data ?? null;
-      out = { ...parsed, seriesId: series.seriesId, cik: series.cik, accession: latest.accession, filed: latest.filed, checkedAt: Date.now() };
+      out = { ...parsed, seriesId: series.seriesId, cik: series.cik, accession: latest.accession, filed: latest.filed, checkedAt: Date.now(), version: HOLDINGS_VERSION };
     }
     const p = rememberPayload(key, out, 0).catch(() => {});
     if (waitUntil) waitUntil(p);
@@ -353,7 +359,7 @@ async function extraQuotes(fund: string, list: { ticker: string | null; pct: num
 // ---------- Ruta -------------------------------------------------------------------------------
 
 export async function etfData(ticker: string, env: { SEC_USER_AGENT?: string }, waitUntil?: (p: Promise<unknown>) => void) {
-  const [yahooLive, nport] = await Promise.all([yahooFund(ticker).catch(() => null), fundHoldings(ticker, env.SEC_USER_AGENT, waitUntil)]);
+  const [yahooLive, nport] = await Promise.all([yahooFund(ticker).catch(() => null), fundHoldings(SAME_INDEX[ticker] ?? ticker, env.SEC_USER_AGENT, waitUntil)]);
   // Datos del fondo en Yahoo: si fallan (pasa desde Cloudflare), los últimos buenos guardados
   let yh = yahooLive?.quoteType ? yahooLive : null;
   if (yh) {
@@ -398,6 +404,7 @@ export async function etfData(ticker: string, env: { SEC_USER_AGENT?: string }, 
     nport: nport
       ? {
           seriesName: nport.seriesName,
+          via: SAME_INDEX[ticker] ?? null, // cartera de otro fondo del mismo índice
           filed: nport.filed,
           periodEnd: nport.periodEnd,
           netAssets: nport.netAssets,

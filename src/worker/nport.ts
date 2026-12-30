@@ -45,6 +45,24 @@ export const tag = (s: string, t: string): string | null => {
   return m ? m[1].trim() : null;
 };
 
+/**
+ * Permuta de rentabilidad total sobre una acción (MAGS tiene así más de la mitad de su cartera): el informe solo le da
+ * de peso la ganancia pendiente. La exposición real es el importe contratado, ya a precios de la fecha del informe (las
+ * siete de MAGS suman así el 100,0 %); en negativo si va en corto.
+ */
+function stockSwap(it: string, names: Map<string, string>, netAssets: number | null): NportHolding | null {
+  if (!netAssets || !it.includes("<swapDeriv")) return null;
+  const ref = it.match(/<otherRefInst>([\s\S]*?)<\/otherRefInst>/)?.[1];
+  const notional = Number(tag(it, "notionalAmt"));
+  if (!ref || !(notional > 0)) return null;
+  const name = tag(ref, "issuerName") || tag(ref, "issueTitle") || "";
+  const cusip = ref.match(/<cusip value="([^"]+)"/)?.[1] ?? null;
+  const t = (cusip && CUSIP_TICKER[cusip]) || names.get(normName(name)) || null; // sin ticker conocido (índices, bonos) no se toma
+  if (!t) return null;
+  const v = notional * (it.includes("<otherRecDesc") ? 1 : -1);
+  return { n: name, t, c: cusip, p: (v / netAssets) * 100, v, k: "EC", ctry: tag(it, "invCountry") };
+}
+
 export function parseNport(xml: string, names: Map<string, string>): {
   periodEnd: string | null;
   seriesName: string | null;
@@ -60,6 +78,8 @@ export function parseNport(xml: string, names: Map<string, string>): {
   let m: RegExpExecArray | null;
   while ((m = re.exec(xml))) {
     const it = m[1];
+    const swap = stockSwap(it, names, netAssets);
+    if (swap) { items.push(swap); continue; }
     const name = tag(it, "name") || tag(it, "title") || "";
     const pct = Number(tag(it, "pctVal"));
     if (!Number.isFinite(pct)) continue;

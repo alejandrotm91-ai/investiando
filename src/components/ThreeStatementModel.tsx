@@ -3,12 +3,14 @@
 // utils/threeStatementModel.ts (AGENTS.md §11).
 import { useEffect, useMemo, useState, type FormEvent } from "react";
 import { Search } from "lucide-react";
+import { fetchEtf, isFundPosition } from "../utils/etf";
 import { getFinancials, getStock, getValuation } from "../utils/financialsCache";
 import { intrinsicValue, type EngineCustom } from "../utils/intrinsicValue";
 import { useScoreBenchmarks } from "../utils/useScoreBenchmarks";
 import { type DcfScenarioId, type ModelDrivers } from "../utils/threeStatementModel";
 import { CompanyLogo } from "./HoldingsTable";
 import DcfValue from "./dcf/DcfValue";
+import FundValue from "./dcf/FundValue";
 import Statements from "./dcf/Statements";
 import { scenarioName } from "./dcf/dcfText";
 
@@ -17,9 +19,11 @@ interface Props {
   initialTicker?: string;
   language?: "EN" | "ES";
   theme?: "dark" | "light";
+  /** Abrir una empresa de dentro de un fondo; sin esto se ve aquí mismo */
+  onSelectTicker?: (t: string) => void;
 }
 
-export default function ThreeStatementModel({ portfolioTickers = [], initialTicker = "NVDA", language = "ES" }: Props) {
+export default function ThreeStatementModel({ portfolioTickers = [], initialTicker = "NVDA", language = "ES", onSelectTicker }: Props) {
   const es = language === "ES";
   const [ticker, setTicker] = useState(initialTicker);
   // Sigue al ticker que llega de fuera (Stock Explorer o Análisis)
@@ -28,7 +32,7 @@ export default function ThreeStatementModel({ portfolioTickers = [], initialTick
   const [scenario, setScenario] = useState<DcfScenarioId>("base");
   const [custom, setCustom] = useState<ModelDrivers | null>(null);
   const [engines, setEngines] = useState<EngineCustom | null>(null); // supuestos tocados en los motores de retorno
-  const [data, setData] = useState<{ ticker: string; fin: any; quote: any; points: any[] } | null>(null);
+  const [data, setData] = useState<{ ticker: string; fin: any; quote: any; points: any[]; isFund: boolean } | null>(null);
   const [failed, setFailed] = useState(false);
   const [query, setQuery] = useState("");
 
@@ -41,14 +45,18 @@ export default function ThreeStatementModel({ portfolioTickers = [], initialTick
     setCustom(null);
     setEngines(null);
     Promise.all([getFinancials(ticker) as Promise<any>, getStock(ticker), getValuation(ticker).catch(() => null)])
-      .then(([fin, quote, val]) => { if (on) { if (quote) setData({ ticker, fin, quote, points: Array.isArray(val?.points) ? val.points : [] }); else setFailed(true); } })
+      .then(async ([fin, quote, val]) => {
+        // Una cotización guardada puede venir sin tipo: sin estados financieros se pregunta si es un fondo
+        const isFund = !fin?.annual?.length && !!quote && (isFundPosition({ ticker, quoteType: quote.quoteType }) || (!quote.quoteType && !!(await fetchEtf(ticker))?.isFund));
+        if (on) { if (quote) setData({ ticker, fin, quote, points: Array.isArray(val?.points) ? val.points : [], isFund }); else setFailed(true); }
+      })
       .catch(() => on && setFailed(true));
     return () => { on = false; };
   }, [ticker]);
 
   const ready = data?.ticker === ticker ? data : null;
   const quarterly = ready?.fin?.quarterly ?? [];
-  const iv = useMemo(() => (ready ? intrinsicValue(ready.fin, ready.quote, ready.points, scenario, custom ?? undefined, engines) : null), [ready, scenario, custom, engines, peersVersion]);
+  const iv = useMemo(() => (ready && !ready.isFund ? intrinsicValue(ready.fin, ready.quote, ready.points, scenario, custom ?? undefined, engines) : null), [ready, scenario, custom, engines, peersVersion]);
   const model = iv?.dcf ?? null;
 
   const source = useMemo(() => {
@@ -81,7 +89,7 @@ export default function ThreeStatementModel({ portfolioTickers = [], initialTick
           <form onSubmit={search}><Search size={15} aria-hidden="true" /><input value={query} onChange={(e) => setQuery(e.target.value)} placeholder={es ? "Otra acción" : "Another stock"} aria-label={es ? "Buscar otra acción por su símbolo" : "Find another stock by symbol"} autoCapitalize="characters" autoCorrect="off" spellCheck={false} enterKeyHint="search" /></form>
         </div>
       )}
-      <div className="dv-bar">
+      {!ready?.isFund && <div className="dv-bar">
         <div className="dv-seg">
           <button type="button" aria-pressed={view === "value"} onClick={() => setView("value")}>{es ? "Valor intrínseco" : "Intrinsic value"}</button>
           <button type="button" aria-pressed={view === "statements"} onClick={() => setView("statements")}>{es ? "Los 3 estados" : "3 statements"}</button>
@@ -91,9 +99,11 @@ export default function ThreeStatementModel({ portfolioTickers = [], initialTick
             {(["bear", "base", "bull", ...(custom && scenario === "custom" ? ["custom" as const] : [])] as DcfScenarioId[]).map((s) => <button key={s} type="button" aria-pressed={scenario === s} onClick={() => setScenario(s)}>{scenarioName(s, es)}</button>)}
           </div>
         )}
-      </div>
+      </div>}
       {failed ? (
         <section className="dv-hero dv-blocked"><h3>{es ? `No hay datos de ${ticker}` : `No data for ${ticker}`}</h3><p className="dv-say">{es ? "Comprueba el símbolo o inténtalo dentro de un minuto." : "Check the symbol or try again in a minute."}</p></section>
+      ) : ready?.isFund ? (
+        <FundValue key={ticker} ticker={ticker} price={Number(ready.quote.price) || 0} scenario={scenario} onScenario={setScenario} peersVersion={peersVersion} onSelect={onSelectTicker ?? setTicker} es={es} />
       ) : !iv || !model || !ready ? (
         <div className="dv-skel" aria-busy="true" aria-label={es ? "Cargando" : "Loading"}><i /><i /><i /></div>
       ) : view === "value" ? (

@@ -593,6 +593,18 @@ Media simple de los métodos que sirven para la empresa. Las reglas para incluir
 
 La media no predice mejor en general; en financieras sí. Reduce los valores extremos de un solo método, no convierte el valor en una señal de compra. `history`, `peers` y `engines` comparten el BPA: si el beneficio de hoy no es representativo, los tres fallan a la vez. El antiguo método `earnings` (beneficio a 5 años) se quitó: era casi la misma cuenta que `engines` (correlación 0,92) y contaba dos veces el crecimiento previsto.
 
+### 11.8 ETF y fondos de acciones (`src/utils/fundValue.ts`)
+
+`valor = precio del fondo × (1 + Σ peso × (valor intrínseco de la empresa ÷ su precio − 1))`, en los tres escenarios. El valor de cada empresa es el de §11.7, el mismo que da su propia página.
+
+- **Qué empresas entran**: las que pesan ≥ 0,75 %, 30 como mucho. La distancia mediana entre valor y precio es del 23 % (420 empresas), así que una más pequeña mueve el fondo menos de un 0,2 %.
+- **El resto cuenta a su precio de mercado**: las que no se miran y las que no se pueden valorar (cuentas en otra moneda, menos de dos métodos). No se extrapola: el recorrido de las grandes no representa al fondo (VOO con sus 15 mayores extrapoladas daba ~+23 %; valorando toda la cartera, +10 %).
+- **Sin cifra**: fondos apalancados o inversos, sin cartera de acciones (oro, cripto), con menos del 50 % en acciones, sin ninguna empresa ≥ 0,75 % (RSP) o con menos del 30 % de la cartera valorada.
+
+Comprobación (carteras N-PORT de septiembre-octubre de 2026; valor ÷ precio con el corte y valorando toda la cartera): VOO 1,111 / 1,102 (18 empresas elegidas); VTI 1,095 / 1,087; QQQ 1,084 / 1,077; SMH 1,228 / 1,228; IGV 0,974 / 0,974; ITA 0,874 / 0,874; SCHD 1,043 / 1,047; VIG 0,977 / 0,980; XLE igual; MOAT 1,057 / 1,081 (54 empresas de peso parecido, corta el tope de 30). Mide que el corte no cambia el resultado, no que el valor acierte.
+
+Los pesos son los del último N-PORT (1-3 meses de retraso). Si más de la mitad de la diferencia viene de una sola empresa, la pantalla lo dice y da la cifra sin ella (en VOO, NVIDIA).
+
 ---
 
 ## 12. Modelo Bogle de 3 motores (`src/utils/bogleEngine.ts`)

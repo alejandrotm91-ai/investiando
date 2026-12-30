@@ -193,6 +193,7 @@ export interface ReportFacts {
   positions: PositionFacts[];
 }
 
+import { loadFund, valueFund } from "./fundValue";
 import { fetchEtf, type EtfData } from "./etf";
 
 const num = (v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) ? v : null);
@@ -215,6 +216,8 @@ export interface TickerData {
   points: any[];
   preview: any | null;
   etf?: EtfData | null;
+  /** Fondos: valor intrínseco ÷ precio en el escenario base (fundValue.ts) */
+  fundRatio?: number | null;
 }
 
 export interface GatheredData {
@@ -262,7 +265,8 @@ export async function gatherReportData(positions: Position[], onProgress?: (done
       getJson(`/api/sec/preview/${enc(t)}`),
       maybeFund ? fetchEtf(t) : Promise.resolve(null),
     ]);
-    perTicker[t] = { stock, points: Array.isArray(val?.points) ? val.points : [], preview: preview && preview.periodEnd ? preview : null, etf: etf?.isFund ? etf : null };
+    const fund = etf?.isFund ? await loadFund(t).catch(() => null) : null;
+    perTicker[t] = { fundRatio: fund ? valueFund(fund, 1).value?.base ?? null : null, stock, points: Array.isArray(val?.points) ? val.points : [], preview: preview && preview.periodEnd ? preview : null, etf: etf?.isFund ? etf : null };
     tick();
   };
   // De 4 en 4, como la vista Valuation de Holdings
@@ -380,7 +384,7 @@ export function buildReportFacts(positions: Position[], data: GatheredData, lang
       } catch {
         iv = null;
       }
-    }
+    } else if (d.fundRatio) iv = d.fundRatio * price;
     const analyst = getAnalystData({ ...p, targetMeanPrice: p.targetMeanPrice ?? stock?.targetMeanPrice, recommendationKey: p.recommendationKey ?? stock?.recommendationKey });
     const fvUp = upside(fairValue, price);
     const ivUp = upside(iv, price);

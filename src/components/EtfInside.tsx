@@ -153,8 +153,8 @@ export default function EtfInside({ ticker, language, onSelectTicker, quiet }: P
         <span className="text-xs text-theme-text-muted">
           {n
             ? isES
-              ? `Cartera completa a ${dateEs(n.periodEnd, true)} (informe N-PORT de la SEC presentado el ${dateEs(n.filed, true)}) · ${n.count} posiciones`
-              : `Full portfolio as of ${dateEs(n.periodEnd, false)} (SEC N-PORT filed ${dateEs(n.filed, false)}) · ${n.count} holdings`
+              ? `${n.via ? `${data.ticker} no publica su cartera; esta es la de ${n.via}, que sigue el mismo índice, a ` : "Cartera completa a "}${dateEs(n.periodEnd, true)} (informe N-PORT de la SEC presentado el ${dateEs(n.filed, true)}) · ${n.count} posiciones`
+              : `${n.via ? `${data.ticker} doesn't publish its portfolio; this is ${n.via}'s, which tracks the same index, as of ` : "Full portfolio as of "}${dateEs(n.periodEnd, false)} (SEC N-PORT filed ${dateEs(n.filed, false)}) · ${n.count} holdings`
             : isES
               ? "Las 10 mayores posiciones (Yahoo Finance)"
               : "Top 10 holdings (Yahoo Finance)"}

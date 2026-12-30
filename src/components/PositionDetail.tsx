@@ -2,6 +2,8 @@ import React, { useEffect, useMemo, useState } from "react";
 import type { Position } from "../types";
 import { getAnalystData } from "../utils/analystData";
 import { getFinancials, getStock, getValuation } from "../utils/financialsCache";
+import { isFundPosition } from "../utils/etf";
+import { useFundValues } from "../utils/useFundValues";
 import { intrinsicValue } from "../utils/intrinsicValue";
 import { useScoreBenchmarks } from "../utils/useScoreBenchmarks";
 import { epsFairValue, type DcfScenario, type FvRange } from "../utils/holdingsValuation";
@@ -124,9 +126,12 @@ function PriceField({ pos, stock, fin, points, scenario, range, es }: {
 }) {
   const price = pos.price;
   const peersV = useScoreBenchmarks();
+  // Fondos: lo que valen sus empresas (fundValue.ts)
+  const fund = useFundValues([pos.ticker.toUpperCase()], !!stock && isFundPosition({ ticker: pos.ticker, quoteType: pos.quoteType ?? stock.quoteType }))[pos.ticker.toUpperCase()];
   const iv = useMemo(() => {
+    if (fund) return fund[scenario] * price;
     try { return stock && fin?.annual?.length ? intrinsicValue(fin, stock, points, scenario).value : null; } catch { return null; }
-  }, [stock, fin, points, scenario, peersV]);
+  }, [stock, fin, points, scenario, peersV, fund, price]);
   const fair = useMemo(() => epsFairValue(points, range), [points, range]);
   if (!(price > 0)) return null;
 

@@ -134,6 +134,12 @@ const isBankOf = (symbol: string, stock: any, annual: any[], quarterly: any[]): 
   return !!(getBenchmark(symbol)?.flags ?? computeScoreMetrics(annual, quarterly, { sector: cls?.sector ?? stock?.profile?.sector, subsector: cls?.subsector }).flags).balanceSheetFin;
 };
 
+/** Si la serie de /api/valuation cambia algo: solo el P/VC de las financieras y el P/OCF de las inmobiliarias. */
+export function needsPoints(stock: any, fin: any): boolean {
+  const annual: any[] = fin?.annual ?? [], quarterly: any[] = fin?.quarterly ?? [];
+  return isBankOf(String(stock?.symbol ?? "").toUpperCase(), stock, annual, quarterly) || runDcf(annual, quarterly, stock, "base").calibration?.kind === "reit";
+}
+
 /**
  * Entradas de los motores de retorno con los ajustes que necesita una valoración: una cíclica en un buen momento
  * (Micron) parte del beneficio de su margen de medio ciclo, el mismo que usa el DCF, y crece como sus ventas de

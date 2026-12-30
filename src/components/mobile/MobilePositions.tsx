@@ -18,7 +18,8 @@ export type PositionsMode = "basis" | "valuation" | "health" | "financials";
 type BasisView = "day" | "total" | "weight" | "dividend" | "13f";
 type ValueView = "target" | "dcf" | "fair" | "multiples" | "ma";
 type SortKey = "value" | "metric" | "name";
-type Valued = Record<string, { iv: number | null; fv: number | null; fvMultiple?: number | null } | undefined>;
+/** `ivWait`: fondo cuyo valor intrínseco aún se está calculando */
+export type Valued = Record<string, { iv: number | null; fv: number | null; fvMultiple?: number | null; ivWait?: boolean } | undefined>;
 
 interface Props {
   positions: Position[];
@@ -122,7 +123,7 @@ export default function MobilePositions(p: Props) {
     if (p.mode === "valuation") {
       const d = getAnalystData(x);
       const mu = p.multiplesOf(x);
-      const waiting = p.valLoading && !v(x.ticker);
+      const waiting = (p.valLoading && !v(x.ticker)) || (val === "intrinsic" && !!v(x.ticker)?.ivWait);
       const target = val === "target" ? d.avgTarget : val === "intrinsic" ? v(x.ticker)?.iv : val === "fair" ? v(x.ticker)?.fv : val === "ma" ? x.twoHundredDayAverage : null;
       if (val === "multiples")
         return <StockRow key={k} {...common} sub={`${es ? "PER previsto" : "Fwd P/E"} ${num(mu.fwdPe)} · PEG ${num(mu.peg, 2)}`} value={num(mu.pe)} valueSub={es ? "PER" : "P/E"} />;

@@ -11,6 +11,7 @@ import type { ScoredRow } from "../utils/engine";
 import { calculatePortfolioScoreFromMatrix, scoreStockRow } from "../utils/stockScoresMatrix";
 import { useScoreBenchmarks } from "../utils/useScoreBenchmarks";
 import { fetchEtf, type EtfLookThrough } from "../utils/etf";
+import { useFundValues } from "../utils/useFundValues";
 import { intrinsicValue } from "../utils/intrinsicValue";
 import { epsFairValue, FV_RANGES, type DcfScenario, type FvRange } from "../utils/holdingsValuation";
 import { expectedAnnualReturn, type ExpectedReturn } from "../utils/expectedReturn";
@@ -19,7 +20,7 @@ import { CompanyFinancials } from "./CompanyFinancials";
 import { Table, LayoutGrid, Edit, Plus, Trash2, Search, Loader2, Briefcase, PieChart, PieChart as PieChartIcon, TrendingUp, TrendingDown, Sparkles, Activity, Rocket, Target, ChevronDown, ChevronRight, Info, Award, BarChart3, FileText, Percent, Layers, BrainCircuit, X } from "lucide-react";
 import { ProBadge } from "./ProUpgrade";
 import { usePhone } from "../lib/useMediaQuery";
-import MobilePositions, { PositionSheet } from "./mobile/MobilePositions";
+import MobilePositions, { PositionSheet, type Valued } from "./mobile/MobilePositions";
 import { pct, toneOf } from "./mobile/Lists";
 import PositionDetail from "./PositionDetail";
 import { AreaChart, Area, XAxis, YAxis, Tooltip, ResponsiveContainer, CartesianGrid, LineChart, Line, ReferenceLine, BarChart, Bar, Cell } from "recharts";
@@ -1204,8 +1205,8 @@ export default function HoldingsTable({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [holdingsTabMode, valTickers.join(","), fundKey]);
   const scoreV = useScoreBenchmarks(); // referencia del score y comparables del valor intrínseco
-  const valuationByTicker = useMemo(() => {
-    const out: Record<string, { iv: number | null; fv: number | null; fvMultiple: number | null }> = {};
+  const stockValuation = useMemo(() => {
+    const out: Valued = {};
     for (const t of valTickers) {
       const d = valData[t];
       if (!d?.stockDone || !d?.pointsDone) continue;
@@ -1222,6 +1223,23 @@ export default function HoldingsTable({
     return out;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [valTickers, valData, effectiveFinancialsMap, dcfScenario, fvRange, scoreV]);
+
+  // ETF y fondos: valor intrínseco a partir del de sus empresas (fundValue.ts)
+  const fundTickers = useMemo(() => valTickers.filter((t) => { const f = finOf(t); return f !== undefined && !(f?.annual?.length > 0); }), [fundKey]);
+  const fundValues = useFundValues(fundTickers, holdingsTabMode === "valuation");
+  const valuationByTicker = useMemo(() => {
+    const out = { ...stockValuation };
+    for (const t of fundTickers) {
+      const ratio = fundValues[t], price = activePositions.find((p) => p.ticker.toUpperCase() === t)?.price ?? 0;
+      out[t] = { ...(out[t] ?? { fv: null, fvMultiple: null }), iv: ratio ? ratio[dcfScenario] * price : null, ivWait: ratio === undefined };
+    }
+    return out;
+  }, [stockValuation, fundTickers, fundValues, dcfScenario, activePositions]);
+  const ivOf = (pos: Position): number | null => (pos.isCash ? null : valuationByTicker[pos.ticker.toUpperCase()]?.iv ?? null);
+  const ivLoading = (pos: Position): boolean => {
+    const v = valuationByTicker[pos.ticker.toUpperCase()];
+    return !pos.isCash && (v ? !!v.ivWait : valLoading);
+  };
 
   // ETF y fondos: P/E, P/E previsto y PEG mirando a través de su cartera (/api/etf, EtfInside.tsx)
   const [etfLook, setEtfLook] = useState<Record<string, EtfLookThrough | null>>({});
@@ -1655,8 +1673,8 @@ export default function HoldingsTable({
           )}
           <span className="text-slate-500 font-normal text-[10px] basis-full">
             {language === "EN"
-              ? "Intrinsic value: the average of several methods (future cash, multiples, earnings, dividends), as in Stock Explorer, by scenario. Fair value: diluted EPS TTM × median P/E of the selected range."
-              : "Valor intrínseco: la media de varios métodos (caja futura, múltiplos, beneficios, dividendos), como en el Buscador de Acciones, según el escenario. Valor razonable: BPA diluido TTM × PER mediano del rango elegido."}
+              ? "Intrinsic value: the average of several methods (future cash, multiples, earnings, dividends), as in Stock Explorer, by scenario; for funds, from the companies they hold. Fair value: diluted EPS TTM × median P/E of the selected range."
+              : "Valor intrínseco: la media de varios métodos (caja futura, múltiplos, beneficios, dividendos), como en el Buscador de Acciones, según el escenario; en los fondos, a partir de sus empresas. Valor razonable: BPA diluido TTM × PER mediano del rango elegido."}
           </span>
         </div>
       )}
@@ -2789,8 +2807,8 @@ export default function HoldingsTable({
                         {/* Valor intrínseco y su potencial */}
                         <td className="py-1 px-1 md:px-1.5 2xl:px-2 text-right font-mono text-slate-300 whitespace-nowrap border-r border-slate-700/50">
                           <div className="flex flex-col items-end gap-1">
-                            <ValueCell loading={!pos.isCash && valLoading && !valuationByTicker[pos.ticker.toUpperCase()]} value={pos.isCash ? null : valuationByTicker[pos.ticker.toUpperCase()]?.iv ?? null} format={formatCurrency} />
-                            <UpsidePill value={upsideOf(pos.isCash ? null : valuationByTicker[pos.ticker.toUpperCase()]?.iv ?? null, pos.price)} />
+                            <ValueCell loading={ivLoading(pos)} value={ivOf(pos)} format={formatCurrency} />
+                            <UpsidePill value={upsideOf(ivOf(pos), pos.price)} />
                           </div>
                         </td>
 
@@ -3180,8 +3198,9 @@ export default function HoldingsTable({
                         { label: language === "EN" ? "High upside" : "Potencial alto", value: null as number | null, up: upsideHigh },
                         {
                           label: `${language === "EN" ? "Intrinsic" : "Intrínseco"} (${dcfScenario === "bear" ? (language === "EN" ? "BEAR" : "BAJISTA") : dcfScenario === "base" ? "BASE" : language === "EN" ? "BULL" : "ALCISTA"})`,
-                          value: valuationByTicker[pos.ticker.toUpperCase()]?.iv ?? null,
-                          up: upsideOf(valuationByTicker[pos.ticker.toUpperCase()]?.iv ?? null, pos.price),
+                          value: ivOf(pos),
+                          wait: ivLoading(pos),
+                          up: upsideOf(ivOf(pos), pos.price),
                         },
                         {
                           label: `${language === "EN" ? "Fair value" : "Valor raz."} (${fvRange === "ALL" ? (language === "EN" ? "ALL" : "TODO") : fvRange})`,
@@ -3194,7 +3213,7 @@ export default function HoldingsTable({
                           <div className={`flex items-center gap-1.5 mt-0.5 ${i % 2 ? "justify-end" : ""}`}>
                             {i >= 2 && (
                               <span className="text-xs font-mono font-bold text-slate-300">
-                                {c.value !== null ? formatCurrency(c.value) : valLoading && !valuationByTicker[pos.ticker.toUpperCase()] ? "…" : "—"}
+                                {c.value !== null ? formatCurrency(c.value) : ("wait" in c ? c.wait : valLoading && !valuationByTicker[pos.ticker.toUpperCase()]) ? "…" : "—"}
                               </span>
                             )}
                             {c.up !== null ? (

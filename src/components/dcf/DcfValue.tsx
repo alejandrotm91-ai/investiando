@@ -2,7 +2,7 @@
 // Orden de lectura: valor frente a precio → cada método y la media → dos botones, DCF (el de partida) y Motores, que
 // cambian todo lo de debajo. El DCF por dentro: cascada en dólares por acción, caja año a año, qué descuenta el precio y avisos. En bancos y demás financieras el DCF es el dinero que
 // pueden repartir (`model.equity`): cambian los textos, no la estructura. Los supuestos del DCF van al lado (debajo en el teléfono) y cambian todo al moverlos.
-import { useId, useMemo, useState, type CSSProperties } from "react";
+import { useId, useMemo, useState, type CSSProperties, type ReactNode } from "react";
 import { AlertTriangle, Check, ChevronDown, Copy, RotateCcw } from "lucide-react";
 import { impliedGrowth, impliedReturn, runDcf, scenarioDrivers, type DcfModel, type DcfScenarioId, type ModelDrivers } from "../../utils/threeStatementModel";
 import { intrinsicValue, type EngineCustom, type IntrinsicValue } from "../../utils/intrinsicValue";
@@ -121,8 +121,9 @@ const gapText = (price: number, now: number) => (price / now >= 3 ? `${(price / 
 
 // ---------------------------------------------------------------- 1. valor frente a precio
 
-function Hero({ ticker, price, iv, now, range, scenario, onScenario, es }: {
-  ticker: string; price: number; iv: IntrinsicValue; now: number; range: Record<"bear" | "base" | "bull", number | null>; scenario: DcfScenarioId; onScenario: (s: DcfScenarioId) => void; es: boolean;
+/** Valor frente a precio con sus tres escenarios. Lo usan las acciones y los fondos (FundValue.tsx); `children` es la nota. */
+export function ValueHero({ label, ticker, price, now, range, scenario, onScenario, children, es }: {
+  label: string; ticker: string; price: number; now: number; range: Record<"bear" | "base" | "bull", number | null>; scenario: DcfScenarioId; onScenario: (s: DcfScenarioId) => void; children: ReactNode; es: boolean;
 }) {
   const over = price > 0 ? (price / now - 1) * 100 : NaN;
   const near = Math.abs(over) < 10;
@@ -133,11 +134,10 @@ function Hero({ ticker, price, iv, now, range, scenario, onScenario, es }: {
   const x = (v: number) => ((v - min + pad) / (max - min + 2 * pad)) * 100;
   const inside = price >= lo && price <= hi;
   const gap = gapText(price, now);
-  const split = iv.low! > 0 ? iv.high! / iv.low! : Infinity; // cuánto discrepan los métodos
 
   return (
     <section className="dv-hero">
-      <p className="dv-k">{es ? `Valor intrínseco por acción · media de ${iv.used} métodos${iv.engines?.custom ? " con tus supuestos" : ""}` : `Intrinsic value per share · average of ${iv.used} methods${iv.engines?.custom ? " with your assumptions" : ""}`}</p>
+      <p className="dv-k">{label}</p>
       <p className="dv-big" data-testid="intrinsic-value">{usd(now)}</p>
       {price > 0 && (
         <p className="dv-say" data-tone={tone}>
@@ -168,11 +168,20 @@ function Hero({ ticker, price, iv, now, range, scenario, onScenario, es }: {
           : price > hi
             ? es ? "El precio supera incluso el escenario alcista. " : "The price is above even the bull case. "
             : es ? "El precio queda por debajo incluso del escenario bajista. " : "The price is below even the bear case. ")}
-        {split > 2.5
-          ? es ? `Los métodos no se ponen de acuerdo: van de ${usd(iv.low)} a ${usd(iv.high)}. Toma la media como una orientación.` : `The methods disagree: they range from ${usd(iv.low)} to ${usd(iv.high)}. Take the average as a rough guide.`
-          : es ? `Los métodos van de ${usd(iv.low)} a ${usd(iv.high)}.` : `The methods range from ${usd(iv.low)} to ${usd(iv.high)}.`}
+        {children}
       </p>
     </section>
+  );
+}
+
+function Hero({ iv, ticker, es, ...rest }: { ticker: string; price: number; iv: IntrinsicValue; now: number; range: Record<"bear" | "base" | "bull", number | null>; scenario: DcfScenarioId; onScenario: (s: DcfScenarioId) => void; es: boolean }) {
+  const split = iv.low! > 0 ? iv.high! / iv.low! : Infinity; // cuánto discrepan los métodos
+  return (
+    <ValueHero {...rest} ticker={ticker} es={es} label={es ? `Valor intrínseco por acción · media de ${iv.used} métodos${iv.engines?.custom ? " con tus supuestos" : ""}` : `Intrinsic value per share · average of ${iv.used} methods${iv.engines?.custom ? " with your assumptions" : ""}`}>
+      {split > 2.5
+        ? es ? `Los métodos no se ponen de acuerdo: van de ${usd(iv.low)} a ${usd(iv.high)}. Toma la media como una orientación.` : `The methods disagree: they range from ${usd(iv.low)} to ${usd(iv.high)}. Take the average as a rough guide.`
+        : es ? `Los métodos van de ${usd(iv.low)} a ${usd(iv.high)}.` : `The methods range from ${usd(iv.low)} to ${usd(iv.high)}.`}
+    </ValueHero>
   );
 }
 

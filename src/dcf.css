@@ -102,6 +102,29 @@ html.dark .dv-scen button[aria-pressed="true"] { background: #2a344b; }
 .dv .dk-pop-panel { top: calc(100% + 6px); max-width: calc(100vw - 72px); padding: 12px 14px; border: 1px solid var(--m-line); transform-origin: 0 0; }
 .dv .dk-pop-panel p { font-size: 13.5px; line-height: 1.5; color: var(--m-ink); }
 
+/* ---------- fondos: del precio al valor (FundValue.tsx) ---------- */
+.dv-cos > li + li { border-top: 1px solid var(--m-line); }
+.dv-co { width: 100%; display: grid; grid-template-columns: 28px minmax(0, 1fr) auto; align-items: center; gap: 0 12px; padding: 10px 0; text-align: left; }
+.dv-co[data-plain] { grid-template-columns: minmax(0, 1fr) auto; }
+.dv-co > em { display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--m-fill); color: var(--m-soft); }
+.dv-co b { display: block; font-size: 15px; font-weight: 600; letter-spacing: -0.01em; }
+.dv-co small { display: block; margin-top: 1px; font-size: 13px; line-height: 1.35; color: var(--m-soft); }
+.dv-co strong { font-size: 15.5px; font-weight: 600; text-align: right; white-space: nowrap; }
+.dv-co strong[data-tone="up"] { color: var(--m-up); }
+.dv-co strong[data-tone="down"] { color: var(--m-down); }
+.dv-co[data-total] strong { font-size: 19px; font-weight: 700; }
+.dv-cos > li[data-total] { border-top-color: var(--m-ink); }
+.dv-both { position: relative; grid-column: 2 / -1; grid-row: 2; height: 6px; margin-top: 7px; border-radius: 3px; background: var(--m-fill); }
+.dv-both::after { content: ""; position: absolute; top: -2px; bottom: -2px; left: 50%; width: 1px; background: var(--m-soft); }
+.dv-both i { position: absolute; top: 0; bottom: 0; min-width: 2px; border-radius: 3px; }
+.dv-both i[data-tone="up"] { background: var(--m-up); }
+.dv-both i[data-tone="down"] { background: var(--m-down); }
+.dv-outs li { font-size: 13.5px; line-height: 1.45; color: var(--m-soft); }
+.dv-outs b { font-weight: 600; color: var(--m-ink); }
+.dv-fund-wait > p { font-size: 15px; color: var(--m-soft); }
+.dv-fund-wait .dv-track { display: block; height: 6px; margin-top: 10px; }
+.dv-fund-wait .dv-track i { height: auto; border-radius: 3px; background: var(--m-accent); animation: none; }
+
 /* ---------- motores de retorno (src/components/bogle/) ---------- */
 .dv-return .dv-scen { margin-top: 20px; }
 .dv-card.dv-return .dv-big { margin-top: 0; font-size: clamp(36px, 10vw, 44px); }
@@ -252,6 +275,7 @@ html .dv .dv-st-card td[data-neg] { color: var(--m-down) !important; }
   .dv-scen button:not([aria-pressed="true"]):hover { background: color-mix(in srgb, var(--m-surface) 50%, transparent); }
   .dv :is(.dv-more, summary):hover { color: var(--m-ink); }
   .dv-info:hover svg { color: var(--m-ink); }
+  button.dv-co:hover b { text-decoration: underline; text-underline-offset: 3px; }
 }
 @media (max-width: 359px) { .dv-engines small { display: none; } }
 @media (max-width: 767px) {
@@ -268,6 +292,8 @@ html .dv .dv-st-card td[data-neg] { color: var(--m-down) !important; }
   .dv :is(.dv-steps, .dv-imp) strong { grid-area: auto; }
   .dv-steps > li { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr) 92px; align-items: center; gap: 24px; }
   .dv-track { grid-column: auto; height: 14px; margin-top: 0; }
+  .dv-co { grid-template-columns: 28px minmax(0, 1.2fr) minmax(0, 1fr) 84px; }
+  .dv-both { grid-area: auto; height: 12px; margin-top: 0; }
   .dv-imp li { grid-template-columns: 190px minmax(0, 1fr) 64px; align-items: center; gap: 20px; }
   .dv-imp strong { text-align: right; }
   .dv-engines > li { grid-template-columns: minmax(0, 0.8fr) minmax(0, 1fr) minmax(0, 1.4fr) 72px; align-items: center; gap: 20px; padding: 12px 0; }
@@ -286,6 +312,7 @@ html .dv .dv-st-card td[data-neg] { color: var(--m-down) !important; }
 /* El valor y los métodos, uno al lado del otro: los botones quedan a la vista sin bajar */
 @media (min-width: 1360px) {
   .dv-top { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+  .dv-top[data-fund] { align-items: start; }
   .dv-top > .dv-hero { display: flex; flex-direction: column; }
   .dv-top .dv-say { margin-bottom: 52px; }
   .dv-top .dv-scale { flex: none; margin-top: auto; }

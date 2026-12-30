@@ -73,6 +73,8 @@ export interface EtfData {
   } | null;
   nport?: {
     seriesName: string | null;
+    /** Fondo del mismo índice del que sale la cartera (SPY no la publica: la de VOO) */
+    via?: string | null;
     filed: string;
     periodEnd: string | null;
     netAssets: number | null;

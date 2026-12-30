@@ -2433,7 +2433,7 @@ export default function StockSearchExplorer({
               </div>
               {valuationView === "multiples" && <ValuationMultiples ticker={stockData.symbol} language={language} theme={theme} />}
               {valuationView === "threestatements" && (
-                <ThreeStatementModel initialTicker={stockData.symbol} portfolioTickers={[stockData.symbol]} language={language} theme={theme} />
+                <ThreeStatementModel initialTicker={stockData.symbol} portfolioTickers={[stockData.symbol]} language={language} theme={theme} onSelectTicker={handleSelectTicker} />
               )}
             </div>
             </ProGate>
