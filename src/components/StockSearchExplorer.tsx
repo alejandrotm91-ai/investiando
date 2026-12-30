@@ -59,6 +59,7 @@ import {
   Tooltip, 
   CartesianGrid, 
   ReferenceLine,
+  ReferenceArea,
   Legend
 } from "recharts";
 import { CompanyLogo, getTickerSector, getTickerSubsector, getSectorSpanish, getSectorColor, getTypeBadgeConfig, registerTickerProfiles } from "./HoldingsTable";
@@ -68,6 +69,7 @@ import CompanyKpis from "./kpis/CompanyKpis";
 import ValuationMultiples from "./ValuationMultiples";
 import EarningsPreviewCard from "./EarningsPreviewCard";
 import EtfInside from "./EtfInside";
+import Popover from "./desktop/Popover";
 import { CandleShape, toCandleRows, useChartMode } from "./Candles";
 import { ChartLine, ChartCandlestick } from "lucide-react";
 
@@ -315,7 +317,7 @@ export default function StockSearchExplorer({
 
   // Chart timeframe state
   const [chartRange, setChartRange] = useState<"1D" | "1W" | "1M" | "6M" | "YTD" | "1Y" | "5Y" | "ALL">("1M");
-  const [chartData, setChartData] = useState<Array<{ date: string; close: number; open?: number; high?: number; low?: number; volume?: number; volAvg?: number; partial?: boolean }>>([]);
+  const [chartData, setChartData] = useState<Array<{ date: string; close: number; open?: number; high?: number; low?: number; volume?: number; volAvg?: number; partial?: boolean; rsi?: number }>>([]);
   // Gráfico de precio en línea o en velas; se recuerda en el navegador
   const [chartMode, changeChartMode] = useChartMode("investiando_explorer_chart_mode");
   const [loadingChart, setLoadingChart] = useState<boolean>(false);
@@ -454,7 +456,7 @@ export default function StockSearchExplorer({
     if (!silent) setLoadingChart(true);
     try {
       const cleanTicker = ticker.trim().toUpperCase();
-      const res = await fetch(`/api/chart/${encodeURIComponent(cleanTicker)}?range=${range}`);
+      const res = await fetch(`/api/chart/${encodeURIComponent(cleanTicker)}?range=${range}&rsi=1`);
       if (res.ok) {
         const data = await res.json();
         setChartData(Array.isArray(data) ? data : []);
@@ -812,6 +814,7 @@ export default function StockSearchExplorer({
         volume: d.volume,
         volAvg: d.volAvg,
         partial: d.partial,
+        rsi: d.rsi,
         ...ohlc(d, (v) => v),
       }));
     }
@@ -851,6 +854,7 @@ export default function StockSearchExplorer({
         volume: d.volume,
         volAvg: d.volAvg,
         partial: d.partial,
+        rsi: d.rsi,
         ...ohlc(d, (v) => (baseStock > 0 ? Number((((v - baseStock) / baseStock) * 100).toFixed(2)) : 0)),
       };
     });
@@ -872,6 +876,16 @@ export default function StockSearchExplorer({
     const rel = !d.partial && typeof d.volume === "number" && typeof d.volAvg === "number" && d.volAvg > 0 ? d.volume / d.volAvg : undefined;
     return { date: d.date, volume: d.volume, volAvg: d.volAvg, rel, up: (d.cClose ?? 0) >= (d.cOpen ?? 0) };
   }), [plotChartData]);
+  // RSI de 14 sesiones (lo calcula el servidor con cierres diarios en todos los rangos)
+  const lastRsi = useMemo(() => {
+    for (let i = plotChartData.length - 1; i >= 0; i--) { const v = (plotChartData[i] as any).rsi; if (typeof v === "number") return v; }
+    return null;
+  }, [plotChartData]);
+  const rsiState = (v: number) => v >= 70
+    ? { tone: "high", text: language === "EN" ? "Overbought" : "Sobrecompra" }
+    : v <= 30
+      ? { tone: "low", text: language === "EN" ? "Oversold" : "Sobreventa" }
+      : { tone: "mid", text: "Neutral" };
   const fmtVolume = (v: number) => {
     const a = Math.abs(v);
     const n = (x: number, u: string) => `${x.toLocaleString(language === "EN" ? "en-US" : "es-ES", { maximumFractionDigits: x < 10 ? 1 : 0 })}${u}`;
@@ -885,9 +899,10 @@ export default function StockSearchExplorer({
     : chartRange === "5Y" || chartRange === "ALL"
       ? (language === "EN" ? "12-month avg" : "media 12 meses")
       : (language === "EN" ? "50-session avg" : "media 50 sesiones");
-  // Tooltip del gráfico de precio: debajo de la fecha, el volumen de la barra y cuántas veces su media
-  const withVolumeLine = (payload: any, label: React.ReactNode): React.ReactNode => {
+  // Tooltip del gráfico de precio: debajo de la fecha, el RSI, el volumen de la barra y cuántas veces su media
+  const withVolumeLine = (payload: any, date: React.ReactNode): React.ReactNode => {
     const r = payload?.[0]?.payload;
+    const label = typeof r?.rsi === "number" ? <>{date}<br /><span style={{ fontWeight: 500, opacity: 0.8 }}>{`RSI ${r.rsi.toFixed(0)}`}{rsiState(r.rsi).tone !== "mid" && ` · ${rsiState(r.rsi).text.toLowerCase()}`}</span></> : date;
     if (!r || typeof r.volume !== "number" || r.volume <= 0) return label;
     const rel = !r.partial && typeof r.volAvg === "number" && r.volAvg > 0 ? r.volume / r.volAvg : undefined;
     const relText = r.partial
@@ -1489,7 +1504,7 @@ export default function StockSearchExplorer({
                     </div>
 
                     {/* Controles: comparar e índices y, al lado, la escala temporal (una sola fila) */}
-                    <div className="flex flex-wrap xl:flex-nowrap items-center gap-2 min-w-0">
+                    <div className="flex flex-wrap items-center gap-2 min-w-0">
                       
                       {/* Línea / Velas */}
                       <div data-toggle id="explorer-chart-mode" className="flex items-center gap-0.5 bg-theme-input p-1 rounded-xl border border-theme-border">
@@ -1563,7 +1578,7 @@ export default function StockSearchExplorer({
                   </div>
 
                   {/* Chart Canvas */}
-                  <div className="h-72 sm:h-80 xl:h-auto xl:flex-1 xl:min-h-[20rem] w-full relative">
+                  <div className={`${lastRsi !== null ? "h-96 sm:h-[27rem] xl:min-h-[27rem]" : "h-72 sm:h-80 xl:min-h-[20rem]"} xl:h-auto xl:flex-1 w-full relative`}>
                     {(loadingChart || loadingBenchmarkChart) && (
                       <div className="absolute inset-0 bg-theme-card/60 backdrop-blur-xs flex items-center justify-center z-10">
                         <RefreshCw size={24} className="animate-spin text-emerald-400" />
@@ -1752,6 +1767,48 @@ export default function StockSearchExplorer({
                             </ComposedChart>
                           </ResponsiveContainer>
                         </div>
+                      )}
+                      {lastRsi !== null && (
+                        <section className="rsi" id="explorer-rsi">
+                          <header>
+                            <Popover
+                              label={language === "EN" ? "14-day RSI: what it means" : "RSI de 14 días: qué significa"}
+                              trigger={<><b>{language === "EN" ? "14-day RSI" : "RSI 14 días"}</b><Info size={14} aria-hidden="true" /></>}
+                              triggerClass="dv-info"
+                              side="top"
+                              width={300}
+                            >
+                              {() => (
+                                <p>
+                                  {language === "EN"
+                                    ? "Compares how much the stock rose on its up days with how much it fell on its down days, over about 14 sessions. Above 70 it has risen very fast (overbought); below 30 it has fallen very fast (oversold). It describes the pace of the price, not whether the stock is cheap: a strong company can stay above 70 for weeks."
+                                    : "Compara cuánto subió la acción en los días de subida con cuánto cayó en los de bajada, en unas 14 sesiones. Por encima de 70 ha subido muy deprisa (sobrecompra); por debajo de 30 ha caído muy deprisa (sobreventa). Mide el ritmo del precio, no si la acción está barata: una empresa fuerte puede pasar semanas por encima de 70."}
+                                  {(chartRange === "5Y" || chartRange === "ALL") && (language === "EN" ? " In this range you see the figure at each month's close." : " En este rango se ve la cifra al cierre de cada mes.")}
+                                </p>
+                              )}
+                            </Popover>
+                            <span data-tone={rsiState(lastRsi).tone}><strong>{lastRsi.toFixed(0)}</strong> {rsiState(lastRsi).text}</span>
+                          </header>
+                          <div className="rsi-plot">
+                            <ResponsiveContainer width="100%" height="100%">
+                              <ComposedChart data={plotChartData} syncId="explorer-price" margin={{ top: 4, right: 10, left: -15, bottom: 4 }} barCategoryGap="22%">
+                                <XAxis dataKey="date" scale="band" hide />
+                                <YAxis
+                                  domain={[(min: number) => Math.max(0, Math.min(20, min - 4)), (max: number) => Math.min(100, Math.max(80, max + 4))]}
+                                  ticks={[30, 70]}
+                                  interval={0}
+                                  tickLine={false}
+                                  axisLine={false}
+                                  tick={{ fill: theme === "light" ? "#64748b" : "#94a3b8", fontSize: 10 }}
+                                />
+                                <Tooltip content={() => null} cursor={{ stroke: theme === "light" ? "rgba(15,23,42,0.18)" : "rgba(248,250,252,0.22)" }} />
+                                <ReferenceArea y1={30} y2={70} fill={theme === "light" ? "rgba(15,23,42,0.04)" : "rgba(248,250,252,0.05)"} />
+                                {[30, 70].map((y) => <ReferenceLine key={y} y={y} stroke={theme === "light" ? "#94a3b8" : "#64748b"} strokeDasharray="3 3" />)}
+                                <Line dataKey="rsi" type="monotone" stroke={theme === "light" ? "#6d4bc3" : "#a78bfa"} strokeWidth={1.8} dot={false} activeDot={{ r: 3 }} isAnimationActive={false} />
+                              </ComposedChart>
+                            </ResponsiveContainer>
+                          </div>
+                        </section>
                       )}
                       </div>
                     ) : (

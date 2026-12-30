@@ -10,7 +10,8 @@ import { bg, type LegacyApp, type LegacyReq, type LegacyRes } from "./express-sh
 import { rememberQuotes, recallQuotes, rememberPayload, recallPayload } from "../quoteCache";
 import { env as cfEnv } from "cloudflare:workers";
 import { secForModels } from "../sec/sync";
-import { sparkQuotes, liveQuote, treasury10y } from "../spark";
+import { sparkQuotes, liveQuote, treasury10y, dailyCloses } from "../spark";
+import { dailyRsi, intradayRsi, monthEndRsi, withMissing } from "../rsi";
 import { mergeSecWithYahoo, adjustForSplits, spinDivisor } from "../sec/merge";
 import { validTicker } from "../security/http";
 import { ADR_SHARES, LOCAL_CURRENCY } from "../../data/localCurrency";
@@ -2618,6 +2619,9 @@ export function registerLegacyRoutes(app: LegacyApp) {
     const symbol = validTicker(req.params.symbol);
     if (!symbol) return res.status(400).json({ error: "Invalid symbol" });
     const timeframe = RANGES.has(String(req.query.range)) ? String(req.query.range) : "1M";
+    // rsi=1 (solo Stock Explorer): RSI de 14 sesiones en cada barra. Va aparte porque es otra consulta a Yahoo
+    const monthly = timeframe === "5Y" || timeframe === "10Y" || timeframe === "ALL";
+    const closesPromise = req.query.rsi === "1" ? dailyCloses(symbol.replace(/\./g, "-"), monthly ? "10y" : "2y") : null;
 
     // 1D: barras de 5 minutos de la última sesión (fecha con hora en ISO). Se piden 5 días para cubrir
     // fines de semana y festivos y se queda la última sesión según la hora de Nueva York. Sin datos de
@@ -2657,7 +2661,8 @@ export function registerLegacyRoutes(app: LegacyApp) {
           if (nyDay(d) === lastDay || !(typeof q.volume === "number" && q.volume > 0)) continue;
           (slotVols[slot(d)] ||= []).push(q.volume);
         }
-        return res.json(day.map((q: any) => {
+        const rsi = closesPromise && lastDay ? intradayRsi(await closesPromise, lastDay, day.map((q: any) => Number(q.close))) : [];
+        return res.json(day.map((q: any, i: number) => {
           const d = new Date(q.date);
           const prev = slotVols[slot(d)];
           return {
@@ -2665,6 +2670,7 @@ export function registerLegacyRoutes(app: LegacyApp) {
             close: Number(q.close),
             ...ohlcOf(q),
             volAvg: prev && prev.length >= 2 ? prev.reduce((a, b) => a + b, 0) / prev.length : undefined,
+            rsi: rsi[i],
           };
         }));
       } catch (e: any) {
@@ -2759,8 +2765,12 @@ export function registerLegacyRoutes(app: LegacyApp) {
               ? trailingVolumeAvg(rows.map((r) => r.volume), 12, 6)
               : trailingVolumeAvg(rows.map((r) => r.volume), 50, 20);
             const startKey = startDate.toISOString().split("T")[0];
+            // A la serie de spark le falta a veces una sesión suelta: se completa con las barras diarias del gráfico
+            const closes = closesPromise ? await closesPromise : [];
+            const byDay = closes.length ? dailyRsi(monthly ? closes : withMissing(closes, rows.map((r) => [r.date, r.close]))) : null;
+            const byMonth = byDay && monthly ? monthEndRsi(byDay) : null;
             data = rows
-              .map((r, i) => ({ ...r, volAvg: avgs[i] }))
+              .map((r, i) => ({ ...r, volAvg: avgs[i], rsi: byMonth ? byMonth.get(r.date.slice(0, 7)) : byDay?.get(r.date) }))
               .filter((r) => r.date >= startKey);
           }
         } catch (apiError) {

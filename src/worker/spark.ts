@@ -52,6 +52,28 @@ export async function sparkQuotes(symbols: string[], range = "1y"): Promise<Reco
   return out;
 }
 
+/** Cierres diarios con su fecha (sesión de Nueva York), del más antiguo al más reciente. Vacío si Yahoo no responde. */
+export async function dailyCloses(symbol: string, range: "2y" | "10y"): Promise<[date: string, close: number][]> {
+  try {
+    const url = `https://query1.finance.yahoo.com/v7/finance/spark?symbols=${encodeURIComponent(symbol)}&range=${range}&interval=1d`;
+    const r = await fetch(url, { headers: { "User-Agent": UA, Accept: "application/json" } });
+    if (!r.ok) return [];
+    const resp = ((await r.json()) as any)?.spark?.result?.[0]?.response?.[0];
+    const time: number[] = resp?.timestamp ?? [], close: any[] = resp?.indicators?.quote?.[0]?.close ?? [];
+    const out: [string, number][] = [];
+    for (let i = 0; i < time.length; i++) {
+      if (!(typeof close[i] === "number" && close[i] > 0)) continue;
+      const day = new Date(time[i] * 1000).toISOString().slice(0, 10);
+      // La sesión en curso puede venir dos veces (la barra del día y el último precio)
+      if (out.length && out[out.length - 1][0] === day) out[out.length - 1][1] = close[i];
+      else out.push([day, close[i]]);
+    }
+    return out;
+  } catch {
+    return [];
+  }
+}
+
 export type LiveSession = "PRE" | "REGULAR" | "POST" | "CLOSED";
 
 export interface LiveQuote {
