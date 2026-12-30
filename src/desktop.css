@@ -381,13 +381,20 @@ button[aria-selected="true"] > .dk-cmd-go { opacity: 1; }
   #portfolio-projections-section .text-lg.font-mono { font-size: 17px !important; }
 }
 @media (min-width: 1280px) {
-  /* los sectores, altos, a la izquierda; a su derecha, objetivos en fila y métricas */
-  #portfolio-sectors-card { grid-row: span 2 !important; }
-  #portfolio-projections-card, #summary-metrics-card { grid-column: span 8 !important; }
-  #portfolio-projections-card .space-y-4 { display: grid !important; grid-template-columns: repeat(3, minmax(0, 1fr)) !important; gap: 0 !important; padding: 0 !important; }
-  #portfolio-projections-card .space-y-4 > div { flex-direction: column !important; align-items: flex-start !important; gap: 6px !important; margin: 0 !important; padding: 2px 0 2px 20px !important; border: 0 !important; border-left: 1px solid var(--m-line) !important; }
-  #portfolio-projections-card .space-y-4 > div:first-child { padding-left: 0 !important; border-left: 0 !important; }
-  #portfolio-projections-card .space-y-4 > div > :last-child span:first-child { font-size: 19px !important; letter-spacing: -0.02em !important; }
+  /* sectores, valor futuro y métricas: tres columnas de la misma altura; lo de dentro se reparte en vertical */
+  #portfolio-projections-card > div, #summary-metrics-card > div { display: flex !important; flex: 1 !important; flex-direction: column !important; }
+  :is(#portfolio-projections-card, #summary-metrics-card) .h-7 { align-items: flex-start !important; }
+  #portfolio-projections-card .space-y-4 { display: flex !important; flex: 1 !important; flex-direction: column !important; gap: 0 !important; padding: 0 !important; }
+  #portfolio-projections-card .space-y-4 > div { flex: 1 1 auto !important; flex-direction: column !important; align-items: stretch !important; justify-content: center !important; gap: 4px !important; margin: 0 !important; padding: 12px 0 !important; border: 0 !important; border-top: 1px solid var(--m-line) !important; }
+  #portfolio-projections-card .space-y-4 > div:first-child { border-top: 0 !important; }
+  #portfolio-projections-card .space-y-4 > div > :last-child { justify-content: space-between !important; }
+  #portfolio-projections-card .space-y-4 > div > :last-child span:first-child { font-size: 21px !important; letter-spacing: -0.02em !important; }
+  #portfolio-projections-card .space-y-4 > div > :last-child > span { font-size: 13px !important; }
+  #summary-metrics-card [data-toggle] { width: 100% !important; }
+  #summary-metrics-card [data-toggle] + div { flex: 1 !important; gap: 0 !important; }
+  .metrics-subcard { display: flex !important; flex: 1 1 auto !important; flex-direction: column !important; justify-content: center !important; }
+  #summary-metrics-card .metrics-subcard > div { flex-direction: column !important; align-items: stretch !important; gap: 4px !important; }
+  #summary-metrics-card .metrics-subcard > div > :last-child > div { min-width: 0 !important; }
 }
 @media (min-width: 1024px) {
   /* ventanas: papel, línea fina y una sombra suave */
@@ -398,7 +405,7 @@ button[aria-selected="true"] > .dk-cmd-go { opacity: 1; }
   html.dark :is(.m-sheet, .dk-sheet) { background-color: rgba(0, 0, 0, 0.62) !important; }
   .m-sheet h2 { font: 650 19px/1.3 "Inter", sans-serif !important; letter-spacing: -0.02em !important; color: var(--m-ink) !important; }
   #portfolio-projections-section > .grid > div { background: var(--m-surface) !important; border-color: var(--m-line) !important; }
-  #summary-metrics-card [data-toggle] { width: 220px !important; }
+  #summary-metrics-card [data-toggle] { width: 220px; }
 
   html.light :where(main, .m-sheet, .dk-sheet) :is(.text-emerald-500, .text-green-500) { color: var(--m-up) !important; }
   html.light :where(main, .m-sheet, .dk-sheet) :is(.text-rose-500, .text-red-500) { color: var(--m-down) !important; }

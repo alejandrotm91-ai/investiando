@@ -991,7 +991,7 @@ export default function SummaryDashboard({
                 }
               >
                 <div className="flex flex-col gap-1">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-[9.5px] text-slate-400 font-bold uppercase tracking-wider">
                       {selectedPosition
                         ? (language === "ES" ? "Peso en Portafolio" : "Portfolio Weight")

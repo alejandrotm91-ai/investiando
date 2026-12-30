@@ -5,6 +5,7 @@
 // Datos: estados de la SEC (ejercicios y trimestres, del más reciente al más antiguo o en cualquier
 // orden) y datos de mercado (precio, capitalización, PER, beta). Lo que no se puede calcular queda
 // en null: nunca se rellena con valores inventados.
+import { comparableYears } from "./perimeter";
 
 export type ScoreMetric =
   | "revenue_cagr" | "eps_cagr" | "fcf_cagr"
@@ -220,17 +221,30 @@ export function computeScoreMetrics(
   // ---- Stability: beta, caídas de ventas y de margen operativo (solo a la baja: crecer a saltos no es
   // inestabilidad) y cobertura de intereses
   m.beta = num(market.beta);
+  // Tras separarse de parte del negocio (GE), solo los ejercicios comparables si hay al menos 4 y ninguno en
+  // pérdidas. Si no, siguen todos menos el salto, que no fue una caída: tan pocos años solo enseñarían la
+  // recuperación (Western Digital) o darían demasiado peso a un cargo (3M).
+  const same = comparableYears([...asc].reverse(), qDesc);
+  const opOf = (r: any) => (finCo ? num(r.pretaxIncome) : ebitOf(num(r.operatingIncome), num(r.pretaxIncome), num(r.interestExpense)));
+  const enough = same !== undefined && same >= 4 && asc.slice(-same).every((r) => (opOf(r) ?? 0) >= 0);
+  const own = enough ? asc.slice(-same) : asc;
+  const jump = same && !enough ? asc.length - same : -1; // primer ejercicio con el negocio de hoy
   const growths: number[] = [];
   const margins: number[] = [];
-  asc.forEach((r, i) => {
+  const steps: number[] = []; // cambios de margen de un ejercicio a otro
+  own.forEach((r, i) => {
     const rv = num(r.totalRevenue);
-    const prev = i > 0 ? num(asc[i - 1].totalRevenue) : null;
+    const prev = i > 0 && i !== jump ? num(own[i - 1].totalRevenue) : null;
     if (rv && prev && prev > 0) growths.push((rv / prev - 1) * 100);
-    const oi = finCo ? num(r.pretaxIncome) : ebitOf(num(r.operatingIncome), num(r.pretaxIncome), num(r.interestExpense));
-    if (rv && rv > 0 && oi !== null) margins.push((oi / rv) * 100);
+    const oi = opOf(r);
+    if (rv && rv > 0 && oi !== null) {
+      const margin = (oi / rv) * 100;
+      if (margins.length && i !== jump) steps.push(margin - margins[margins.length - 1]);
+      margins.push(margin);
+    }
   });
   if (growths.length >= 3) m.rev_downside = downside(growths.slice(-10));
-  if (margins.length >= 4) m.margin_downside = downside(margins.slice(-11).map((v, i, a) => (i ? v - a[i - 1] : 0)).slice(1));
+  if (margins.length >= 4) m.margin_downside = downside(steps.slice(-10));
   if (!finCo && ebit !== null) {
     // Cobertura máxima solo si de verdad apenas hay deuda; con deuda y sin gasto publicado, sin dato
     if (interest) m.interest_cov = clamp(ebit / Math.abs(interest), -50, 100);

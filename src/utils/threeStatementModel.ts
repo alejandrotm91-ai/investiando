@@ -614,23 +614,24 @@ const CYCLICAL = /airline|machinery|automobile|automotive parts|homebuilding|ste
 const HEALTH_PLANS = /managed health care|healthcare plans/i;
 /** Con financiera propia: su deuda incluye los préstamos a clientes y el DCF, que la resta entera, sale bajo. */
 const CAPTIVE_FINANCE = new Set(["F", "GM", "DE", "CAT", "PCAR", "HOG", "CNH", "TM", "HMC"]);
-/** De ciclos aunque sus cuentas no lo enseñen: las de SanDisk (memorias) empiezan en 2023, ya en plena caída. */
-const KNOWN_CYCLICAL = new Set(["SNDK"]);
+/** De ciclos aunque sus cuentas no lo enseñen: las de SanDisk y las de Western Digital sin ella empiezan en plena caída. */
+const KNOWN_CYCLICAL = new Set(["SNDK", "WDC"]);
 const STABLE_MATERIALS = /industrial gases|specialty chemicals|packaging/i;
 
 /**
  * Tipo de empresa: decide si el DCF sirve y cómo se normaliza. Bancos, aseguradoras, gestoras e
  * inmobiliarias (REIT) no se pueden valorar con un flujo antes de intereses. Cíclica: por sector o porque
- * algún ejercicio acabó en pérdidas operativas con las ventas a la baja (Micron, Intel, SanDisk).
+ * algún ejercicio acabó en pérdidas operativas con las ventas a la baja (Micron, Intel, SanDisk). Tras separarse de
+ * parte del negocio solo cuentan los ejercicios comparables: las pérdidas del conglomerado no hacen cíclica a GE.
  */
-export function companyKind(quote: any, annual: any[]): CompanyKind {
+export function companyKind(quote: any, annual: any[], quarterly: any[]): CompanyKind {
   const c = quote?.symbol ? classificationOf(String(quote.symbol)) : undefined;
   const sector = gicsSector(c?.sector ?? quote?.sector ?? quote?.profile?.sector) ?? "";
   const sub = c?.subsector ?? quote?.industry ?? quote?.profile?.industry ?? "";
   if (sector === "Financials" && !PAYMENTS_AND_DATA.test(sub) && !/credit services/i.test(sub)) return "financial";
   if (/\bREIT|real estate development/i.test(sub)) return "reit";
   if (sector === "Energy" || (sector === "Materials" && !STABLE_MATERIALS.test(sub)) || CYCLICAL.test(sub) || KNOWN_CYCLICAL.has(String(quote?.symbol ?? ""))) return "cyclical";
-  const asc = cleanPeriods(annual).reverse();
+  const own = cleanPeriods(annual), asc = own.slice(0, comparableYears(own, cleanPeriods(quarterly))).reverse();
   for (let i = 1; i < asc.length; i++) {
     const e = ebitOf(asc[i]);
     if (e !== undefined && e < 0 && num(asc[i].totalRevenue)! < num(asc[i - 1].totalRevenue)! * 0.95) return "cyclical";
@@ -642,7 +643,7 @@ export function companyKind(quote: any, annual: any[]): CompanyKind {
 export function calibrateModel(annualData: any[], quarterlyData: any[], quote: any, anchor: StatementPeriod | undefined): ModelCalibration {
   const a = cleanPeriods(annualData);
   const q = cleanPeriods(quarterlyData);
-  const kind = companyKind(quote, a);
+  const kind = companyKind(quote, a, q);
   const missing: string[] = [];
   const known = (k: string) => a.slice(0, 2).some((p) => num(p[k]) !== undefined) || q.slice(0, 4).some((p) => num(p[k]) !== undefined);
   // Sin capex publicado: con poco inmovilizado (Airbnb) se toma igual a las amortizaciones; si no, no se valora

@@ -8,7 +8,7 @@
 // precedieron a desplomes del beneficio. Pesos, umbrales y validación: AGENTS.md §14.
 
 import { comparableQuarters } from "../utils/perimeter";
-import { adjustForSplits, type Split } from "./sec/merge";
+import { adjustForSplits, spinDivisor, type Split } from "./sec/merge";
 
 const DAY = 86400000;
 const num = (v: any): number | undefined => (typeof v === "number" && Number.isFinite(v) ? v : undefined);
@@ -150,6 +150,15 @@ export function computeDipBase(input: {
   for (const f of [...yearly, ...ttm]) if (f.eps === undefined && f.ni !== undefined && f.shares) f.eps = f.ni / f.shares;
   const funds = [...yearly, ...ttm].sort((a, b) => a.from - b.from);
 
+  // PER de cada fecha: el BPA de antes de una escisión, como el precio (Yahoo lo ajusta). El resto usa el publicado.
+  const spinK = spinDivisor(splits);
+  const epsPx = (f: Ttm): number | undefined => {
+    if (f.eps === undefined || spinK(f.end - 370 * DAY) === 1) return f.eps;
+    if (f.kind === "FY") return f.eps / spinK(f.end);
+    const i = quarterly.findIndex((q: any) => ts(q.date) === f.end), qs = quarterly.slice(i - 3, i + 1);
+    return i >= 3 && qs.every((q: any) => num(q.dilutedEPS) !== undefined) ? qs.reduce((a: number, q: any) => a + q.dilutedEPS / spinK(q.date), 0) : f.eps / spinK(f.end);
+  };
+
   const divs = [...(input.chart.dividends || [])].sort((a, b) => a.t - b.t);
   const dpsAt = (t: number) => divs.filter((d) => d.t > t - 365 * DAY && d.t <= t).reduce((a, d) => a + d.amount, 0);
 
@@ -170,7 +179,8 @@ export function computeDipBase(input: {
     const f = fi >= 0 ? funds[fi] : null;
     const p = b.close;
     const mcap = f?.shares ? p * f.shares : undefined;
-    series.pe.push(f?.eps && f.eps > 0 ? r2(p / f.eps) : null);
+    const eps = f ? epsPx(f) : undefined;
+    series.pe.push(eps && eps > 0 ? r2(p / eps) : null);
     series.pfcf.push(mcap && f?.fcf && f.fcf > 0 ? r2(mcap / f.fcf) : null);
     series.ev.push(mcap && f?.ebitda && f.ebitda > 0 ? r2((mcap + (f.debt ?? 0) - (f.cash ?? 0)) / f.ebitda) : null);
     series.ps.push(mcap && f?.rev && f.rev > 0 ? r2(mcap / f.rev) : null);

@@ -66,6 +66,29 @@ export interface Split { date: string | number | Date; numerator: number; denomi
 const PER_SHARE = ["dilutedEPS", "basicEPS"];
 const SHARES = ["dilutedAverageShares", "basicAverageShares", "ordinarySharesNumber"];
 
+/** Split de verdad: fracción de números pequeños (3:2, 1:10) o un entero (Ally 310:1; contrasplits 1:50…). */
+const simple = (r: number) => {
+  const whole = r >= 1 ? r : 1 / r;
+  if (whole <= 1000 && Math.abs(whole - Math.round(whole)) < 1e-6) return true;
+  for (let q = 1; q <= 20; q++) {
+    const n = Math.round(r * q);
+    if (n >= 1 && n <= 100 && Math.abs(n / q - r) < 1e-6) return true;
+  }
+  return false;
+};
+
+/**
+ * Escisiones, para el PER histórico. Yahoo divide los precios de antes por lo que valía la parte separada (GE:
+ * 1281:1000 con Healthcare y 1253:1000 con Vernova), pero el BPA de entonces sigue siendo el de la empresa entera:
+ * precio ÷ BPA da un PER que nunca existió (GE: 15 en vez de 24). Dividiendo el BPA de cada periodo por las
+ * escisiones posteriores a su cierre sale el PER que de verdad se pagó. Devuelve ese divisor para una fecha; 1 sin
+ * escisiones. Solo para compararlo con precios: el BPA publicado no cambia.
+ */
+export function spinDivisor(splits: Split[] | undefined): (date: any) => number {
+  const spins = (splits || []).filter((s) => s && s.denominator > 0).map((s) => ({ t: ts(s.date), r: s.numerator / s.denominator })).filter((s) => s.r > 1.005 && s.r < 3 && !simple(s.r));
+  return (date) => { const d = ts(date); return spins.reduce((k, s) => (s.t > d ? k * s.r : k), 1); };
+}
+
 /**
  * Ajusta BPA y número de acciones por los splits posteriores al informe. La SEC guarda las cifras
  * tal como se publicaron: un 10-K presentado antes de un split 25:1 (Booking, 2026) lleva el BPA
@@ -76,17 +99,7 @@ export function adjustForSplits(periods: any[], splits: Split[]): any[] {
   // Solo splits de verdad (2:1, 3:2, 1:10…). Yahoo registra los spin-offs como "splits" de
   // ratio cercano a 1 (S&P Global 1057:1000) para ajustar precios; el BPA no cambia por eso.
   // Tampoco las escisiones grandes, que Yahoo da como 1973:1000 (Dell con VMware, 2021) o 1941:1000
-  // (Liberty Global con Sunrise, 2024): un split de verdad es una fracción de números pequeños,
-  // o un entero (Ally 310:1 antes de salir a bolsa en 2014; contrasplits 1:50…).
-  const simple = (r: number) => {
-    const whole = r >= 1 ? r : 1 / r;
-    if (whole <= 1000 && Math.abs(whole - Math.round(whole)) < 1e-6) return true;
-    for (let q = 1; q <= 20; q++) {
-      const n = Math.round(r * q);
-      if (n >= 1 && n <= 100 && Math.abs(n / q - r) < 1e-6) return true;
-    }
-    return false;
-  };
+  // (Liberty Global con Sunrise, 2024): ver `simple` y `spinDivisor`.
   const valid = (splits || []).filter((s) => {
     if (!s || !(s.numerator > 0 && s.denominator > 0)) return false;
     const r = s.numerator / s.denominator;

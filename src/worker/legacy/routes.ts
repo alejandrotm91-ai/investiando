@@ -11,7 +11,7 @@ import { rememberQuotes, recallQuotes, rememberPayload, recallPayload } from "..
 import { env as cfEnv } from "cloudflare:workers";
 import { secForModels } from "../sec/sync";
 import { sparkQuotes, liveQuote, treasury10y } from "../spark";
-import { mergeSecWithYahoo, adjustForSplits } from "../sec/merge";
+import { mergeSecWithYahoo, adjustForSplits, spinDivisor } from "../sec/merge";
 import { validTicker } from "../security/http";
 import { ADR_SHARES, LOCAL_CURRENCY } from "../../data/localCurrency";
 import { adrShareCount, forwardPeUsd, fxAt, toUsdPerAdr, usdQuote } from "../foreignUsd";
@@ -1811,6 +1811,7 @@ export function registerLegacyRoutes(app: LegacyApp) {
       // Precio de otra fecha frente a cifras al cambio de hoy: se lleva también al cambio de hoy
       const fxK = (t: number) => (fx ? fxAt(fxHist, t, fx.rate) / fx.rate : 1);
       const splits = (chart as any)?.events?.splits ?? [];
+      const spinK = spinDivisor(Object.values(splits)); // para comparar el BPA de antes de una escisión con precios
       // Los modelos usan 6 ejercicios, como antes (la SEC guarda 11 para los segmentos): con más años
       // cambiarían cálculos como el CAGR del BPA, que va del primer al último ejercicio recibido
       const cleanAnnual = sec ? adjustForSplits(mergeSecWithYahoo(sec.annual.slice(0, MODEL_YEARS), yahooAnnual), splits) : fx ? yahooAnnual.slice(0, MODEL_YEARS) : yahooAnnual;
@@ -1895,7 +1896,7 @@ export function registerLegacyRoutes(app: LegacyApp) {
         }
 
         if (price > 0 && typeof eps === "number" && eps > 0) {
-          const pe = Number(((price * fxK(d.getTime())) / eps).toFixed(2));
+          const pe = Number(((price * fxK(d.getTime()) * spinK(col.date)) / eps).toFixed(2));
           col.yearClose = Number(price.toFixed(2));
           col.yearPe = pe;
           col.isCurrentYear = false;
@@ -1919,7 +1920,8 @@ export function registerLegacyRoutes(app: LegacyApp) {
       let peNormMedian10Y: number | null = null;
       {
         const DAY = 86400000;
-        const epsOf = (q: any) => (typeof q?.dilutedEPS === "number" && Number.isFinite(q.dilutedEPS) ? q.dilutedEPS : typeof q?.basicEPS === "number" && Number.isFinite(q.basicEPS) ? q.basicEPS : null);
+        const epsRaw = (q: any) => (typeof q?.dilutedEPS === "number" && Number.isFinite(q.dilutedEPS) ? q.dilutedEPS : typeof q?.basicEPS === "number" && Number.isFinite(q.basicEPS) ? q.basicEPS : null);
+        const epsOf = (q: any) => { const e = epsRaw(q); return e === null ? null : e / spinK(q.date); };
         const publicFrom = (q: any, lag: number) => {
           const end = new Date(q.date).getTime();
           const filed = q.filed ? new Date(q.filed).getTime() : NaN;
@@ -2055,8 +2057,8 @@ export function registerLegacyRoutes(app: LegacyApp) {
         cash: (num(p.cashAndCashEquivalents) ?? 0) + (num(p.shortTermInvestments) ?? 0),
         shares: num(p.ordinarySharesNumber) ?? num(p.dilutedAverageShares),
       });
-      const annual: any[] = [...((fin?.annualAll?.length ? fin.annualAll : fin?.annual) ?? [])].sort((a, b) => String(a.date).localeCompare(String(b.date)));
-      const quarterly: any[] = [...((fin?.quarterlyAll?.length ? fin.quarterlyAll : fin?.quarterly) ?? [])].sort((a, b) => String(a.date).localeCompare(String(b.date)));
+      const annual: any[] = ((fin?.annualAll?.length ? fin.annualAll : fin?.annual) ?? []).map((p: any) => ({ ...p })).sort((a, b) => String(a.date).localeCompare(String(b.date)));
+      const quarterly: any[] = ((fin?.quarterlyAll?.length ? fin.quarterlyAll : fin?.quarterly) ?? []).map((p: any) => ({ ...p })).sort((a, b) => String(a.date).localeCompare(String(b.date)));
       // Desde cuándo es pública una cifra: fecha del informe original de la SEC si es razonable
       // (entre el cierre y 4 meses después); si no, cierre + 45 días (anual: + 60)
       const publicFrom = (p: any, lagDays: number) => {
@@ -2065,6 +2067,8 @@ export function registerLegacyRoutes(app: LegacyApp) {
         return Number.isFinite(filed) && filed >= end && filed <= end + 120 * DAY ? filed : end + lagDays * DAY;
       };
       const sum4 = (qs: any[], k: string) => (qs.every((q) => num(q[k]) !== undefined) ? qs.reduce((a, q) => a + q[k], 0) : undefined);
+      const spinK = spinDivisor(Object.values(chart?.events?.splits ?? {}));
+      for (const p of [...annual, ...quarterly]) p.epsPx = num(p.dilutedEPS) === undefined ? undefined : p.dilutedEPS / spinK(p.date);
       const ttm: Fund[] = [];
       for (let i = 3; i < quarterly.length; i++) {
         const qs = quarterly.slice(i - 3, i + 1);
@@ -2072,13 +2076,13 @@ export function registerLegacyRoutes(app: LegacyApp) {
         const span = (new Date(qs[3].date).getTime() - new Date(qs[0].date).getTime()) / DAY;
         if (span < 250 || span > 310) continue;
         const end = new Date(qs[3].date).getTime();
-        ttm.push({ from: publicFrom(qs[3], 45), end, kind: "Q", eps: sum4(qs, "dilutedEPS"), rev: sum4(qs, "totalRevenue"), fcf: sum4(qs, "freeCashFlow"), ocf: sum4(qs, "operatingCashFlow"), ebitda: sum4(qs, "EBITDA"), ...pick(qs[3]) });
+        ttm.push({ from: publicFrom(qs[3], 45), end, kind: "Q", eps: sum4(qs, "epsPx"), rev: sum4(qs, "totalRevenue"), fcf: sum4(qs, "freeCashFlow"), ocf: sum4(qs, "operatingCashFlow"), ebitda: sum4(qs, "EBITDA"), ...pick(qs[3]) });
       }
       const firstTtm = ttm[0]?.from ?? Infinity;
       const yearly: Fund[] = annual
         .map((a) => {
           const end = new Date(a.date).getTime();
-          return { from: publicFrom(a, 60), end, kind: "FY" as const, eps: num(a.dilutedEPS), rev: num(a.totalRevenue), fcf: num(a.freeCashFlow), ocf: num(a.operatingCashFlow), ebitda: num(a.EBITDA), ...pick(a) };
+          return { from: publicFrom(a, 60), end, kind: "FY" as const, eps: num(a.epsPx), rev: num(a.totalRevenue), fcf: num(a.freeCashFlow), ocf: num(a.operatingCashFlow), ebitda: num(a.EBITDA), ...pick(a) };
         })
         .filter((f) => f.from < firstTtm);
       const funds = [...yearly, ...ttm].sort((a, b) => a.from - b.from);

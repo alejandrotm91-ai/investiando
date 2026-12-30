@@ -11,7 +11,8 @@ const redone = (p: any) => (revOf(p) > 0 ? (num(p?.totalRevenueAsFiled) ?? revOf
 
 /** Tamaño de lo separado (1,9 = era casi el doble), si hay al menos dos trimestres rehechos más de un 10 %. */
 function separated(quarterly: any[] | undefined): number | undefined {
-  const x = (quarterly ?? []).map(redone).filter((r) => r > 1.1).sort((a, b) => a - b);
+  // Solo los 4 últimos años: con 11, las ventas rehechas de hace una década (GE Capital) tapaban la separación reciente
+  const x = (quarterly ?? []).slice(0, 16).map(redone).filter((r) => r > 1.1).sort((a, b) => a - b);
   return x.length < 2 ? undefined : x.length % 2 ? x[(x.length - 1) / 2] : (x[x.length / 2 - 1] + x[x.length / 2]) / 2;
 }
 
