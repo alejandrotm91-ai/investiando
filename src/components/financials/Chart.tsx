@@ -1,6 +1,7 @@
 // Gráfico pequeño del análisis de cuentas: una o dos series con el mismo eje. Al pasar el dedo o el ratón, la leyenda da
-// la cifra de ese periodo; en reposo, la del último.
-import { useState, type PointerEvent } from "react";
+// la cifra de ese periodo; en reposo, la del último. Sin leyenda (`bare`), la cifra sale en una etiqueta bajo la barra.
+// Con el dedo, la cifra se queda hasta tocar fuera.
+import { useEffect, useRef, useState, type PointerEvent } from "react";
 import type { Chart as Data, Template, Unit } from "../../utils/statementAnalysis";
 import { big, isNum, pc, usd } from "../dcf/dcfText";
 import { monthOf, seriesName } from "./analysisText";
@@ -9,7 +10,13 @@ const show = (u: Unit, v: number | null) =>
   !isNum(v) ? "—" : u === "money" ? big(v) : u === "usd" ? usd(v) : u === "pct" ? pc(v, Math.abs(v) >= 100 ? 0 : 1) : u === "times" ? `${v.toFixed(1)}×` : u === "days" ? String(Math.round(v)) : v.toFixed(0);
 
 export default function Chart({ data, es, template, height = 76, alert, bare, name, fmt }: { data: Data; es: boolean; template?: Template; height?: number; alert?: boolean; bare?: boolean; name?: (id: string) => string; fmt?: (v: number | null) => string }) {
-  const [at, setAt] = useState<number | null>(null);
+  const [at, setAt] = useState<number | null>(null), plot = useRef<HTMLDivElement>(null), open = at !== null;
+  useEffect(() => {
+    if (!open) return;
+    const out = (e: globalThis.PointerEvent) => { if (!plot.current?.contains(e.target as Node)) setAt(null); };
+    document.addEventListener("pointerdown", out);
+    return () => document.removeEventListener("pointerdown", out);
+  }, [open]);
   const nameOf = (id: string) => (name ? name(id) : seriesName(id, es, template)), cell = (v: number | null) => (fmt ? fmt(v) : show(data.unit, v));
   const n = data.labels.length, all = data.series.flatMap((s) => s.values).filter(isNum);
   if (n < 2 || all.length < 2) return null;
@@ -25,7 +32,7 @@ export default function Chart({ data, es, template, height = 76, alert, bare, na
   const label = data.series.map((s) => { const f = s.values.findIndex(isNum); return `${nameOf(s.id)}: ${cell(s.values[f])} (${monthOf(data.labels[f], es)}) → ${cell(s.values[last])} (${monthOf(data.labels[last], es)})`; }).join("; ");
   return (
     <figure className="fa-chart" data-bare={bare || undefined}>
-      <div className="fa-plot" style={{ height }} role="img" aria-label={label} onPointerMove={bare ? undefined : move} onPointerDown={bare ? undefined : move} onPointerLeave={() => setAt(null)}>
+      <div ref={plot} className="fa-plot" style={{ height }} role="img" aria-label={label} onPointerMove={move} onPointerDown={move} onPointerCancel={() => setAt(null)} onPointerLeave={(e) => { if (e.pointerType !== "touch") setAt(null); }}>
         {ref !== null && <hr style={{ top: `${y(ref)}%` }} />}
         {!bare && at !== null && <s style={{ left: `${x(i)}%` }} />}
         {bars
@@ -43,6 +50,12 @@ export default function Chart({ data, es, template, height = 76, alert, bare, na
             </svg>
             {data.series.map((s, k) => isNum(s.values[i]) && <em key={k} data-c={color(k)} style={{ left: `${x(i)}%`, top: `${y(s.values[i]!)}%` }} />)}
           </>}
+        {bare && at !== null && (
+          <span className="fa-at" style={{ left: `${x(i)}%`, transform: `translateX(-${x(i)}%)` }}>
+            {monthOf(data.labels[i], es)}
+            {data.series.map((s, k) => <span key={k}>{two && nameOf(s.id)} <b>{cell(s.values[i])}</b></span>)}
+          </span>
+        )}
       </div>
       {!bare && (
         <figcaption>

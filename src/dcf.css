@@ -347,7 +347,7 @@ html .dv .dv-st-card td[data-neg] { color: var(--m-down) !important; }
 .fa-kind .dv-k { font-size: 13.5px; }
 .fa .fa-head { max-width: 26ch; margin-top: 20px; font: 650 clamp(25px, 6.6cqw, 34px)/1.14 "Space Grotesk", "Inter", sans-serif; letter-spacing: -0.035em; text-wrap: balance; }
 .fa .fa-why { max-width: 72ch; margin-top: 12px; font-size: 15.5px; line-height: 1.5; color: var(--m-soft); }
-.fa-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px 24px; margin-top: 22px !important; padding-top: 18px !important; border-top: 1px solid var(--m-line); }
+.fa-tiles { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 26px 24px; margin-top: 22px !important; padding-top: 18px !important; border-top: 1px solid var(--m-line); }
 .fa-tiles dt { font-size: 13px; color: var(--m-soft); }
 .fa-tiles dd { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; margin-top: 2px !important; font-size: 19px; font-weight: 650; letter-spacing: -0.025em; }
 .fa-tiles small { font-size: 13px; font-weight: 550; letter-spacing: 0; }
@@ -358,7 +358,7 @@ html .dv .dv-st-card td[data-neg] { color: var(--m-down) !important; }
 /* Gráfico */
 .fa-chart { margin: 0; }
 .fa-plot { position: relative; touch-action: pan-y; }
-.fa-chart:not([data-bare]) .fa-plot { cursor: crosshair; }
+.fa-plot { cursor: crosshair; }
 .fa-plot svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
 .fa-plot path { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
 .fa-plot path[data-dash] { stroke-dasharray: 5 4; }
@@ -382,6 +382,8 @@ html .dv .dv-st-card td[data-neg] { color: var(--m-down) !important; }
 .fa-chart figcaption i { flex: none; width: 9px; height: 9px; border-radius: 3px; }
 .fa-chart figcaption i[data-line] { width: 14px; height: 2px; border-radius: 1px; }
 .fa-chart figcaption i[data-dash] { background: repeating-linear-gradient(90deg, var(--m-soft) 0 4px, transparent 4px 7px) !important; }
+.fa-at { position: absolute; z-index: 5; top: calc(100% + 3px); display: flex; gap: 6px; padding: 2px 8px; border-radius: 7px; background: var(--m-ink); color: color-mix(in srgb, var(--m-surface) 78%, var(--m-ink)); font-size: 12px; line-height: 1.4; white-space: nowrap; pointer-events: none; }
+.fa-at b { font-weight: 600; color: var(--m-surface); }
 .fa-tiles .fa-chart { margin-top: 10px; }
 .fa-tiles .fa-plot > i:not([data-neg]) { background: var(--c-base) !important; }
 .fa-tiles .fa-plot > i:not([data-neg]):last-of-type { background: var(--m-accent) !important; }
