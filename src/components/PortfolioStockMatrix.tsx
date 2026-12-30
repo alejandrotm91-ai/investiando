@@ -6,6 +6,8 @@ import React, { useEffect, useMemo, useState } from "react";
 import { createPortal } from "react-dom";
 import { Loader2, X } from "lucide-react";
 import EarningsPriceScatter, { type ScatterPoint } from "./EarningsPriceScatter";
+import { noPercent, type GrowthNotes } from "../utils/growth";
+import { noteFigures, noteLong } from "./dip/growthText";
 
 type YWin = "m1" | "m3" | "m6" | "y1";
 type XBasis = "q" | "ttm";
@@ -16,6 +18,7 @@ interface Row {
   score: number;
   live: Partial<Record<YWin, number>>;
   f: Record<string, number | undefined>;
+  g?: GrowthNotes;
 }
 
 interface Props {
@@ -74,12 +77,13 @@ export default function PortfolioStockMatrix({ tickers, language, theme, onClose
       (rows || [])
         .map((r) => {
           const xv = xBasis === "q" ? (r.f.epsQYoY ?? r.f.niQYoY) : r.f.epsTtmYoY;
+          const note = xBasis === "ttm" ? r.g?.epsTtm : r.f.epsQYoY !== undefined ? r.g?.epsQ : r.g?.niQ;
           const yv = r.live[yWin];
           if (xv === undefined || yv === undefined) return null;
-          return { t: original.get(r.t) ?? r.t, name: niceName(r.name), x: xv, y: yv, score: r.score } as ScatterPoint;
+          return { t: original.get(r.t) ?? r.t, name: niceName(r.name), x: xv, y: yv, score: r.score, note: note && `${noteLong(note, es)} (${noteFigures(note)})`, apart: noPercent(note) && note!.k !== "to_loss" } as ScatterPoint;
         })
         .filter((p): p is ScatterPoint => !!p),
-    [rows, xBasis, yWin, original],
+    [rows, xBasis, yWin, original, es],
   );
   const plotted = new Set(points.map((p) => norm(p.t)));
   const left = wanted.filter((t) => !plotted.has(t));

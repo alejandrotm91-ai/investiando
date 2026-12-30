@@ -436,6 +436,7 @@ button[aria-selected="true"] > .dk-cmd-go { opacity: 1; }
   #holdings-table-card :is(td, th) { padding-inline: 5px !important; }
 }
 @media (min-width: 1024px) and (max-width: 1279px) {
+  #dip-table tbody > tr > td .growth-word { display: inline-block !important; max-width: 70px !important; white-space: normal !important; line-height: 1.2 !important; }
   #market-indices .h-8.w-16, #market-indices .h-7.w-14 { display: none !important; }
   #portfolio-projections-section > .grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
   #portfolio-projections-section > .grid > div:last-child { grid-column: 1 / -1 !important; }

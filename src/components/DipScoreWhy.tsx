@@ -29,7 +29,7 @@ export const DIP_PARTS: { k: "P" | "H" | "E"; w: number; es: string; en: string 
 
 /** De cada 100 dips con 0, 1, 2, 3 y 4 o más señales, en cuántos el beneficio operativo cayó más de un 30 %
  *  en los 12 meses siguientes (S&P 500 de cada fecha, 2019-2025). ALL: cualquier empresa del índice. */
-const TRAP_RATE = [13, 19, 27, 39, 59];
+const TRAP_RATE = [14, 19, 27, 39, 59];
 const TRAP_RATE_ALL = 14;
 
 const COLOR: Record<ScoreBand, [string, string]> = {
@@ -58,7 +58,7 @@ export const SIGNALS: Record<string, { ES: string; EN: string; tipES: string; ti
   // Señales de trampa: restan
   revenue_falling: { ES: "Ventas cayendo", EN: "Falling sales", tipES: "Las ventas del último trimestre caen más de un 3 % frente al año anterior.", tipEN: "Latest quarter sales are down more than 3% year over year.", kind: "trap" },
   earnings_falling: { ES: "Beneficio cayendo", EN: "Falling earnings", tipES: "El BPA del último trimestre cae más de un 15 % frente al año anterior.", tipEN: "Latest quarter EPS is down more than 15% year over year.", kind: "trap" },
-  peak_earnings: { ES: "Beneficio en máximos", EN: "Peak earnings", tipES: "El beneficio está muy por encima de lo habitual en la empresa (BPA de 12 meses +60 %, margen neto 1,5 veces el normal o margen operativo 12 puntos mayor que hace 3 años). Si se normaliza, la acción no era tan barata.", tipEN: "Earnings are far above the company's norm (12-month EPS +60%, net margin 1.5× its usual level or operating margin 12 points above 3 years ago). If they normalize, the stock was not that cheap.", kind: "trap" },
+  peak_earnings: { ES: "Beneficio en máximos", EN: "Peak earnings", tipES: "El beneficio está muy por encima de lo habitual en la empresa (BPA de 12 meses +60 %, sin contar una pérdida puntual del año anterior; margen neto 1,5 veces el normal o margen operativo 12 puntos mayor que hace 3 años). Si se normaliza, la acción no era tan barata.", tipEN: "Earnings are far above the company's norm (12-month EPS +60%, ignoring a one-off loss the year before; net margin 1.5× its usual level or operating margin 12 points above 3 years ago). If they normalize, the stock was not that cheap.", kind: "trap" },
   very_low_pe: { ES: "PER menor que 9", EN: "P/E under 9", tipES: "Un PER tan bajo suele indicar que el mercado espera que el beneficio caiga. No cuenta en financieras.", tipEN: "A P/E this low usually means the market expects earnings to fall. Not applied to financials.", kind: "trap" },
   falling_knife: { ES: "Caída sin freno", EN: "Still falling", tipES: "Cotiza más de un 15 % por debajo de su media de 200 sesiones.", tipEN: "Trades over 15% below its 200-day average.", kind: "trap" },
   cyclical: { ES: "Negocio cíclico", EN: "Cyclical business", tipES: "Petróleo, materiales, semiconductores, automóvil, vivienda, aerolíneas y transporte: su beneficio sube y baja con el ciclo.", tipEN: "Oil, materials, semiconductors, autos, homebuilding, airlines and trucking: earnings rise and fall with the cycle.", kind: "trap" },

@@ -11,6 +11,10 @@ export interface ScatterPoint {
   x: number; // fracción (0,25 = +25 %)
   y: number;
   score?: number;
+  /** Lo que se lee en lugar del % de X, o junto a él si el punto va en su sitio */
+  note?: string;
+  /** Su % no se puede leer (hace un año perdía dinero o casi no ganaba): va en la columna de la derecha, sin X */
+  apart?: boolean;
 }
 
 interface Props {
@@ -82,21 +86,26 @@ export default function EarningsPriceScatter({ points, language, theme, xLabel, 
   const many = points.length > (narrow ? 20 : 40);
   const H = narrow ? (many ? 560 : 420) : many ? 680 : 540;
   const M = { l: narrow ? 46 : 64, r: narrow ? 14 : 28, t: 18, b: narrow ? 52 : 60 };
-  const PW = Math.max(100, w - M.l - M.r);
+  const FW = Math.max(100, w - M.l - M.r); // ancho entero, con la columna de los que no tienen %
   const PH = H - M.t - M.b;
+  const apart = points.filter((p) => p.apart).length;
   const { R, labels } = useMemo(() => {
-    const room = (PW * PH * (points.length > 30 ? 0.3 : 0.5)) / Math.max(1, points.length);
+    const room = (FW * PH * (points.length > 30 ? 0.3 : 0.5)) / Math.max(1, points.length);
     for (let r = narrow ? 16 : 22; r >= 13; r--) if ((r * 2 + 10) * (r * 2 + 18) <= room) return { R: r, labels: true };
     for (let r = 13; r > 10; r--) if ((r * 2 + 4) ** 2 <= room) return { R: r, labels: false };
     return { R: 10, labels: false }; // menos no se acierta con el dedo
-  }, [points.length, PW, PH, narrow]); // radio de cada logo
+  }, [points.length, FW, PH, narrow]); // radio de cada logo
+  const cols = Math.ceil((apart * 1.5 * (R * 2 + (labels ? 18 : 3))) / PH);
+  const BAND = apart ? Math.min(FW * 0.4, Math.max(narrow ? 64 : 84, cols * (R * 2 + (labels ? 10 : 3)) + 14)) : 0;
+  const PW = FW - (BAND ? BAND + (narrow ? 6 : 12) : 0);
+  const bandX = M.l + FW - BAND;
 
   const C = light
-    ? { grid: "#e7e3d8", zero: "#8a857a", text: "#5f5a50", strong: "#1b1917", ring: "#c9c3b4", bg: "#ffffff", zone: "rgba(16,185,129,0.06)", tip: "#ffffff", tipBorder: "#ded9cb" }
-    : { grid: "rgba(148,163,184,0.12)", zero: "rgba(148,163,184,0.55)", text: "#94a3b8", strong: "#f1f5f9", ring: "#475569", bg: "#f8fafc", zone: "rgba(16,185,129,0.07)", tip: "#0f1420", tipBorder: "#1e293b" };
+    ? { grid: "#e7e3d8", zero: "#8a857a", text: "#5f5a50", strong: "#1b1917", ring: "#c9c3b4", bg: "#ffffff", zone: "rgba(16,185,129,0.06)", apart: "rgba(120,113,98,0.07)", tip: "#ffffff", tipBorder: "#ded9cb" }
+    : { grid: "rgba(148,163,184,0.12)", zero: "rgba(148,163,184,0.55)", text: "#94a3b8", strong: "#f1f5f9", ring: "#475569", bg: "#f8fafc", zone: "rgba(16,185,129,0.07)", apart: "rgba(148,163,184,0.07)", tip: "#0f1420", tipBorder: "#1e293b" };
 
   const geo = useMemo(() => {
-    const xs = points.map((p) => sl(Math.max(-95, Math.min(500, p.x * 100)), CX));
+    const xs = points.map((p) => p.apart ? 0 : sl(Math.max(-95, Math.min(500, p.x * 100)), CX));
     const ys = points.map((p) => sl(Math.max(-95, Math.min(300, p.y * 100)), CY));
     const span = (vals: number[], c: number, minAbs: number) => {
       let lo = Math.min(...vals, sl(-minAbs, c));
@@ -110,13 +119,14 @@ export default function EarningsPriceScatter({ points, language, theme, xLabel, 
     const py = (v: number) => M.t + (1 - (v - y0) / (y1 - y0)) * PH;
     // Posiciones de los logos separando los que se tapan (solo se mueve el dibujo; una línea fina une
     // el logo con su punto real si se ha desplazado)
-    const pos = points.map((p, i) => ({ t: p.t, tx: px(xs[i]), ty: py(ys[i]), x: px(xs[i]), y: py(ys[i]) }));
+    const pos = points.map((p, i) => ({ t: p.t, apart: !!p.apart, tx: p.apart ? 0 : px(xs[i]), ty: py(ys[i]), x: p.apart ? bandX + BAND / 2 + ((i % 3) - 1) : px(xs[i]), y: py(ys[i]) }));
     // Cada logo ocupa una caja (círculo + su ticker encima): se separan por el eje en que menos se solapan
     const BW = R * 2 + (labels ? 10 : 3), BH = R * 2 + (labels ? 18 : 3);
     for (let it = 0; it < (many ? 240 : 80); it++) {
       let moved = false;
       for (let a = 0; a < pos.length; a++)
         for (let b = a + 1; b < pos.length; b++) {
+          if (pos[a].apart !== pos[b].apart) continue;
           const dx = pos[b].x - pos[a].x, dy = pos[b].y - pos[a].y;
           const ox = BW - Math.abs(dx), oy = BH - Math.abs(dy);
           if (ox <= 0 || oy <= 0) continue;
@@ -130,7 +140,7 @@ export default function EarningsPriceScatter({ points, language, theme, xLabel, 
           moved = true;
         }
       for (const p of pos) {
-        p.x = Math.max(M.l + R, Math.min(M.l + PW - R, p.x));
+        p.x = p.apart ? Math.max(bandX + R + 2, Math.min(bandX + BAND - R - 2, p.x)) : Math.max(M.l + R, Math.min(M.l + PW - R, p.x));
         p.y = Math.max(M.t + R + (labels ? 12 : 0), Math.min(M.t + PH - R, p.y));
       }
       if (!moved) break;
@@ -149,7 +159,7 @@ export default function EarningsPriceScatter({ points, language, theme, xLabel, 
     xt = thin(xt, (v) => px(sl(v, CX)), narrow ? 34 : 40);
     yt = thin(yt, (v) => py(sl(v, CY)), 16);
     return { px, py, pos, xt, yt, zx: px(0), zy: py(0) };
-  }, [points, w, H, R, labels]);
+  }, [points, w, H, R, labels, BAND]);
 
   const hovered = hover ? points.find((p) => p.t === hover) : null;
   const hp = hover ? geo.pos.find((p) => p.t === hover) : null;
@@ -181,7 +191,7 @@ export default function EarningsPriceScatter({ points, language, theme, xLabel, 
         <h3 className="text-base sm:text-lg font-black text-theme-text-bright">{title || (es ? "¿Siguen los precios a los beneficios?" : "Are Stock Prices Following Earnings?")}</h3>
         {subtitle && <p className="text-xs text-theme-text-muted mt-0.5">{subtitle}</p>}
       </div>
-      <div className="flex justify-between gap-2 px-1" style={{ paddingLeft: narrow ? 0 : M.l, paddingRight: narrow ? 0 : M.r }}>
+      <div className="flex justify-between gap-2 px-1" style={{ paddingLeft: narrow ? 0 : M.l, paddingRight: (narrow ? 0 : M.r) + (FW - PW) }}>
         {pill(L.tl, "plain")}
         {pill(L.tr, "good")}
       </div>
@@ -189,6 +199,14 @@ export default function EarningsPriceScatter({ points, language, theme, xLabel, 
         <svg width={w} height={H} className="absolute inset-0" role="img" aria-label={`${xLabel} / ${yLabel}`}>
           {/* zona dip: beneficio al alza, acción a la baja */}
           <rect x={geo.zx} y={geo.zy} width={Math.max(0, M.l + PW - geo.zx)} height={Math.max(0, M.t + PH - geo.zy)} fill={C.zone} />
+          {BAND > 0 && (
+            <>
+              <rect x={bandX} y={M.t} width={BAND} height={PH} rx={10} fill={C.apart} />
+              {(es ? ["Sin %", "comparable"] : ["Not", "comparable"]).map((s, i) => (
+                <text key={s} x={bandX + BAND / 2} y={M.t + PH + 16 + i * 13} textAnchor="middle" fontSize={narrow ? 10 : 11} fontWeight={600} fill={C.text}>{s}</text>
+              ))}
+            </>
+          )}
           {geo.xt.map((v) => (
             <g key={`x${v}`}>
               <line x1={geo.px(sl(v, CX))} x2={geo.px(sl(v, CX))} y1={M.t} y2={M.t + PH} stroke={v === 0 ? C.zero : C.grid} strokeDasharray={v === 0 ? "5 4" : undefined} strokeWidth={v === 0 ? 1.4 : 1} />
@@ -199,7 +217,7 @@ export default function EarningsPriceScatter({ points, language, theme, xLabel, 
           ))}
           {geo.yt.map((v) => (
             <g key={`y${v}`}>
-              <line x1={M.l} x2={M.l + PW} y1={geo.py(sl(v, CY))} y2={geo.py(sl(v, CY))} stroke={v === 0 ? C.zero : C.grid} strokeDasharray={v === 0 ? "5 4" : undefined} strokeWidth={v === 0 ? 1.4 : 1} />
+              <line x1={M.l} x2={M.l + FW} y1={geo.py(sl(v, CY))} y2={geo.py(sl(v, CY))} stroke={v === 0 ? C.zero : C.grid} strokeDasharray={v === 0 ? "5 4" : undefined} strokeWidth={v === 0 ? 1.4 : 1} />
               <text x={M.l - 8} y={geo.py(sl(v, CY)) + 4} textAnchor="end" fontSize={narrow ? 10 : 11} fill={C.text}>
                 {v === 0 ? "0%" : `${v}%`}
               </text>
@@ -212,7 +230,7 @@ export default function EarningsPriceScatter({ points, language, theme, xLabel, 
             {yLabel}
           </text>
           {geo.pos.map((p) =>
-            Math.hypot(p.x - p.tx, p.y - p.ty) > 6 ? (
+            !p.apart && Math.hypot(p.x - p.tx, p.y - p.ty) > 6 ? (
               <g key={`l${p.t}`}>
                 <line x1={p.tx} y1={p.ty} x2={p.x} y2={p.y} stroke={C.ring} strokeWidth={1} />
                 <circle cx={p.tx} cy={p.ty} r={2.5} fill={C.ring} />
@@ -267,8 +285,9 @@ export default function EarningsPriceScatter({ points, language, theme, xLabel, 
             {!labels && <b className="block mb-1" style={{ color: C.strong }}>{hovered.t}{hovered.name ? ` · ${hovered.name}` : ""}</b>}
             <div className="flex justify-between gap-3" style={{ color: C.text }}>
               <span>{xLabel}</span>
-              <b className="font-mono" style={{ color: hovered.x >= 0 ? "#10b981" : "#f43f5e" }}>{fmtX(hovered.x * 100)}</b>
+              {!hovered.apart && <b className="font-mono" style={{ color: hovered.x >= 0 ? "#10b981" : "#f43f5e" }}>{hovered.x < -1 && hovered.note ? "" : fmtX(hovered.x * 100)}</b>}
             </div>
+            {hovered.note && <div className="font-semibold" style={{ color: C.strong }}>{hovered.note}</div>}
             <div className="flex justify-between gap-3 mt-0.5" style={{ color: C.text }}>
               <span>{yLabel}</span>
               <b className="font-mono" style={{ color: hovered.y >= 0 ? "#10b981" : "#f43f5e" }}>{fmtPct(hovered.y * 100)}</b>
@@ -276,7 +295,7 @@ export default function EarningsPriceScatter({ points, language, theme, xLabel, 
           </div>
         )}
       </div>
-      <div className="flex justify-between gap-2 px-1" style={{ paddingLeft: narrow ? 0 : M.l, paddingRight: narrow ? 0 : M.r }}>
+      <div className="flex justify-between gap-2 px-1" style={{ paddingLeft: narrow ? 0 : M.l, paddingRight: (narrow ? 0 : M.r) + (FW - PW) }}>
         {pill(L.bl, "bad")}
         {pill(L.br, "zone")}
       </div>

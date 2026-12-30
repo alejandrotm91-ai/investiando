@@ -724,7 +724,7 @@ Tras una separación de parte del negocio, las ventas, el flujo por acción y lo
 |---|---|---|
 | `revenue_falling` | Ventas del trimestre < −3 % interanual | 42 % |
 | `earnings_falling` | BPA del trimestre < −15 % interanual | 37 % |
-| `peak_earnings` | BPA de 12 meses > +60 %, margen neto > 1,5× su mediana de 5 años o margen operativo > 12 puntos sobre el de hace 3 años | 33 % |
+| `peak_earnings` | BPA de 12 meses > +60 % (si hace un año hubo una pérdida puntual, frente a 4 × la media de los otros tres trimestres), margen neto > 1,5× su mediana de 5 años o margen operativo > 12 puntos sobre el de hace 3 años | 33 % |
 | `very_low_pe` | PER < 9 (no financieras) | 53 % |
 | `falling_knife` | > 15 % bajo la media de 200 sesiones | 41 % |
 | `cyclical` | `isCyclical`: energía salvo oleoductos, materiales salvo gases industriales, semiconductores, automóvil, vivienda, aerolíneas y transporte por carretera | 42 % |
@@ -742,9 +742,25 @@ Tras una separación de parte del negocio, las ventas, el flujo por acción y lo
 | Fórmula anterior | 26 / 23 / 18 / 19 / 25 % | 29 % |
 | Fórmula actual | 41 / 34 / 25 / 22 / 18 % | 23 % |
 
-- Por nº de señales (0, 1, 2, 3, 4+): 13 / 19 / 27 / 39 / 59 %, con el mismo orden en 2019-2022 y 2022-2025. Por nota (< 35, 35-50, 50-65, ≥ 65): 41 / 29 / 20 / 19 %.
+- Por nº de señales (0, 1, 2, 3, 4+): 14 / 19 / 27 / 39 / 59 %, con el mismo orden en 2019-2022 y 2022-2025. Por nota (< 35, 35-50, 50-65, ≥ 65): 41 / 29 / 20 / 19 %.
 - La fórmula anterior (valoración 35, impulso 20, calidad 15, expectativas 15, caída 15) premiaba la caída: a más caída, más desplomes del EBIT (42 % con −40 % o más, 6 % con menos del 5 %) y más caídas posteriores. Tampoco funcionaba el descuento del PER solo: con más de un 35 % bajo su mediana, el BPA cayó un 26 % (mediana) al año siguiente y solo el 4 % de las acciones llegó al precio "a PER medio".
 - **Límites**: los pesos y umbrales se eligieron mirando estos mismos datos, así que fuera de ellos el resultado será algo peor. No predice rentabilidad: en todas las bandas la mitad de los dips, más o menos, bate a su sector a 12 meses. `fairPrice` no es un objetivo: con más de un 33 % de descuento, el 9 % estaba en ese precio un año después (37 % con un descuento del 10-20 %).
+
+### Crecimientos que no se leen como un % (`src/utils/growth.ts`)
+
+Para el BPA y el beneficio neto del trimestre y el BPA y el flujo libre por acción de 12 meses (campo `g` de cada fila; sin entrada, el % vale). Kroger, nov. 2026: de −2,02 a 1,11 $ daba "+155 %"; sin partidas puntuales, +17 %.
+
+| Código | Condición | Se muestra |
+|---|---|---|
+| `to_profit` / `less_loss` / `more_loss` | Hace un año, cero o pérdidas | Lo que ha pasado, sin % |
+| `to_loss` | De beneficios a pérdidas | Igual; en el mapa se queda a la izquierda |
+| `low_base` | Hace un año, menos del 30 % de lo normal (mediana de \|cifra\| de los otros trimestres; ×4 en 12 meses) y ahora más del doble | "Base muy baja" |
+| `one_loss` | 12 meses: un solo trimestre del año anterior con pérdidas, de al menos la mitad de la media de los otros tres, y que este año no se repite | "Pérdida puntual" y el cambio si ese trimestre hubiera sido como los otros |
+| `jump` | Más del doble con las ventas creciendo < 20 % | El % con asterisco: puede haber una partida puntual (Kimberly-Clark) |
+
+- `accelerating` no sale si alguno de los dos trimestres que compara tiene uno de estos códigos; `multiple_compression` y el tipo "compresión", tampoco con `less_loss`.
+- En el mapa (y en la Stock Matrix), los que no tienen % van en una columna aparte a la derecha, solo con su variación de precio.
+- Quitar `peak_earnings` en `one_loss` corrige el texto (no son beneficios en máximos), no porque esas empresas sean más seguras: en el backtest se desplomaron igual que el resto de las que tenían la señal (32 %). La separación por señales y por nota no cambia. En `to_profit` se mantiene: 44 % de desplomes.
 
 ### Grupos según las cuentas (`src/utils/businessProfile.ts`)
 

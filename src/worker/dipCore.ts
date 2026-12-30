@@ -7,6 +7,7 @@
 // expectativas, y resta el riesgo de que sea una trampa: cuántas señales tiene de las que, en el histórico,
 // precedieron a desplomes del beneficio. Pesos, umbrales y validación: AGENTS.md §14.
 
+import { epsQuarterNote, epsYearNote, growthNote, type GrowthNotes } from "../utils/growth";
 import type { Profile } from "../utils/businessProfile";
 import { comparableQuarters } from "../utils/perimeter";
 import { adjustForSplits, spinDivisor, type Split } from "./sec/merge";
@@ -16,7 +17,7 @@ const num = (v: any): number | undefined => (typeof v === "number" && Number.isF
 const r2 = (v: number | undefined | null, k = 2): number | null => (v === undefined || v === null || !Number.isFinite(v) ? null : Number(v.toFixed(k)));
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-export const DIP_BASE_VERSION = 5;
+export const DIP_BASE_VERSION = 6;
 export const HISTORY_MONTHS = 120;
 
 export type Series = (number | null)[];
@@ -24,7 +25,6 @@ export type Series = (number | null)[];
 export interface DipFundamentals {
   epsQYoY?: number; // BPA diluido del último trimestre frente al mismo trimestre del año anterior
   epsQYoYPrev?: number; // lo mismo, trimestre anterior (aceleración)
-  epsQBaseNeg?: boolean; // el trimestre de comparación tenía pérdidas (crecimiento sobre |base|)
   revQYoY?: number;
   niQYoY?: number;
   epsTtmYoY?: number;
@@ -68,6 +68,8 @@ export interface DipBase {
   per: { eps?: number; fcf?: number; fcfAdj?: number; sales?: number; ebitda?: number; nd?: number; bv?: number; dps?: number; shares?: number };
   f: DipFundamentals;
   epsQ: { d: string; eps: number }[]; // últimos 8 trimestres
+  /** Ahora, hace un año y lo normal en la empresa, para saber si el crecimiento se puede leer (growth.ts). */
+  cmp?: { niQ?: [number, number, number?]; fcf?: [number, number] };
   q: { label: string | null; end: string | null; filed: string | null };
   priceAt: number | null; // último cierre usado (para detectar un split posterior al cálculo)
   profile?: Profile | null; // grupo según el análisis de sus cuentas (lo pone dipFinder.ts)
@@ -215,7 +217,6 @@ export function computeDipBase(input: {
   const yaQ = yearBefore(qi);
   if (yaQ) {
     f.epsQYoY = grow(num(lastQ.dilutedEPS), num(yaQ.dilutedEPS));
-    f.epsQBaseNeg = (num(yaQ.dilutedEPS) ?? 0) < 0 || undefined;
     f.revQYoY = grow(num(lastQ.totalRevenue), num(yaQ.totalRevenue));
     f.niQYoY = grow(num(lastQ.netIncome), num(yaQ.netIncome));
   }
@@ -277,6 +278,14 @@ export function computeDipBase(input: {
     else if (typeof v === "number") (f as any)[k] = Number(v.toFixed(4));
   }
 
+  const cmp: NonNullable<DipBase["cmp"]> = {};
+  const niNow = num(lastQ.netIncome), niAgo = num(yaQ?.netIncome);
+  if (niNow !== undefined && niAgo !== undefined) {
+    const other = quarterly.slice(-8).filter((p: any) => p !== yaQ).map((p: any) => num(p.netIncome)).filter((x): x is number => x !== undefined);
+    cmp.niQ = [niNow, niAgo, other.length >= 4 ? median(other.map(Math.abs)) ?? undefined : undefined];
+  }
+  if (f.fcfpsTtmYoY !== undefined) cmp.fcf = [Number(per(L.fcf)!.toFixed(4)), Number((t1!.fcf! / t1!.shares!).toFixed(4))];
+
   const sub = input.subsector || "";
   const fin = /bank|insur|reinsur|capital markets|asset manag|brokerage|consumer finance|mortgage|exchange|investment bank/i.test(sub) || L.fcf === undefined;
   const epsQ = quarterly
@@ -306,6 +315,7 @@ export function computeDipBase(input: {
     },
     f,
     epsQ,
+    cmp,
     q: {
       label: lastQ.fiscalQuarter && lastQ.fiscalYear ? `Q${lastQ.fiscalQuarter} FY${lastQ.fiscalYear}` : null,
       end: lastQ.date ?? null,
@@ -446,6 +456,8 @@ export interface DipRow {
   peSpark: Series; // PER mensual de los últimos 60 meses
   sparkStart: string;
   epsQ: { d: string; eps: number }[];
+  /** Crecimientos que no se pueden leer como un % (growth.ts); sin entrada, el % vale. */
+  g: GrowthNotes;
   q: DipBase["q"];
   fin: boolean;
   profile?: Profile | null;
@@ -542,11 +554,23 @@ export function scoreDip(
 
   // --- Riesgo de trampa de valor
   const gq = f.epsQYoY ?? f.niQYoY;
+  // Crecimientos que no se pueden leer como un porcentaje (hace un año había pérdidas o casi nada)
+  const [ni, niAgo, niUsual] = base.cmp?.niQ ?? [], [fcf, fcfAgo] = base.cmp?.fcf ?? [];
+  const g: GrowthNotes = {
+    epsQ: f.epsQYoY !== undefined ? epsQuarterNote(base.epsQ, 0, f.revQYoY) : undefined,
+    niQ: growthNote(ni, niAgo, niUsual, f.revQYoY),
+    epsTtm: f.epsTtmYoY !== undefined ? epsYearNote(base.epsQ, f.revTtmYoY) : undefined,
+    fcfTtm: growthNote(fcf, fcfAgo),
+  };
+  const gqNote = f.epsQYoY !== undefined ? g.epsQ : g.niQ;
+  const growing = gq !== undefined && gq > 0.05 && gqNote?.k !== "less_loss"; // perder menos no es ganar más
+  // Un trimestre de pérdidas puntual en el año anterior no pone el beneficio en máximos (Kroger)
+  const ttmGrowth = g.epsTtm?.k === "one_loss" ? g.epsTtm.b / g.epsTtm.n! - 1 : f.epsTtmYoY ?? 0;
   const flags: DipFlag[] = [];
   if (f.revQYoY !== undefined && f.revQYoY < -0.03) flags.push("revenue_falling");
   if (gq !== undefined && gq < -0.15) flags.push("earnings_falling");
   const marginJump = f.opMargin !== undefined && f.opMargin3y !== undefined ? f.opMargin - f.opMargin3y : 0;
-  if (hasEps && ((f.epsTtmYoY ?? 0) > 0.6 || (marginPeak ?? 0) > 1.5 || marginJump > 0.12)) flags.push("peak_earnings");
+  if (hasEps && (ttmGrowth > 0.6 || (marginPeak ?? 0) > 1.5 || marginJump > 0.12)) flags.push("peak_earnings");
   if (!base.fin && hasEps && price / P.eps! < 9) flags.push("very_low_pe");
   if (ls.ma200 !== undefined && ls.ma200 < -0.15) flags.push("falling_knife");
   if (isCyclical(base.sector, base.subsector)) flags.push("cyclical");
@@ -565,8 +589,8 @@ export function scoreDip(
   if (ls.rsi !== undefined && ls.rsi < 32) notes.push("oversold");
   if (pe.pct5 !== null && pe.pct5 <= 5) notes.push("cheapest_5y");
   const positives: DipPositive[] = [];
-  if (gq !== undefined && gq > 0.05 && ls.m3 !== undefined && ls.m3 < -0.03) positives.push("multiple_compression");
-  if (gq !== undefined && f.epsQYoYPrev !== undefined && gq > 0.1 && gq > f.epsQYoYPrev + 0.05) positives.push("accelerating");
+  if (growing && ls.m3 !== undefined && ls.m3 < -0.03) positives.push("multiple_compression");
+  if (gq !== undefined && f.epsQYoYPrev !== undefined && gq > 0.1 && gq > f.epsQYoYPrev + 0.05 && !gqNote && !epsQuarterNote(base.epsQ, 1)) positives.push("accelerating");
   if (impliedG !== null && histG !== null && histG - impliedG > 0.05) positives.push("expectations_gap");
   if (!base.fin && (P.nd ?? 0) < 0) positives.push("net_cash");
   const smart = ctx.smart ?? [];
@@ -574,7 +598,7 @@ export function scoreDip(
 
   const relSector3m = ls.m3 !== undefined && ctx.sectorMed3m !== undefined && ctx.sectorMed3m !== null ? ls.m3 - ctx.sectorMed3m : null;
   let type: DipType = "none";
-  if (gq !== undefined && gq > 0.05 && (ls.m3 ?? 0) < -0.05) type = "compression";
+  if (growing && (ls.m3 ?? 0) < -0.05) type = "compression";
   else if (gq !== undefined && gq < -0.05 && (ls.m3 ?? 0) < -0.05) type = "earnings_drop";
   else if ((ctx.sectorMed3m ?? 0) < -0.06 && relSector3m !== null && Math.abs(relSector3m) < 0.05) type = "sector";
   else if (pe.pct5 !== null && pe.pct5 <= 20) type = "historic";
@@ -612,6 +636,7 @@ export function scoreDip(
     peSpark: base.pe.slice(-sparkLen),
     sparkStart: addMonths(base.start, base.pe.length - sparkLen),
     epsQ: base.epsQ,
+    g,
     q: base.q,
     fin: base.fin,
     ...(base.v >= 5 ? { profile: base.profile ?? null } : {}), // sin el campo: base anterior a los perfiles

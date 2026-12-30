@@ -12,6 +12,8 @@ import type { Profile, ProfileId } from "../utils/businessProfile";
 import ProfilePicker from "./dip/ProfilePicker";
 import ProfileList from "./dip/ProfileList";
 import { PROFILES, profileOf, profileSentence } from "./dip/profileText";
+import { noPercent, type GrowthNote, type GrowthNotes } from "../utils/growth";
+import { Growth, noteFigures, noteLong, noteSentence } from "./dip/growthText";
 
 // Dip Finder (Stock Explorer): acciones del S&P 500 que cotizan por debajo de su propia valoración
 // habitual sin que el negocio se haya roto. Datos: GET /api/dipfinder (src/worker/dipFinder.ts, cálculo en
@@ -31,6 +33,8 @@ interface Row {
   impliedG: number | null;
   histG: number | null;
   f: Record<string, number | boolean | undefined>;
+  /** Crecimientos que no se pueden leer como un %; sin entrada, el % vale. */
+  g?: GrowthNotes;
   disc?: number | null; // precio frente al de sus múltiplos medianos de 5 años
   comps: { P?: number | null; H?: number | null; E?: number | null };
   priceParts?: { own: number | null; sector: number | null };
@@ -142,16 +146,19 @@ interface XMetricDef {
   titleEs: string; titleEn: string;
   unit?: "pp";
   get: (r: Row) => number | null | undefined;
+  note?: (r: Row) => GrowthNote | undefined;
 }
 const diff = (a?: number, b?: number) => (a !== undefined && b !== undefined ? a - b : undefined);
 const num = (v: unknown): number | undefined => (typeof v === "number" && isFinite(v) ? v : undefined);
+/** El BPA del trimestre o, si la empresa no lo da, su beneficio neto. */
+const quarterNote = (r: Row) => (num(r.f.epsQYoY) !== undefined ? r.g?.epsQ : r.g?.niQ);
 const X_METRICS: XMetricDef[] = [
-  { id: "epsQ", group: "q", es: "Crecimiento del BPA, último trimestre", en: "Earnings Growth, Latest Quarter", menuEs: "BPA", menuEn: "EPS", wordEs: "Beneficio", wordEn: "Earnings", titleEs: "¿Siguen los precios a los beneficios?", titleEn: "Are Stock Prices Following Earnings?", get: (r) => num(r.f.epsQYoY) ?? num(r.f.niQYoY) },
+  { id: "epsQ", group: "q", es: "Crecimiento del BPA, último trimestre", en: "Earnings Growth, Latest Quarter", menuEs: "BPA", menuEn: "EPS", wordEs: "Beneficio", wordEn: "Earnings", titleEs: "¿Siguen los precios a los beneficios?", titleEn: "Are Stock Prices Following Earnings?", get: (r) => num(r.f.epsQYoY) ?? num(r.f.niQYoY), note: quarterNote },
   { id: "revQ", group: "q", es: "Crecimiento de las ventas, último trimestre", en: "Revenue Growth, Latest Quarter", menuEs: "Ventas", menuEn: "Revenue", wordEs: "Ventas", wordEn: "Sales", titleEs: "¿Siguen los precios a las ventas?", titleEn: "Are Stock Prices Following Revenue?", get: (r) => num(r.f.revQYoY) },
-  { id: "niQ", group: "q", es: "Crecimiento del beneficio neto, último trimestre", en: "Net Income Growth, Latest Quarter", menuEs: "Beneficio neto", menuEn: "Net income", wordEs: "Beneficio", wordEn: "Earnings", titleEs: "¿Siguen los precios a los beneficios?", titleEn: "Are Stock Prices Following Earnings?", get: (r) => num(r.f.niQYoY) },
-  { id: "epsTtm", group: "ttm", es: "Crecimiento del BPA, 12 meses", en: "Earnings Growth, Last 12 Months", menuEs: "BPA", menuEn: "EPS", wordEs: "Beneficio", wordEn: "Earnings", titleEs: "¿Siguen los precios a los beneficios?", titleEn: "Are Stock Prices Following Earnings?", get: (r) => num(r.f.epsTtmYoY) },
+  { id: "niQ", group: "q", es: "Crecimiento del beneficio neto, último trimestre", en: "Net Income Growth, Latest Quarter", menuEs: "Beneficio neto", menuEn: "Net income", wordEs: "Beneficio", wordEn: "Earnings", titleEs: "¿Siguen los precios a los beneficios?", titleEn: "Are Stock Prices Following Earnings?", get: (r) => num(r.f.niQYoY), note: (r) => r.g?.niQ },
+  { id: "epsTtm", group: "ttm", es: "Crecimiento del BPA, 12 meses", en: "Earnings Growth, Last 12 Months", menuEs: "BPA", menuEn: "EPS", wordEs: "Beneficio", wordEn: "Earnings", titleEs: "¿Siguen los precios a los beneficios?", titleEn: "Are Stock Prices Following Earnings?", get: (r) => num(r.f.epsTtmYoY), note: (r) => r.g?.epsTtm },
   { id: "revTtm", group: "ttm", es: "Crecimiento de las ventas, 12 meses", en: "Revenue Growth, Last 12 Months", menuEs: "Ventas", menuEn: "Revenue", wordEs: "Ventas", wordEn: "Sales", titleEs: "¿Siguen los precios a las ventas?", titleEn: "Are Stock Prices Following Revenue?", get: (r) => num(r.f.revTtmYoY) },
-  { id: "fcfTtm", group: "ttm", es: "Crecimiento del flujo libre por acción, 12 meses", en: "FCF per Share Growth, Last 12 Months", menuEs: "Flujo libre por acción", menuEn: "FCF per share", wordEs: "Flujo libre", wordEn: "FCF", titleEs: "¿Siguen los precios al flujo de caja?", titleEn: "Are Stock Prices Following Cash Flow?", get: (r) => (r.fin ? undefined : num(r.f.fcfpsTtmYoY)) },
+  { id: "fcfTtm", group: "ttm", es: "Crecimiento del flujo libre por acción, 12 meses", en: "FCF per Share Growth, Last 12 Months", menuEs: "Flujo libre por acción", menuEn: "FCF per share", wordEs: "Flujo libre", wordEn: "FCF", titleEs: "¿Siguen los precios al flujo de caja?", titleEn: "Are Stock Prices Following Cash Flow?", get: (r) => (r.fin ? undefined : num(r.f.fcfpsTtmYoY)), note: (r) => r.g?.fcfTtm },
   { id: "epsCagr3", group: "multi", es: "Crecimiento anual del BPA, 3 años", en: "EPS CAGR, 3 Years", menuEs: "BPA, 3 años", menuEn: "EPS, 3 years", wordEs: "Beneficio", wordEn: "Earnings", titleEs: "¿Siguen los precios a los beneficios?", titleEn: "Are Stock Prices Following Earnings?", get: (r) => num(r.f.epsCagr3) },
   { id: "epsCagr5", group: "multi", es: "Crecimiento anual del BPA, 5 años", en: "EPS CAGR, 5 Years", menuEs: "BPA, 5 años", menuEn: "EPS, 5 years", wordEs: "Beneficio", wordEn: "Earnings", titleEs: "¿Siguen los precios a los beneficios?", titleEn: "Are Stock Prices Following Earnings?", get: (r) => num(r.f.epsCagr5) },
   { id: "revCagr3", group: "multi", es: "Crecimiento anual de las ventas, 3 años", en: "Revenue CAGR, 3 Years", menuEs: "Ventas, 3 años", menuEn: "Revenue, 3 years", wordEs: "Ventas", wordEn: "Sales", titleEs: "¿Siguen los precios a las ventas?", titleEn: "Are Stock Prices Following Revenue?", get: (r) => num(r.f.revCagr3) },
@@ -484,12 +491,15 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
           const xv = xDef.get(r);
           const yv = r.live[yWin];
           if (xv === undefined || xv === null || !isFinite(xv) || yv === undefined) return null;
+          const note = xDef.note?.(r);
           return {
             t: r.t,
             name: r.name,
             x: xv,
             y: yv,
             score: r.score,
+            note: note && `${noteLong(note, es, xDef.id === "fcfTtm")} (${noteFigures(note)})`,
+            apart: noPercent(note) && note!.k !== "to_loss",
           } as ScatterPoint;
         })
         .filter((p): p is ScatterPoint => !!p),
@@ -580,6 +590,8 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
     return (
       <>
       {r.profile && <p className="pf-line mb-3"><b>{profileOf(r.profile.id)?.name[es ? 0 : 1]}.</b> {profileSentence(r.profile, es)}</p>}
+      {quarterNote(r) && <p className="pf-line mb-3"><b>{num(f.epsQYoY) !== undefined ? (es ? "BPA del trimestre" : "Quarterly EPS") : es ? "Beneficio del trimestre" : "Quarterly net income"}.</b> {noteSentence(quarterNote(r)!, es, num(f.epsQYoY) ?? num(f.niQYoY), f.revQYoY)}</p>}
+      {r.g?.epsTtm && <p className="pf-line mb-3"><b>{es ? "BPA de 12 meses" : "12-month EPS"}.</b> {noteSentence(r.g.epsTtm, es, f.epsTtmYoY, f.revTtmYoY)}</p>}
       <div className="grid sm:grid-cols-3 gap-x-6 gap-y-1 text-xs">
         <div className="space-y-1">
           <div className="text-[10px] font-black uppercase tracking-wider text-theme-text-muted mb-1">{es ? "Múltiplos (actual / mediana 5a · percentil)" : "Multiples (now / 5-yr median · percentile)"}</div>
@@ -592,7 +604,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
         </div>
         <div className="space-y-1">
           <div className="text-[10px] font-black uppercase tracking-wider text-theme-text-muted mb-1">{es ? "Negocio" : "Business"}</div>
-          <div className="flex justify-between"><span className="text-theme-text-muted">{es ? "BPA 12 meses" : "TTM EPS"}</span><span className="font-mono" style={{ color: tone(f.epsTtmYoY) }}>{pct(f.epsTtmYoY)}</span></div>
+          <div className="flex justify-between"><span className="text-theme-text-muted">{es ? "BPA 12 meses" : "TTM EPS"}</span><Growth v={f.epsTtmYoY} note={r.g?.epsTtm} es={es} light={light} format={pct} /></div>
           <div className="flex justify-between"><span className="text-theme-text-muted">{es ? "BPA anual 3a / 5a" : "EPS CAGR 3y / 5y"}</span><span className="font-mono text-theme-text-bright">{pct(f.epsCagr3)} / {pct(f.epsCagr5)}</span></div>
           <div className="flex justify-between"><span className="text-theme-text-muted">{es ? "Ventas anual 3a / 5a" : "Sales CAGR 3y / 5y"}</span><span className="font-mono text-theme-text-bright">{pct(f.revCagr3)} / {pct(f.revCagr5)}</span></div>
           <div className="flex justify-between"><span className="text-theme-text-muted">{es ? "Trim. con BPA al alza" : "Quarters with EPS up"}</span><span className="font-mono text-theme-text-bright">{f.epsN8 ? `${f.epsUp8}/${f.epsN8}` : "—"}</span></div>
@@ -632,6 +644,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
                   ["Precio · 45 %", "Frente a su propia historia (60 %): el precio que tendría a la mediana de 5 años de cada múltiplo (PER, P/FCF, EV/EBITDA, P/Ventas; P/VC en financieras) y, de todos, el del medio. Suma hasta un descuento del 26 %: más allá no es mejor oportunidad, es más riesgo. Frente a su sector (40 %): la nota de valoración de la app."],
                   ["Salud del negocio · 35 %", "El mismo score de salud que ves en el resto de la app: calidad, estabilidad y crecimiento comparados con las empresas de su sector, con el freno por deuda."],
                   ["Expectativas · 20 %", "DCF inverso: qué crecimiento anual descuenta el precio (10 años, descuento del 9 %, 2,5 % a perpetuidad) sobre el flujo libre menos la remuneración en acciones, frente al que ha tenido la empresa. Si el margen está muy por encima de lo normal, se parte de un beneficio rebajado."],
+                  ["Crecimientos sin porcentaje", "Si hace un año la empresa perdía dinero o ganó mucho menos de lo normal en ella, el porcentaje engaña (pasar de −2 a 1 $ por acción daría +150 %). En su lugar se dice qué ha pasado, y en el mapa va en una columna aparte. Un asterisco avisa de que el beneficio sube más del doble con las ventas creciendo menos de un 20 %: puede haber una partida puntual."],
                   ["Riesgo de trampa · resta hasta 45", "Ocho señales: ventas cayendo, beneficio cayendo, beneficio en máximos, PER menor que 9, caída sin freno, negocio cíclico, poca caja y descuento extremo. Una resta 8 puntos; dos, 20; tres, 35; cuatro o más, 45."],
                   ["Grupos según sus cuentas", "Cada empresa está en uno solo, con las mismas reglas que el titular de Finanzas: si vende más que hace un año y si se queda con más, lo mismo o menos de cada venta. El grupo describe el negocio, no el precio, y no cambia el Dip Score."],
                   ["Cómo se ha comprobado", "Con las empresas que estaban en el S&P 500 en cada trimestre de 2019 a 2025, usando solo lo que se sabía entonces. En los dips con nota menor que 35, el beneficio operativo se hundió más de un 30 % al año siguiente en 41 de cada 100; con 65 o más, en 19. La nota separa los dips sanos de los frágiles; no predice cuál subirá más."],
@@ -641,6 +654,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
                   ["Price · 45%", "Versus its own history (60%): the price it would have at the 5-year median of each multiple (P/E, P/FCF, EV/EBITDA, P/S; P/B for financials), taking the middle one. It adds points up to a 26% discount: beyond that it's not a better opportunity, it's more risk. Versus its sector (40%): the app's valuation score."],
                   ["Business health · 35%", "The same health score you see across the app: quality, stability and growth compared with companies in its sector, with the debt brake."],
                   ["Expectations · 20%", "Reverse DCF: the annual growth the price implies (10 years, 9% discount rate, 2.5% terminal) on free cash flow minus stock comp, versus the company's track record. If margins are far above normal, it starts from reduced earnings."],
+                  ["Growth without a percentage", "If a year ago the company was losing money or earned far less than usual, the percentage misleads (going from −$2 to $1 per share would show +150%). Instead, you see what happened, and on the map it sits in a separate column. An asterisk warns that earnings more than doubled while sales grew under 20%: there may be a one-off item."],
                   ["Trap risk · subtracts up to 45", "Eight signals: falling sales, falling earnings, peak earnings, P/E under 9, still falling, cyclical business, low cash conversion and extreme discount. One subtracts 8 points; two, 20; three, 35; four or more, 45."],
                   ["Groups by their accounts", "Each company is in just one, using the same rules as the headline in Financials: whether it sells more than a year ago and whether it keeps more, the same or less of each sale. The group describes the business, not the price, and doesn't change the Dip Score."],
                   ["How it was tested", "With the companies in the S&P 500 at each quarter from 2019 to 2025, using only what was known then. In dips scoring under 35, operating income fell more than 30% the following year in 41 out of 100; at 65 or more, in 19. The score separates healthy dips from fragile ones; it doesn't predict which will rise most."],
@@ -922,7 +936,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
                                 <Spark s={r.peSpark} med={r.pe.med5} light={light} />
                               </td>
                               <td className="py-2.5 px-2 text-right whitespace-nowrap">
-                                <div className="font-mono font-bold" style={{ color: tone((r.f.epsQYoY as number) ?? (r.f.niQYoY as number)) }}>{pct((r.f.epsQYoY as number) ?? (r.f.niQYoY as number))}</div>
+                                <div><Growth v={num(r.f.epsQYoY) ?? num(r.f.niQYoY)} note={quarterNote(r)} es={es} light={light} format={pct} /></div>
                                 <div className="font-mono text-[11px]" style={{ color: tone(r.f.revQYoY as number) }}>{pct(r.f.revQYoY as number)}</div>
                               </td>
                               <td className="py-2.5 px-2 text-right whitespace-nowrap">
@@ -989,7 +1003,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
                           </div>
                           <div>
                             <div className="text-theme-text-muted">{es ? "BPA trim." : "Qtr EPS"}</div>
-                            <div className="font-mono font-bold" style={{ color: tone((r.f.epsQYoY as number) ?? (r.f.niQYoY as number)) }}>{pct((r.f.epsQYoY as number) ?? (r.f.niQYoY as number))}</div>
+                            <div><Growth v={num(r.f.epsQYoY) ?? num(r.f.niQYoY)} note={quarterNote(r)} es={es} light={light} format={pct} /></div>
                           </div>
                           <div>
                             <div className="text-theme-text-muted">{es ? "Precio 3M" : "Price 3M"}</div>
