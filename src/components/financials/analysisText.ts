@@ -17,7 +17,7 @@ export const lensName = (l: Lens, a: StatementAnalysis | null, es: boolean) =>
     : l === "quarter" ? (es ? "Trimestre" : "Quarter") : es ? "3 años" : "3 years";
 /** "hace un año", "hace 3 años". */
 const ago = (a: StatementAnalysis, es: boolean) => (a.years === 1 ? (es ? "hace un año" : "a year ago") : es ? `hace ${a.years} años` : `${a.years} years ago`);
-const perYear = (a: StatementAnalysis, es: boolean) => (a.years > 1 ? (es ? " al año" : " a year") : "");
+const perYear = (a: { years: number }, es: boolean) => (a.years > 1 ? (es ? " al año" : " a year") : "");
 export const monthOf = (iso: string, es: boolean) => new Intl.DateTimeFormat(es ? "es-ES" : "en-US", { month: "short", year: "numeric", timeZone: "UTC" }).format(new Date(iso));
 
 export function periodText(a: StatementAnalysis, es: boolean): string {
@@ -70,7 +70,7 @@ const join = (x: string[], es: boolean) => (x.length < 2 ? x.join("") : `${x.sli
 export const salesWord = (t: Template, es: boolean) => (isFin(t) || t === "reit" ? (es ? "ingresos" : "revenue") : es ? "ventas" : "sales");
 
 /** La frase grande: ventas × margen. */
-export function headlineText(a: StatementAnalysis, es: boolean): string {
+export function headlineText(a: Pick<StatementAnalysis, "headline" | "template" | "years"> & { revenue: { growth: number } }, es: boolean): string {
   const { sales, margin, loss } = a.headline, fin = isFin(a.template) || a.template === "reit", g = p0(Math.abs(a.revenue.growth)), y = perYear(a, es);
   const S = es
     ? sales === "flat" ? (fin ? "Ingresa casi lo mismo" : "Vende casi lo mismo") : `${fin ? "Ingresa" : "Vende"} un ${g} ${sales === "up" ? "más" : "menos"}${y}`

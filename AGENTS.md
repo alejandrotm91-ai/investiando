@@ -746,6 +746,19 @@ Tras una separación de parte del negocio, las ventas, el flujo por acción y lo
 - La fórmula anterior (valoración 35, impulso 20, calidad 15, expectativas 15, caída 15) premiaba la caída: a más caída, más desplomes del EBIT (42 % con −40 % o más, 6 % con menos del 5 %) y más caídas posteriores. Tampoco funcionaba el descuento del PER solo: con más de un 35 % bajo su mediana, el BPA cayó un 26 % (mediana) al año siguiente y solo el 4 % de las acciones llegó al precio "a PER medio".
 - **Límites**: los pesos y umbrales se eligieron mirando estos mismos datos, así que fuera de ellos el resultado será algo peor. No predice rentabilidad: en todas las bandas la mitad de los dips, más o menos, bate a su sector a 12 meses. `fairPrice` no es un objetivo: con más de un 33 % de descuento, el 9 % estaba en ese precio un año después (37 % con un descuento del 10-20 %).
 
+### Grupos según las cuentas (`src/utils/businessProfile.ts`)
+
+Cada empresa del Dip Finder está en un solo grupo, sacado del análisis de §15 (12 meses frente a los 12 anteriores; el último trimestre si acaba de separarse de parte del negocio). Describe el negocio, no el precio, y no entra en el Dip Score. "Margen" es el operativo, o el de antes de impuestos en financieras; sube o baja con el umbral del titular (más de 0,5 puntos y del 4 % del margen). Por orden:
+
+| Grupo | Regla | Universo (30-12-2026) |
+|---|---|---|
+| `recovery` | Hace un año perdía con su negocio y ya gana, o pierde bastante menos por venta | 11 |
+| `less` / `worse` | Pierde dinero igual, más o por primera vez: `less` si vende más, `worse` si no | |
+| `hyper` | Ventas ≥ +25 % y ≥ 20 % al año en 3 ejercicios, margen que no baja; sin cíclicas, eléctricas ni inmobiliarias | 10 |
+| `compounder` | Ventas ≥ +5 % y ≥ 6 % al año en 3 ejercicios; margen que no baja en 12 meses y ≥ 90 % del de hace 3 ejercicios; beneficio neto positivo en los 4 últimos; ROIC ≥ 15 % hoy y ≥ 10 % hace 3 ejercicios (financieras, ROE ≥ 12 %; sin beneficio operativo, beneficio neto ÷ fondos propios y deuda neta ≥ 15 %; con fondos propios negativos por recompras no se exige); caja ≥ 50 % del beneficio o lo que falta se va en inversión; deuda e intereses sin alarma. Sin cíclicas, eléctricas ni inmobiliarias | 48 |
+| `more` / `same` / `less` | Ventas > +2 % y margen que sube, se mantiene o baja | 99 / 44 / 59 |
+| `steady` / `worse` | Ventas que no crecen y margen que aguanta o baja | 15 / 11 |
+
 ## 15. Análisis de las cuentas (`src/utils/statementAnalysis.ts`)
 
 Reglas fijas, sin IA: la misma empresa con las mismas cuentas da siempre el mismo análisis. El motor devuelve códigos y cifras; las frases están en `src/components/financials/analysisText.ts`.

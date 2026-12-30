@@ -16,6 +16,7 @@ import { sparkQuotes, type SparkQuote } from "./spark";
 import { latest13F } from "./sec/superinvestors13f";
 import { SUPERINVESTORS } from "../data/superinvestors";
 import { classificationOf } from "../data/tickerClassification";
+import { businessProfile } from "../utils/businessProfile";
 import { gicsSector } from "../utils/scoreMetrics";
 import { DIP_BASE_VERSION, computeDipBase, scoreDip, liveStats, type ChartInput, type DipBase, type DipRow } from "./dipCore";
 import { SEC_UNIVERSE } from "./sec/universe";
@@ -63,6 +64,7 @@ export async function buildDipBase(db: D1Database, ticker: string): Promise<{ ba
         const cls = classOf(t);
         base = computeDipBase({ ticker: t, name: sec.name, sector: gicsSector(cls?.sector), subsector: cls?.subsector ?? null, quarterly: sec.quarterly, annual: sec.annual, chart });
         if (!base) error = "insufficient_data";
+        else base.profile = businessProfile(t, { annualAll: sec.annual, quarterlyAll: sec.quarterly });
       }
     }
   } catch (e: any) {

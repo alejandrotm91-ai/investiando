@@ -7,6 +7,7 @@
 // expectativas, y resta el riesgo de que sea una trampa: cuántas señales tiene de las que, en el histórico,
 // precedieron a desplomes del beneficio. Pesos, umbrales y validación: AGENTS.md §14.
 
+import type { Profile } from "../utils/businessProfile";
 import { comparableQuarters } from "../utils/perimeter";
 import { adjustForSplits, spinDivisor, type Split } from "./sec/merge";
 
@@ -15,7 +16,7 @@ const num = (v: any): number | undefined => (typeof v === "number" && Number.isF
 const r2 = (v: number | undefined | null, k = 2): number | null => (v === undefined || v === null || !Number.isFinite(v) ? null : Number(v.toFixed(k)));
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 
-export const DIP_BASE_VERSION = 4;
+export const DIP_BASE_VERSION = 5;
 export const HISTORY_MONTHS = 120;
 
 export type Series = (number | null)[];
@@ -69,6 +70,7 @@ export interface DipBase {
   epsQ: { d: string; eps: number }[]; // últimos 8 trimestres
   q: { label: string | null; end: string | null; filed: string | null };
   priceAt: number | null; // último cierre usado (para detectar un split posterior al cálculo)
+  profile?: Profile | null; // grupo según el análisis de sus cuentas (lo pone dipFinder.ts)
 }
 
 export interface ChartInput {
@@ -446,6 +448,7 @@ export interface DipRow {
   epsQ: { d: string; eps: number }[];
   q: DipBase["q"];
   fin: boolean;
+  profile?: Profile | null;
 }
 
 const addMonths = (ym: string, k: number) => {
@@ -611,5 +614,6 @@ export function scoreDip(
     epsQ: base.epsQ,
     q: base.q,
     fin: base.fin,
+    ...(base.v >= 5 ? { profile: base.profile ?? null } : {}), // sin el campo: base anterior a los perfiles
   };
 }

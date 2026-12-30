@@ -504,3 +504,44 @@ html.dark .fa-sig[data-tone="watch"] .fa-tone { color: #fbbf24; }
   .kp-axis button { flex: 1; padding: 0 6px; }
   .kp-group > ul > li { grid-template-columns: minmax(0, 1fr) 48px 62px 66px; gap: 0 8px; }
 }
+
+/* Dip Finder: empresas según sus cuentas (components/dip/ProfilePicker.tsx) */
+.pf-tabs { display: flex; margin-bottom: 12px; width: max-content; max-width: 100%; }
+.pf-tabs button { padding: 0 14px; }
+.pf { margin-bottom: 14px; font-family: "Inter", sans-serif; color: var(--m-ink); }
+.pf-wait { font-size: 12.5px; color: var(--m-soft); }
+.pf-wait { margin-top: 8px; }
+.pf-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.pf .pf-card { display: grid; grid-template-columns: minmax(0, 1fr); align-content: start; gap: 1px; padding: 10px 12px 9px; border: 1px solid var(--m-line); border-radius: 12px; background: none; text-align: left; cursor: pointer; transition: transform 140ms var(--m-press), border-color 140ms ease, background-color 140ms ease; }
+.pf .pf-card:active { transform: scale(0.98); }
+.pf .pf-card:disabled { opacity: 0.45; cursor: default; transform: none; }
+.pf .pf-card[aria-pressed="true"] { border-color: var(--m-accent); background: color-mix(in srgb, var(--m-accent) 8%, transparent); box-shadow: inset 0 0 0 1px var(--m-accent); }
+@media (hover: hover) and (pointer: fine) { .pf .pf-card:not(:disabled):not([aria-pressed="true"]):hover { border-color: var(--m-soft); } }
+.pf .pf-card:focus-visible, .pf-link:focus-visible { outline: 2px solid var(--m-accent); outline-offset: 2px; }
+.pf-name { font-size: 13.5px; font-weight: 620; letter-spacing: -0.01em; line-height: 1.3; color: var(--m-ink); }
+.pf-sub { font-size: 12px; line-height: 1.35; color: var(--m-soft); }
+.pf-n { display: flex; align-items: baseline; gap: 8px; margin-top: 5px; font-variant-numeric: tabular-nums; }
+.pf-n b { font-size: 17px; font-weight: 650; line-height: 1.1; color: var(--m-ink); }
+.pf-n em { font-style: normal; font-size: 12px; font-weight: 600; color: var(--m-up); }
+.pf-info { margin-top: 12px; }
+.pf-info > p { max-width: 78ch; font-size: 13.5px; line-height: 1.5; color: var(--m-ink); text-wrap: pretty; }
+.pf-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin-top: 10px; font-size: 12.5px; color: var(--m-soft); }
+.pf-seg { display: inline-flex; font-variant-numeric: tabular-nums; }
+.pf-seg button { padding: 0 12px; }
+.pf-seg button:disabled { opacity: 0.45; }
+.pf-link { font-size: 12.5px; font-weight: 600; color: var(--m-accent); cursor: pointer; }
+.pf-line { max-width: 90ch; font-size: 13px; line-height: 1.5; color: var(--m-ink); }
+.pf-line b { font-weight: 650; }
+@media (max-width: 1099px) { .pf-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 767px) {
+  .pf .pf-grid { display: flex; gap: 8px; margin-inline: -14px; padding-inline: 14px; }
+  .pf .pf-card { flex: 0 0 176px; }
+  .pf-seg, .pf-tabs { width: 100%; }
+  .pf-seg button { flex: 1; min-height: 40px; font-size: 14px; }
+  .pf-tabs button { flex: 1 1 auto; min-height: 40px; padding: 0 6px; font-size: 13px; font-weight: 600; white-space: nowrap; }
+}
+@media (max-width: 767px) {
+  html:not(.light) :is(.pf-seg, .pf-tabs) { gap: 1px; padding: 3px; border-radius: 11px; background: var(--m-fill); }
+  html:not(.light) :is(.pf-seg, .pf-tabs) button { border-radius: 8px; color: var(--m-soft); }
+  html:not(.light) :is(.pf-seg, .pf-tabs) button[aria-pressed="true"] { background: color-mix(in srgb, var(--m-ink) 15%, transparent); color: var(--m-ink); }
+}

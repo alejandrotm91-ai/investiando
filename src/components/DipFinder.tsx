@@ -8,6 +8,9 @@ import { usePhone } from "../lib/useMediaQuery";
 import Sheet from "./mobile/Sheet";
 import DipScoreWhy, { DIP_PARTS, SIGNALS, dipColor } from "./DipScoreWhy";
 import { SortSelect, StockRow } from "./mobile/Lists";
+import type { Profile, ProfileId } from "../utils/businessProfile";
+import ProfilePicker from "./dip/ProfilePicker";
+import { PROFILES, profileOf, profileSentence } from "./dip/profileText";
 
 // Dip Finder (Stock Explorer): acciones del S&P 500 que cotizan por debajo de su propia valoración
 // habitual sin que el negocio se haya roto. Datos: GET /api/dipfinder (src/worker/dipFinder.ts, cálculo en
@@ -47,6 +50,8 @@ interface Row {
   extra?: boolean;
   priceStale?: boolean;
   rank?: number | null;
+  /** Grupo según el análisis de sus cuentas; null si la base es anterior o no hay cifras comparables. */
+  profile?: Profile | null;
 }
 interface Resp { asOf: string; universe: number | null; analyzed: number; rows: Row[]; pending: string[]; missing: string[]; sectorMed3m: Record<string, number> }
 
@@ -58,6 +63,7 @@ interface Props {
 
 const SEL_KEY = "investiando_dip_selection";
 const EXTRA_KEY = "investiando_dip_extras";
+const PROFILE_KEY = "investiando_dip_profile";
 const load = (k: string): string[] | null => {
   try {
     const v = JSON.parse(localStorage.getItem(k) || "null");
@@ -273,12 +279,16 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
   const es = language === "ES";
   const T = TEXT[language];
   const light = theme === "light";
+  const phone = usePhone();
   const [data, setData] = useState<Resp | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [extras, setExtras] = useState<string[]>(() => load(EXTRA_KEY) ?? []);
   const [sel, setSel] = useState<string[] | null>(() => load(SEL_KEY));
-  const [onlyDips, setOnlyDips] = useState(true);
+  // Perfil elegido: filtra la tabla y, mientras no se toque la selección a mano (linked), decide lo que se ve en el mapa
+  const [profile, setProfile] = useState<ProfileId | null>(() => (profileOf(load(PROFILE_KEY)?.[0] ?? "")?.id ?? null));
+  const [linked, setLinked] = useState(true);
+  const [onlyDips, setOnlyDips] = useState(() => !profileOf(load(PROFILE_KEY)?.[0] ?? ""));
   const [noTraps, setNoTraps] = useState(false);
   const [sector, setSector] = useState("");
   const [sortKey, setSortKey] = useState<SortKey>("score");
@@ -305,7 +315,6 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
   const [howOpen, setHowOpen] = useState(false);
   const [addInput, setAddInput] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
-  const phone = usePhone();
   // Posiciones de cada ETF temático por peso (null mientras carga, [] si no hay datos)
   const [etfLists, setEtfLists] = useState<Record<string, string[] | null>>({});
 
@@ -373,10 +382,49 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
 
   // Selección por defecto: las 8 con mejor Dip Score entre las que están en dip
   const defaultSel = useMemo(() => universeRows.filter((r) => r.isDip).sort((a, b) => b.score - a.score).slice(0, 8).map((r) => r.t), [universeRows]);
-  const selection = (sel ?? defaultSel).filter((t) => byT.has(t));
+  const profiles = useMemo(() => {
+    const counts = new Map<ProfileId, { all: number; dips: number }>();
+    for (const r of universeRows) {
+      if (!r.profile) continue;
+      const c = counts.get(r.profile.id) ?? { all: 0, dips: 0 };
+      counts.set(r.profile.id, { all: c.all + 1, dips: c.dips + (r.isDip ? 1 : 0) });
+    }
+    return counts;
+  }, [universeRows]);
+  // Bases calculadas antes de que existieran los perfiles (profile sin definir); null = sin cifras comparables
+  const waiting = universeRows.filter((r) => r.profile === undefined).length;
+  const profileSel = useMemo(() => {
+    if (!profile) return [];
+    const list = universeRows.filter((r) => r.profile?.id === profile && (!onlyDips || r.isDip));
+    return list.sort((a, b) => (onlyDips ? b.score - a.score : (a.rank ?? 9999) - (b.rank ?? 9999))).slice(0, phone ? 15 : 30).map((r) => r.t);
+  }, [universeRows, profile, onlyDips, phone]);
+  const [tab, setTab] = useState<"accounts" | "etf" | "sectors">("accounts");
+  const view = tab === "accounts" && !profiles.size ? "etf" : tab;
+  const follows = !!profile && linked;
+  const selection = follows ? profileSel : (sel ?? defaultSel).filter((t) => byT.has(t));
   const setSelection = (next: string[]) => {
     setSel(next);
     save(SEL_KEY, next);
+    setLinked(false);
+    save(PROFILE_KEY, []);
+  };
+  const leaveProfile = () => {
+    if (!profile) return;
+    setProfile(null);
+    setOnlyDips(true);
+    save(PROFILE_KEY, []);
+  };
+  const pickProfile = (id: ProfileId | null) => {
+    if (!id || (id === profile && linked)) return leaveProfile();
+    if (id !== profile) setOnlyDips(false);
+    setProfile(id);
+    setLinked(true);
+    setLimit(30);
+    save(PROFILE_KEY, [id]);
+  };
+  const pickGroup = (t: string[]) => {
+    leaveProfile();
+    setSelection(t);
   };
   const toggle = (t: string) => setSelection(selection.includes(t) ? selection.filter((x) => x !== t) : [...selection, t]);
 
@@ -407,6 +455,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
       if (onlyDips && !r.isDip) return false;
       if (noTraps && r.flags.length > 1) return false;
       if (sector && r.sector !== sector) return false;
+      if (profile && r.profile?.id !== profile) return false;
       if (qq && !r.t.toLowerCase().includes(qq) && !(r.name || "").toLowerCase().includes(qq)) return false;
       return true;
     });
@@ -416,7 +465,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
       : sortKey === "gap" ? (r.histG !== null && r.impliedG !== null ? r.histG - r.impliedG : -9)
       : -(r.live.dd52 ?? 0);
     return list.sort((a, b) => key(b) - key(a));
-  }, [universeRows, onlyDips, noTraps, sector, q, sortKey]);
+  }, [universeRows, onlyDips, noTraps, sector, profile, q, sortKey]);
   const picked = phone && expanded ? filtered.find((r) => r.t === expanded) ?? null : null;
 
   const extraRows = useMemo(() => rows.filter((r) => r.extra), [rows]);
@@ -524,6 +573,8 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
     );
     const f = r.f as Record<string, number | undefined>;
     return (
+      <>
+      {r.profile && <p className="pf-line mb-3"><b>{profileOf(r.profile.id)?.name[es ? 0 : 1]}.</b> {profileSentence(r.profile, es)}</p>}
       <div className="grid sm:grid-cols-3 gap-x-6 gap-y-1 text-xs">
         <div className="space-y-1">
           <div className="text-[10px] font-black uppercase tracking-wider text-theme-text-muted mb-1">{es ? "Múltiplos (actual / mediana 5a · percentil)" : "Multiples (now / 5-yr median · percentile)"}</div>
@@ -552,6 +603,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
           <div className="flex justify-between"><span className="text-theme-text-muted">{es ? "3M frente a su sector" : "3M vs. its sector"}</span><span className="font-mono" style={{ color: tone(r.relSector3m) }}>{pct(r.relSector3m, 1)}</span></div>
         </div>
       </div>
+      </>
     );
   };
 
@@ -576,6 +628,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
                   ["Salud del negocio · 35 %", "El mismo score de salud que ves en el resto de la app: calidad, estabilidad y crecimiento comparados con las empresas de su sector, con el freno por deuda."],
                   ["Expectativas · 20 %", "DCF inverso: qué crecimiento anual descuenta el precio (10 años, descuento del 9 %, 2,5 % a perpetuidad) sobre el flujo libre menos la remuneración en acciones, frente al que ha tenido la empresa. Si el margen está muy por encima de lo normal, se parte de un beneficio rebajado."],
                   ["Riesgo de trampa · resta hasta 45", "Ocho señales: ventas cayendo, beneficio cayendo, beneficio en máximos, PER menor que 9, caída sin freno, negocio cíclico, poca caja y descuento extremo. Una resta 8 puntos; dos, 20; tres, 35; cuatro o más, 45."],
+                  ["Grupos según sus cuentas", "Cada empresa está en uno solo, con las mismas reglas que el titular de Finanzas: si vende más que hace un año y si se queda con más, lo mismo o menos de cada venta. El grupo describe el negocio, no el precio, y no cambia el Dip Score."],
                   ["Cómo se ha comprobado", "Con las empresas que estaban en el S&P 500 en cada trimestre de 2019 a 2025, usando solo lo que se sabía entonces. En los dips con nota menor que 35, el beneficio operativo se hundió más de un 30 % al año siguiente en 41 de cada 100; con 65 o más, en 19. La nota separa los dips sanos de los frágiles; no predice cuál subirá más."],
                 ]
               : [
@@ -584,6 +637,7 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
                   ["Business health · 35%", "The same health score you see across the app: quality, stability and growth compared with companies in its sector, with the debt brake."],
                   ["Expectations · 20%", "Reverse DCF: the annual growth the price implies (10 years, 9% discount rate, 2.5% terminal) on free cash flow minus stock comp, versus the company's track record. If margins are far above normal, it starts from reduced earnings."],
                   ["Trap risk · subtracts up to 45", "Eight signals: falling sales, falling earnings, peak earnings, P/E under 9, still falling, cyclical business, low cash conversion and extreme discount. One subtracts 8 points; two, 20; three, 35; four or more, 45."],
+                  ["Groups by their accounts", "Each company is in just one, using the same rules as the headline in Financials: whether it sells more than a year ago and whether it keeps more, the same or less of each sale. The group describes the business, not the price, and doesn't change the Dip Score."],
                   ["How it was tested", "With the companies in the S&P 500 at each quarter from 2019 to 2025, using only what was known then. In dips scoring under 35, operating income fell more than 30% the following year in 41 out of 100; at 65 or more, in 19. The score separates healthy dips from fragile ones; it doesn't predict which will rise most."],
                 ]
             ).map(([h, b]) => (
@@ -653,12 +707,22 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
                     <Plus size={13} /> <span className="max-md:sr-only">{T.add}</span>
                   </button>
                 </form>
-                <button type="button" onClick={() => setSelection([])} className="px-3 py-1.5 rounded-xl text-xs font-bold border border-theme-border text-theme-text-muted hover:text-theme-text-bright cursor-pointer">
+                <button type="button" onClick={() => pickGroup([])} className="px-3 py-1.5 rounded-xl text-xs font-bold border border-theme-border text-theme-text-muted hover:text-theme-text-bright cursor-pointer">
                   {T.clear}
                 </button>
               </div>
             </div>
-            <GroupPicker
+            <div data-toggle className="pf-tabs" role="group" aria-label={es ? "Grupos de empresas" : "Company groups"}>
+              {([...(profiles.size ? ["accounts"] : []), "etf", "sectors"] as const).map((k) => (
+                <button key={k} type="button" aria-pressed={view === k} onClick={() => setTab(k as typeof tab)}>
+                  {k === "accounts" ? (es ? "Según sus cuentas" : "By their accounts") : k === "etf" ? (es ? "Destacados y ETF" : "Featured & ETFs") : es ? "Sectores" : "Sectors"}
+                </button>
+              ))}
+            </div>
+            {view === "accounts" ? (
+              <ProfilePicker es={es} counts={profiles} waiting={waiting} active={profile} onlyDips={onlyDips} onOnlyDips={setOnlyDips} shown={follows ? profileSel.length : null} noData={noXData.length} onPick={pickProfile} />
+            ) : <GroupPicker
+              view={view}
               es={es}
               light={light}
               selection={selection}
@@ -667,9 +731,9 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
               mag7Dips={groups.mag7Dips}
               etfs={groups.etfGroups}
               sectors={groups.sectorGroups}
-              onPick={setSelection}
-            />
-            {selection.length > 0 && (
+              onPick={pickGroup}
+            />}
+            {selection.length > 0 && !follows && (
               <div className="m-hscroll flex flex-wrap gap-1.5 mb-3">
                 {selection.map((t) => (
                   <span key={t} className="inline-flex items-center gap-1 pl-2 pr-1 py-0.5 rounded-lg bg-theme-input border border-theme-border text-[11px] font-bold text-theme-text-bright">
@@ -727,6 +791,12 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
                 </label>
               </div>
               <div className="flex flex-wrap items-center gap-2">
+                {profiles.size > 0 && (
+                  <select value={profile ?? ""} onChange={(e) => pickProfile((e.target.value || null) as ProfileId | null)} className="bg-theme-input border border-theme-border rounded-xl px-2.5 py-1.5 text-xs text-theme-text-bright outline-none cursor-pointer" aria-label={es ? "Perfil según sus cuentas" : "Profile by its accounts"}>
+                    <option value="">{es ? "Todos los perfiles" : "All profiles"}</option>
+                    {PROFILES.filter((p) => profiles.get(p.id)).map((p) => <option key={p.id} value={p.id}>{p.name[es ? 0 : 1]}</option>)}
+                  </select>
+                )}
                 <select value={sector} onChange={(e) => setSector(e.target.value)} className="bg-theme-input border border-theme-border rounded-xl px-2.5 py-1.5 text-xs text-theme-text-bright outline-none cursor-pointer">
                   <option value="">{T.allSectors}</option>
                   {sectors.map((s) => (
@@ -953,10 +1023,11 @@ export default function DipFinder({ language, theme, onOpenTicker }: Props) {
   );
 }
 
-// Selector de grupos del mapa. Una fila de destacados (Top 8 en dip, MAG 7 y ETF temáticos) y, debajo, los 11
+// Selector de grupos del mapa, según la pestaña: destacados (Top 8 en dip, MAG 7 y ETF temáticos) o los 11
 // sectores como chips con icono de su color; cada chip lleva cuántas de sus 15 mayores están en dip.
 // El grupo activo es el que coincide exactamente con la selección actual (aria-pressed).
 function GroupPicker({
+  view,
   es,
   light,
   selection,
@@ -967,6 +1038,7 @@ function GroupPicker({
   sectors,
   onPick,
 }: {
+  view: "etf" | "sectors";
   es: boolean;
   light: boolean;
   selection: string[];
@@ -978,8 +1050,6 @@ function GroupPicker({
   onPick: (t: string[]) => void;
 }) {
   const emerald = light ? "#047857" : "#34d399";
-  const panelBg = light ? "#f7f5ef" : "rgba(148,163,184,0.05)";
-  const panelBorder = light ? "#e7e3d8" : "rgba(148,163,184,0.14)";
   const chipBg = light ? "#ffffff" : "rgba(15,23,42,0.55)";
   const chipBorder = light ? "#e2ddd0" : "rgba(148,163,184,0.18)";
   const press = "transition-[background-color,border-color,color,transform] duration-150 ease-out active:scale-[0.97] cursor-pointer";
@@ -1000,10 +1070,8 @@ function GroupPicker({
   ];
 
   return (
-    <section id="dip-groups" className="mb-4 rounded-2xl p-2.5 sm:p-3" style={{ background: panelBg, border: `1px solid ${panelBorder}` }} aria-label={es ? "Grupos" : "Groups"}>
-      <div className="flex flex-col gap-2.5">
-        <div>
-          <div className="mb-1.5 px-0.5 text-[10px] font-bold uppercase tracking-[0.12em] text-theme-text-muted">{es ? "Destacados y ETF temáticos" : "Featured & thematic ETFs"}</div>
+    <section id="dip-groups" className="mb-4" aria-label={es ? "Grupos" : "Groups"}>
+        {view === "etf" && <div>
           <div className="m-hscroll grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-1.5">
           {featured.map((g) => {
             const on = g.tickers.length > 0 && sameSet(selection, g.tickers);
@@ -1048,18 +1116,9 @@ function GroupPicker({
             );
           })}
           </div>
-        </div>
+        </div>}
 
-        <div className="h-px" style={{ background: panelBorder }} />
-
-        <div className="min-w-0 flex-1">
-          <div className="flex items-baseline justify-between gap-2 mb-1.5 px-0.5">
-            <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-theme-text-muted">{es ? "Top 15 por sector" : "Top 15 by sector"}</span>
-            <span className="text-[10px] text-theme-text-muted inline-flex items-center gap-1">
-              <span className="inline-block w-1.5 h-1.5 rounded-full" style={{ background: emerald }} />
-              {es ? "nº en dip" : "# in dip"}
-            </span>
-          </div>
+        {view === "sectors" && <div className="min-w-0">
           <div className="m-hscroll flex flex-wrap gap-1.5">
             {sectors.map((g) => {
               const on = sameSet(selection, g.tickers);
@@ -1095,8 +1154,11 @@ function GroupPicker({
               );
             })}
           </div>
-        </div>
-      </div>
+        </div>}
+        <p className="mt-2 text-xs text-theme-text-muted">
+          {view === "sectors" ? (es ? "Las 15 mayores de cada sector. " : "The 15 largest in each sector. ") : ""}
+          {es ? "El número es cuántas están en dip." : "The number is how many are in a dip."}
+        </p>
     </section>
   );
 }
