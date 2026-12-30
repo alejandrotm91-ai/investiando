@@ -605,6 +605,10 @@ Comprobación (carteras N-PORT de septiembre-octubre de 2026; valor ÷ precio co
 
 Los pesos son los del último N-PORT (1-3 meses de retraso). Si más de la mitad de la diferencia viene de una sola empresa, la pantalla lo dice y da la cifra sin ella (en VOO, NVIDIA).
 
+### 11.9 Valor intrínseco de la cartera (`src/utils/usePortfolioValue.ts`)
+
+`valor = valor de mercado de la cartera + Σ valor de mercado de la posición × (valor intrínseco ÷ precio − 1)`, en los tres escenarios. Cada acción lleva el valor de §11.7 y cada fondo el de §11.8. El efectivo y lo que no se puede valorar cuentan por lo que valen hoy; el préstamo del margen no se resta. Con menos del 30 % de la cartera valorada no hay cifra. Si más de la mitad de la diferencia viene de una sola posición, se dice y se da la cifra sin ella.
+
 ---
 
 ## 12. Modelo Bogle de 3 motores (`src/utils/bogleEngine.ts`)

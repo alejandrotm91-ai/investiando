@@ -1,21 +1,25 @@
 // Valor intrínseco (media de varios métodos) y los tres estados. Lo usan Stock Explorer → Valoración (un valor) y la pestaña Análisis de
 // la cartera (con selector de acción). El cálculo está en utils/intrinsicValue.ts y
 // utils/threeStatementModel.ts (AGENTS.md §11).
-import { useEffect, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { Search } from "lucide-react";
 import { fetchEtf, isFundPosition } from "../utils/etf";
 import { getFinancials, getStock, getValuation } from "../utils/financialsCache";
 import { intrinsicValue, type EngineCustom } from "../utils/intrinsicValue";
 import { useScoreBenchmarks } from "../utils/useScoreBenchmarks";
 import { type DcfScenarioId, type ModelDrivers } from "../utils/threeStatementModel";
+import type { Position } from "../types";
 import { CompanyLogo } from "./HoldingsTable";
 import DcfValue from "./dcf/DcfValue";
 import FundValue from "./dcf/FundValue";
+import PortfolioValue from "./dcf/PortfolioValue";
 import Statements from "./dcf/Statements";
 import { scenarioName } from "./dcf/dcfText";
 
 interface Props {
   portfolioTickers?: string[];
+  /** La cartera entera: encima de la fila de acciones va su valor intrínseco (Análisis) */
+  positions?: Position[];
   initialTicker?: string;
   language?: "EN" | "ES";
   theme?: "dark" | "light";
@@ -23,7 +27,7 @@ interface Props {
   onSelectTicker?: (t: string) => void;
 }
 
-export default function ThreeStatementModel({ portfolioTickers = [], initialTicker = "NVDA", language = "ES", onSelectTicker }: Props) {
+export default function ThreeStatementModel({ portfolioTickers = [], positions, initialTicker = "NVDA", language = "ES", onSelectTicker }: Props) {
   const es = language === "ES";
   const [ticker, setTicker] = useState(initialTicker);
   // Sigue al ticker que llega de fuera (Stock Explorer o Análisis)
@@ -76,11 +80,19 @@ export default function ThreeStatementModel({ portfolioTickers = [], initialTick
     const t = query.trim().toUpperCase();
     if (t) { setTicker(t); setQuery(""); }
   };
+  // Desde el desglose de la cartera: se abre esa acción y la página baja hasta ella
+  const stockRef = useRef<HTMLDivElement>(null);
+  const pickFromPortfolio = (t: string) => {
+    setTicker(t);
+    stockRef.current?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  };
   const several = portfolioTickers.length > 1 || (portfolioTickers.length === 1 && portfolioTickers[0] !== initialTicker);
   const chips = several && !portfolioTickers.includes(ticker) ? [ticker, ...portfolioTickers] : portfolioTickers;
 
   return (
     <div className="dv" id="dcf-model">
+      {positions && <PortfolioValue positions={positions} onSelect={pickFromPortfolio} es={es} />}
+      <div ref={stockRef} className="dv-stock-start" />
       {several && (
         <div className="dv-pick">
           <div className="dv-chips">

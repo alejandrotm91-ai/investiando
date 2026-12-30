@@ -153,7 +153,7 @@ export default function BogleAnalysisDashboard({
           </h2>
           <p className="text-xs sm:text-sm text-slate-400 max-w-2xl">
             {viewMode === "three-statement"
-              ? language === "EN" ? "What each share is worth, what you would earn a year if you bought it today, and where those figures come from." : "Cuánto vale cada acción, cuánto ganarías al año comprándola hoy y de dónde salen esas cifras."
+              ? language === "EN" ? "What the portfolio and each of its shares are worth, what you would earn a year buying today, and where those figures come from." : "Cuánto valen la cartera y cada una de sus acciones, cuánto ganarías al año comprándolas hoy y de dónde salen esas cifras."
               : language === "EN"
               ? "Decompose long-term expected returns into earnings growth (per share, buybacks included), dividend yield and the change in P/E. Total return is the IRR of the investment."
               : "Descompone el retorno esperado a largo plazo en crecimiento del beneficio (por acción, con las recompras incluidas), rentabilidad por dividendo y cambio del PER. El retorno total es la TIR de la inversión."}
@@ -192,6 +192,7 @@ export default function BogleAnalysisDashboard({
       {viewMode === "three-statement" && (
         <ThreeStatementModel
           portfolioTickers={portfolio.positions.filter(p => !p.isCash).map(p => p.ticker)}
+          positions={portfolio.positions}
           initialTicker={selectedTicker}
           language={language}
           theme={theme}

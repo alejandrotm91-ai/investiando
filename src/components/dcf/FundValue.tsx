@@ -31,7 +31,7 @@ const BLOCK: Record<FundBlock, [string, string, string, string]> = {
   too_spread: ["{t} está demasiado repartido", "Ninguna de sus empresas pesa lo bastante para mover su valor. Habría que valorar cientos, y cada una cambiaría el resultado unos céntimos.", "{t} is too spread out", "None of its companies weighs enough to move its value. Hundreds would need valuing, and each would change the result by cents."],
   uncovered: ["No hay valor para bastante parte de {t}", "Las empresas que más pesan no se pueden valorar o suman muy poco del fondo. La cifra saldría casi igual al precio y no diría nada.", "Too little of {t} can be valued", "The companies with the most weight can't be valued, or add up to too little of the fund. The figure would come out almost equal to the price and tell you nothing."],
 };
-const SKIP: Record<CompanySkip, [string, string]> = {
+export const COMPANY_SKIP: Record<CompanySkip, [string, string]> = {
   unknown: ["no cotiza en EE. UU. o no es una acción", "not listed in the US, or not a stock"],
   foreign: ["da sus cuentas en otra moneda", "reports in another currency"],
   no_data: ["sin estados financieros", "no financial statements"],
@@ -137,7 +137,7 @@ export default function FundValue({ ticker, price, scenario, onScenario, peersVe
               )}
               {out.length > 0 && (
                 <ul className="dv-outs">
-                  {out.map((r) => <li key={r.ticker ?? r.name}><b>{r.ticker ?? r.name}</b> {n1(r.pct)} · {SKIP[r.skip!][es ? 0 : 1]}</li>)}
+                  {out.map((r) => <li key={r.ticker ?? r.name}><b>{r.ticker ?? r.name}</b> {n1(r.pct)} · {COMPANY_SKIP[r.skip!][es ? 0 : 1]}</li>)}
                 </ul>
               )}
             </div>

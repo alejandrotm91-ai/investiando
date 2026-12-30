@@ -125,6 +125,19 @@ html.dark .dv-scen button[aria-pressed="true"] { background: #2a344b; }
 .dv-fund-wait .dv-track { display: block; height: 6px; margin-top: 10px; }
 .dv-fund-wait .dv-track i { height: auto; border-radius: 3px; background: var(--m-accent); animation: none; }
 
+/* ---------- valor de toda la cartera (PortfolioValue.tsx) ---------- */
+.dv-port { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; margin-bottom: 20px; }
+.dv-card.dv-port .dv-big { font-size: clamp(36px, 10vw, 46px); }
+.dv-card.dv-port .dv-say { margin-top: 10px; font-size: 15.5px; }
+.dv-port-wait p[role] { margin-top: 6px; font-size: 15.5px; }
+.dv-port-wait .dv-track { display: block; height: 6px; margin-top: 14px; }
+.dv-port-wait .dv-track i { border-radius: 3px; background: var(--m-accent); }
+.dv-port-more { justify-self: start; position: relative; display: inline-flex; align-items: center; gap: 6px; font-size: 14px; font-weight: 600; color: var(--m-ink); }
+.dv-port-more::after { content: ""; position: absolute; inset: -12px -10px; }
+.dv-port-more svg { color: var(--m-soft); transition: transform 160ms var(--m-press); }
+.dv-port-more[aria-expanded="true"] svg { transform: rotate(180deg); }
+.dv-stock-start { scroll-margin-top: 130px; }
+
 /* ---------- motores de retorno (src/components/bogle/) ---------- */
 .dv-return .dv-scen { margin-top: 20px; }
 .dv-card.dv-return .dv-big { margin-top: 0; font-size: clamp(36px, 10vw, 44px); }
@@ -308,6 +321,8 @@ html .dv .dv-st-card td[data-neg] { color: var(--m-down) !important; }
   /* Fija dentro de su columna: el <aside> la contiene y no baja sobre los desplegables */
   .dv-side { position: sticky; top: calc(var(--dk-top) + 62px); }
   .dv-page { gap: 20px; }
+  .dv-port { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px 40px; align-items: center; }
+  .dv-port > :is(.dv-port-wait, .dv-port-more, .dv-port-rows) { grid-column: 1 / -1; }
 }
 /* El valor y los métodos, uno al lado del otro: los botones quedan a la vista sin bajar */
 @media (min-width: 1360px) {
