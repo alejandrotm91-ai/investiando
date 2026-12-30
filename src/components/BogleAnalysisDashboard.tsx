@@ -12,6 +12,8 @@ import ReturnCard from "./bogle/ReturnCard";
 
 interface BogleAnalysisDashboardProps {
   portfolio?: PortfolioData;
+  /** De quién es la cartera, si no es la del usuario (superinversores) */
+  owner?: string;
   language?: "EN" | "ES";
   theme?: "dark" | "light";
 }
@@ -20,6 +22,7 @@ interface BogleAnalysisDashboardProps {
 /* Pestaña Analysis: valor intrínseco de cada acción (ThreeStatementModel, con sus motores de retorno) y, aquí, los motores de toda la cartera. */
 export default function BogleAnalysisDashboard({
   portfolio: portfolioProp,
+  owner,
   language = "ES",
   theme = "dark"
 }: BogleAnalysisDashboardProps) {
@@ -149,7 +152,7 @@ export default function BogleAnalysisDashboard({
           <h2 className="text-xl sm:text-2xl font-display font-extrabold text-white tracking-wide flex items-center gap-3">
             {viewMode === "three-statement"
               ? language === "EN" ? "Intrinsic value and 3 statements" : "Valor intrínseco y los 3 estados"
-              : language === "EN" ? "Your portfolio's engines of return" : "Motores de retorno de tu cartera"}
+              : language === "EN" ? `${owner ? `${owner}'s portfolio:` : "Your portfolio's"} engines of return` : `Motores de retorno de ${owner ? `la cartera de ${owner}` : "tu cartera"}`}
           </h2>
           <p className="text-xs sm:text-sm text-slate-400 max-w-2xl">
             {viewMode === "three-statement"
@@ -209,14 +212,14 @@ export default function BogleAnalysisDashboard({
             <div className="dv">
               <ReturnCard
                 es={es}
-                title={es ? "Rentabilidad anual de tu cartera · a 5 años" : "Yearly return of your portfolio · over 5 years"}
+                title={es ? `Rentabilidad anual de ${owner ? "la" : "tu"} cartera · a 5 años` : `Yearly return of ${owner ? "the" : "your"} portfolio · over 5 years`}
                 totals={{ bear: portfolioRollup.weightedScenarios.bear.totalReturn, base: portfolioRollup.weightedScenarios.base.totalReturn, bull: portfolioRollup.weightedScenarios.bull.totalReturn }}
                 scenario={activeScenario}
                 onScenario={setActiveScenario}
                 engines={[
                   {
                     name: es ? "Beneficio" : "Earnings", value: portfolioRollup.weightedE1,
-                    info: (es ? "Cuánto crece al año el beneficio por acción de tus empresas, según su peso." : "How much your companies' earnings per share grow each year, by weight.") + (portfolioRollup.hasCappedHoldings ? (es ? " Los crecimientos en ámbar de la tabla se recortaron por ser difíciles de mantener." : " Growth rates in amber in the table were trimmed because they are hard to sustain.") : ""),
+                    info: (es ? `Cuánto crece al año el beneficio por acción de ${owner ? "sus" : "tus"} empresas, según su peso.` : `How much ${owner ? "its" : "your"} companies' earnings per share grow each year, by weight.`) + (portfolioRollup.hasCappedHoldings ? (es ? " Los crecimientos en ámbar de la tabla se recortaron por ser difíciles de mantener." : " Growth rates in amber in the table were trimmed because they are hard to sustain.") : ""),
                   },
                   { name: es ? "Dividendo" : "Dividend", value: portfolioRollup.weightedE2, digits: portfolioRollup.weightedE2 < 1 ? 2 : 1, info: es ? "Lo que reparten cada año frente a su precio de hoy, según su peso." : "What they pay each year relative to today's price, by weight." },
                   { name: es ? "PER" : "P/E", value: portfolioRollup.weightedScenarios[activeScenario].e3, info: es ? `Lo que suma o resta que el PER de cada empresa se acerque al suyo de siempre. Hoy la media es ${portfolioRollup.weightedCurrentPe.toFixed(1)}× y la habitual, ${portfolioRollup.weightedAvgPe.toFixed(1)}×.` : `What it adds or takes away if each company's P/E moves towards its usual one. The average today is ${portfolioRollup.weightedCurrentPe.toFixed(1)}×, against a usual ${portfolioRollup.weightedAvgPe.toFixed(1)}×.` },
@@ -236,8 +239,8 @@ export default function BogleAnalysisDashboard({
                 </h3>
                 <p className="text-xs text-slate-400 mt-0.5">
                   {language === "EN" 
-                    ? `Individual contributions and fair value for every asset in your portfolio (${activeScenario} scenario). Each holding uses its own CAPM hurdle; amber growth rates were normalized.` 
-                    : `Contribuciones individuales y valor razonable para cada posición de tu portafolio (escenario ${activeScenario}). Cada posición usa su tasa exigida por CAPM; los crecimientos en ámbar se normalizaron.`}
+                    ? `Individual contributions and fair value for every asset in ${owner ? "the" : "your"} portfolio (${activeScenario} scenario). Each holding uses its own CAPM hurdle; amber growth rates were normalized.` 
+                    : `Contribuciones individuales y valor razonable para cada posición ${owner ? "de la cartera" : "de tu portafolio"} (escenario ${activeScenario}). Cada posición usa su tasa exigida por CAPM; los crecimientos en ámbar se normalizaron.`}
                 </p>
               </div>
             </div>

@@ -726,9 +726,9 @@ export default function App() {
     return { map, sold: si.sold, title };
   }, [selectedPortfolioId, superinvestorDataVersion, language]);
 
-  // Reset activeTab if superinvestor view is selected and current tab is not available
+  // Un superinversor solo tiene Resumen, Posiciones y Análisis: con otra pestaña abierta se vuelve a Resumen
   useEffect(() => {
-    if (selectedPortfolioId !== "user" && activeTab !== "summary" && activeTab !== "holdings") {
+    if (selectedPortfolioId !== "user" && !["summary", "holdings", "analysis"].includes(activeTab)) {
       setActiveTab("summary");
     }
   }, [selectedPortfolioId, activeTab]);
@@ -1678,6 +1678,8 @@ export default function App() {
                     {activeTab === "analysis" && (
                       <ProGate language={language} theme={theme} feature="portfolio" title={language === "EN" ? "Portfolio analysis: Bogle's 3 engines" : "Análisis de cartera: los 3 motores de Bogle"}>
                         <BogleAnalysisDashboard 
+                          key={selectedPortfolioId}
+                          owner={SUPERINVESTORS[selectedPortfolioId]?.name}
                           portfolio={displayPortfolioData || portfolioData} 
                           language={language}
                           theme={theme}
