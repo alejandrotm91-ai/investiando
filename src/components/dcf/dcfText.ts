@@ -16,7 +16,7 @@ export const big = (v: number | null | undefined) => {
   const a = Math.abs(v), s = v < 0 ? "−\u2060" : ""; // el signo no se separa de la cifra al partir la línea
   return a >= 1e12 ? `${s}$${(a / 1e12).toFixed(2)}T` : a >= 1e9 ? `${s}$${(a / 1e9).toFixed(1)}B` : a >= 1e6 ? `${s}$${(a / 1e6).toFixed(0)}M` : `${s}$${Math.round(a).toLocaleString("en-US")}`;
 };
-export const pc = (v: number | null | undefined, d = 1) => (isNum(v) ? `${v < 0 ? "−" : ""}${Math.abs(v).toFixed(d)}%` : "—");
+export const pc = (v: number | null | undefined, d = 1) => (isNum(v) ? `${v < 0 && Number(v.toFixed(d)) !== 0 ? "−" : ""}${Math.abs(v).toFixed(d)}%` : "—");
 
 export const scenarioName = (s: DcfScenarioId, es: boolean) =>
   ({ bear: es ? "Bajista" : "Bear", base: "Base", bull: es ? "Alcista" : "Bull", custom: es ? "Tuyo" : "Yours" })[s];

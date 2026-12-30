@@ -64,10 +64,9 @@ import {
 import { CompanyLogo, getTickerSector, getTickerSubsector, getSectorSpanish, getSectorColor, getTypeBadgeConfig, registerTickerProfiles } from "./HoldingsTable";
 import { CompanyFinancials } from "./CompanyFinancials";
 import ThreeStatementModel from "./ThreeStatementModel";
-import SegmentBreakdown from "./SegmentBreakdown";
+import CompanyKpis from "./kpis/CompanyKpis";
 import ValuationMultiples from "./ValuationMultiples";
 import EarningsPreviewCard from "./EarningsPreviewCard";
-import KpiPanel from "./KpiPanel";
 import EtfInside from "./EtfInside";
 import { CandleShape, toCandleRows, useChartMode } from "./Candles";
 import { ChartLine, ChartCandlestick } from "lucide-react";
@@ -2398,10 +2397,7 @@ export default function StockSearchExplorer({
           {/* 7b. KPIS: segmentos (capa 2 de la SEC) y KPIs operativos de los comunicados (Uber, Netflix…) */}
           {activeSubTab === "kpis" && (
             <ProGate language={language} theme={theme} feature="kpis" title={language === "EN" ? `Segments and KPIs of ${stockData.symbol}` : `Segmentos y KPIs de ${stockData.symbol}`}>
-              <div className="space-y-6">
-                <SegmentBreakdown ticker={stockData.symbol} language={language} theme={theme} />
-                <KpiPanel ticker={stockData.symbol} language={language} theme={theme} />
-              </div>
+              <CompanyKpis ticker={stockData.symbol} language={language} theme={theme} />
             </ProGate>
           )}
 

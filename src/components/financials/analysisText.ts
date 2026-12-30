@@ -6,7 +6,7 @@ type L2 = [string, string];
 const pick = (x: L2, es: boolean) => x[es ? 0 : 1];
 const isFin = (t: Template) => t === "bank" || t === "insurer" || t === "manager";
 /** Porcentaje con signo: sin decimales a partir de 100. */
-export const sg = (v: number) => `${v < 0 ? "−" : v > 0 ? "+" : ""}${Math.abs(v).toFixed(Math.abs(v) >= 100 ? 0 : 1)}%`;
+export const sg = (v: number) => `${Math.abs(v) < 0.05 ? "" : v < 0 ? "−" : "+"}${Math.abs(v).toFixed(Math.abs(v) >= 100 ? 0 : 1)}%`;
 const p0 = (v: number) => pc(v, Math.abs(v) >= 100 ? 0 : 1);
 /** De cada 100 $: 33, 4.5, 0.6. */
 export const cents = (v: number) => `${v < 0 ? "−" : ""}$${Math.abs(v).toFixed(Math.abs(v) >= 99.95 ? 0 : 1)}`;

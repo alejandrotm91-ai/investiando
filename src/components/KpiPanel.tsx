@@ -1,31 +1,13 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { BarChart, Bar, LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, LabelList } from "recharts";
-import { Activity, Info, ExternalLink, Loader2 } from "lucide-react";
+import { Info, ExternalLink, Loader2 } from "lucide-react";
+import type { KpiChart, KpiData, KpiMeta } from "../utils/businessAnalysis";
 
 // KPIs operativos de cada empresa (capa 5 de la SEC): viajes y reservas de Uber, suscriptores y
 // ARM de Netflix… Salen de los comunicados de resultados (8-K) leídos con Claude y validados con los
 // ingresos de la SEC. Datos: GET /api/sec/kpis/:ticker (src/worker/sec/kpis.ts).
 
-interface KpiMeta { key: string; en: string; es: string; unit: "M" | "$M" | "$" | "%" | "share" | "n" | "GWh" | "d" | "kbd" | "mmcfd"; kind: "flow" | "stock" | "avg" }
-interface KpiChart {
-  id: string; en: string; es: string; type: "bar" | "stack" | "line"; keys: string[];
-  derived?: "per_user_month" | "take_rate" | "margins" | "guidance";
-  series?: { key: string; en: string; es: string; rev: string; cost: string }[];
-  total?: string; // KPI con la suma de las líneas (para comparar si el periodo anterior no las trae)
-  newLines?: boolean; // una línea que falta antes es un producto que aún no existía (= 0)
-}
-interface KpiPoint { date: string; values: Record<string, number>; confirmed: Record<string, boolean> }
-interface KpiData {
-  ticker: string;
-  kpis: KpiMeta[];
-  charts: KpiChart[];
-  note: { en: string; es: string } | null;
-  points: KpiPoint[];
-  releases: Record<string, number>;
-  latestRelease: { filed: string; url: string | null } | null;
-}
-
-interface Props { ticker: string; language: "EN" | "ES"; theme: "dark" | "light" }
+interface Props { data: KpiData; language: "EN" | "ES"; theme: "dark" | "light" }
 
 // Misma paleta categórica validada que la pestaña Segmentos
 const PALETTE = {
@@ -61,39 +43,18 @@ function fmt(v: number | undefined | null, unitIn: KpiMeta["unit"] | "x" | "frac
   return a >= 1000 ? `${sign}${(a / 1000).toFixed(2)}B` : `${sign}${a.toFixed(a >= 100 ? 0 : a >= 10 ? 1 : 2)}M`;
 }
 
-export default function KpiPanel({ ticker, language, theme }: Props) {
+export default function KpiPanel({ data, language, theme }: Props) {
   const isES = language === "ES";
-  const [data, setData] = useState<KpiData | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    let alive = true;
-    setLoading(true);
-    setData(null);
-    fetch(`/api/sec/kpis/${encodeURIComponent(ticker)}`)
-      .then(async (r) => (r.ok ? r.json() : null))
-      .then((j) => alive && setData(j))
-      .catch(() => {})
-      .finally(() => alive && setLoading(false));
-    return () => {
-      alive = false;
-    };
-  }, [ticker]);
-
   // Leyenda = filtro: líneas seleccionadas por gráfico (vacío = todas). Crecimiento sobre las barras:
   // frente al trimestre anterior (QoQ) o al mismo trimestre del año anterior (YoY)
   const [selected, setSelected] = useState<Record<string, string[]>>({});
   const [growthMode, setGrowthMode] = useState<"QoQ" | "YoY">("YoY");
-  useEffect(() => setSelected({}), [ticker]);
-  const meta = useMemo(() => Object.fromEntries((data?.kpis ?? []).map((k) => [k.key, k])), [data]);
+  useEffect(() => setSelected({}), [data.ticker]);
+  const meta = useMemo(() => Object.fromEntries(data.kpis.map((k) => [k.key, k])), [data]);
   // Todo el histórico (el crecimiento de las primeras barras visibles necesita los trimestres de antes);
   // cada gráfico muestra los últimos MAX_QUARTERS
-  const points = useMemo(() => data?.points ?? [], [data]);
+  const points = useMemo(() => data.points, [data]);
 
-  if (loading) return null;
-  if (!data) return null; // empresa sin KPIs definidos
-
-  const card = "bg-theme-card border border-theme-border rounded-3xl p-5 sm:p-6";
   const pending = (data.releases.pending ?? 0) + (data.releases.error ?? 0);
   const gridColor = theme === "light" ? "#e7e3da" : "#1e2230";
   const axisColor = theme === "light" ? "#6b675e" : "#8b90a0";
@@ -158,8 +119,10 @@ export default function KpiPanel({ ticker, language, theme }: Props) {
     return { label: last.name, value: fmt(v, unit), change, noYoY: false };
   };
 
-  // % encima de las barras: sin decimales si hay muchas barras o si es grande
-  const pctLabel = (v: number, bars: number) => `${v >= 0 ? "+" : ""}${(v * 100).toFixed(Math.abs(v) >= 0.995 || bars > 8 ? 0 : 1)}%`;
+  // % encima de las barras: sin decimales si hay muchas barras; si se duplica, cuántas veces (×2.2), que ocupa menos
+  const pctLabel = (v: number, bars: number) => bars > 8 && v >= 0.995 ? `×${(v + 1).toFixed(v >= 9 ? 0 : 1)}` : `${v >= 0 ? "+" : ""}${(v * 100).toFixed(Math.abs(v) >= 0.995 || bars > 8 ? 0 : 1)}%`;
+  // Sin sitio para todas (teléfono), una sí y una no, contando desde la última
+  const fits = (width: any, index: number, count: number, need: number) => Number(width) >= need || (count - 1 - index) % 2 === 0;
   let usedQoQFallback = false;
   const growthColor = (up: boolean) => (up ? (theme === "light" ? "#15803d" : "#34d399") : theme === "light" ? "#b91c1c" : "#fb7185");
 
@@ -179,7 +142,7 @@ export default function KpiPanel({ ticker, language, theme }: Props) {
               <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: p.color }} />
               {p.dataKey === "value" ? (isES ? c.es : c.en) : name(p.dataKey)}
             </span>
-            <span className="font-mono text-theme-text-bright">{fmt(p.value, unit ?? meta[p.dataKey]?.unit ?? "M")}</span>
+            <span className="text-theme-text-bright">{fmt(p.value, unit ?? meta[p.dataKey]?.unit ?? "M")}</span>
           </div>
         ))}
         {c.type === "stack" && row.total !== undefined && (
@@ -188,7 +151,7 @@ export default function KpiPanel({ ticker, language, theme }: Props) {
             <span className="font-mono">{fmt(row.total, meta[c.keys[0]]?.unit ?? "M")}</span>
           </div>
         )}
-        <div className="text-[10px] text-theme-text-muted mt-1">
+        <div className="text-[12.5px] text-theme-text-muted mt-1">
           {allConfirmed ? (isES ? "✓ Coincide en dos comunicados" : "✓ Matches in two releases") : isES ? "De un solo comunicado" : "From a single release"}
         </div>
       </div>
@@ -196,14 +159,11 @@ export default function KpiPanel({ ticker, language, theme }: Props) {
   };
 
   return (
-    <div className={`${card} space-y-5`}>
+    <section className="dv-card space-y-5">
       <div className="flex flex-col sm:flex-row sm:items-start justify-between gap-2">
         <div>
-          <h3 className="text-sm font-black uppercase tracking-wider text-theme-text-bright flex items-center gap-2">
-            <Activity size={15} className="text-emerald-500" />
-            {isES ? "Métricas operativas (KPIs)" : "Operating metrics (KPIs)"} · {data.ticker}
-          </h3>
-          <p className="text-[11px] text-theme-text-muted mt-0.5">
+          <h3>{isES ? "Las cifras que publica la empresa" : "The figures the company reports"}</h3>
+          <p className="text-[12.5px] text-theme-text-muted mt-0.5">
             {isES
               ? "Fuente: comunicados de resultados (8-K), leídos con IA y validados con los ingresos de la SEC"
               : "Source: earnings releases (8-K), read with AI and checked against SEC revenue"}
@@ -220,17 +180,16 @@ export default function KpiPanel({ ticker, language, theme }: Props) {
         </div>
         <div className="flex items-center gap-3 shrink-0">
           {pending > 0 && (
-            <span className="flex items-center gap-1.5 text-[11px] text-theme-text-muted">
+            <span className="flex items-center gap-1.5 text-[12.5px] text-theme-text-muted">
               <Loader2 size={12} className="animate-spin" />
               {isES ? `${pending} comunicados por leer` : `${pending} releases to read`}
             </span>
           )}
-          <div data-toggle className="flex bg-theme-input border border-theme-border rounded-xl p-0.5" title={isES ? "Crecimiento sobre las barras: intertrimestral (T/T) o interanual (A/A)" : "Growth above the bars"}>
+          <div className="dv-seg" role="group" title={isES ? "Crecimiento sobre las barras: intertrimestral (T/T) o interanual (A/A)" : "Growth above the bars"}>
             {(["QoQ", "YoY"] as const).map((m) => (
               <button aria-pressed={!!(growthMode === m)}
                 key={m}
                 onClick={() => setGrowthMode(m)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold cursor-pointer transition-all ${growthMode === m ? "bg-theme-border text-theme-text-bright" : "text-theme-text-muted hover:text-theme-text-bright"}`}
               >
                 {isES ? (m === "QoQ" ? "T/T" : "A/A") : m}
               </button>
@@ -330,14 +289,14 @@ export default function KpiPanel({ ticker, language, theme }: Props) {
             // Claves con dato (de las filas sin filtrar: la leyenda sigue mostrando las no seleccionadas)
             const keys = c.derived === "guidance" ? ["actual", "guided"] : c.derived === "margins" ? (c.series ?? []).map((x) => x.key).filter((k) => allRows.some((r) => r[k] !== undefined)) : c.derived ? ["value"] : c.keys.filter((k) => allRows.some((r) => r[k] !== undefined));
             return (
-              <div key={c.id} className="border border-theme-border rounded-2xl p-4 space-y-2">
+              <div key={c.id} className="kp-chart space-y-2">
                 <div className="flex items-start justify-between gap-2">
-                  <span className="text-[11px] font-bold uppercase tracking-wider text-theme-text-muted">{isES ? c.es : c.en}</span>
+                  <span className="text-[14.5px] font-semibold text-theme-text-bright">{isES ? c.es : c.en}</span>
                   {h && (
                     <span className="text-right shrink-0">
-                      <span className="font-mono font-bold text-theme-text-bright text-sm">{h.value}</span>
+                      <span className="font-bold text-theme-text-bright text-sm">{h.value}</span>
                       {h.change && (
-                        <span className="block text-[10px] font-mono" style={{ color: growthColor(h.change.up) }}>
+                        <span className="block text-[12.5px]" style={{ color: growthColor(h.change.up) }}>
                           {h.change.text}{h.noYoY ? "" : ` ${isES ? "interanual" : "YoY"}`} · {h.label}
                         </span>
                       )}
@@ -361,7 +320,7 @@ export default function KpiPanel({ ticker, language, theme }: Props) {
                             })
                           }
                           title={isES ? "Clic para filtrar" : "Click to filter"}
-                          className={`flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[10px] cursor-pointer transition-all ${
+                          className={`flex items-center gap-1 px-1.5 py-0.5 rounded-md border text-[12.5px] cursor-pointer transition-all ${
                             sel.includes(k)
                               ? "border-emerald-500 text-theme-text-bright font-semibold"
                               : sel.length
@@ -373,7 +332,7 @@ export default function KpiPanel({ ticker, language, theme }: Props) {
                           {name(k)}
                         </button>
                       ) : (
-                        <span key={k} className="flex items-center gap-1 px-1.5 py-0.5 text-[10px] text-theme-text-bright">
+                        <span key={k} className="flex items-center gap-1 px-1.5 py-0.5 text-[12.5px] text-theme-text-bright">
                           <span className={c.type === "line" ? "w-3 h-0.5 rounded" : "w-2 h-2 rounded-sm"} style={{ background: PALETTE[theme][i] }} />
                           {name(k)}
                         </span>
@@ -414,7 +373,7 @@ export default function KpiPanel({ ticker, language, theme }: Props) {
                               <LabelList
                                 dataKey={c.derived === "guidance" ? "__beat" : `__g_${k}`}
                                 content={({ x, y, width, height, value, index }: any) => {
-                                  if (value === null || value === undefined || x === undefined || y === undefined) return null;
+                                  if (value === null || value === undefined || x === undefined || y === undefined || !fits(width, index, rows.length, 11)) return null;
                                   const top = Number(height) < 0 ? Number(y) + Number(height) : Number(y);
                                   const muted = c.derived !== "guidance" && rows[index]?.[`__q_${k}`];
                                   return (
@@ -435,7 +394,7 @@ export default function KpiPanel({ ticker, language, theme }: Props) {
                             <LabelList
                               dataKey="growth"
                               content={({ x, y, width, value, index }: any) =>
-                                value === null || value === undefined || x === undefined || y === undefined ? null : (
+                                value === null || value === undefined || x === undefined || y === undefined || !fits(width, index, rows.length, 23) ? null : (
                                   <text x={Number(x) + Number(width) / 2} y={Number(y) - 4} textAnchor="middle" fontSize={9.5} fontWeight={700} fill={rows[index]?.__growthQoQ ? axisColor : growthColor(value >= 0)} style={{ fontVariantNumeric: "tabular-nums" }}>
                                     {pctLabel(value, rows.length)}
                                   </text>
@@ -455,7 +414,7 @@ export default function KpiPanel({ ticker, language, theme }: Props) {
       )}
 
       {growthMode === "YoY" && usedQoQFallback && (
-        <p className="text-[11px] text-theme-text-muted flex items-start gap-1.5">
+        <p className="text-[12.5px] text-theme-text-muted flex items-start gap-1.5">
           <Info size={12} className="mt-0.5 shrink-0" />
           {isES
             ? "En gris: crecimiento frente al trimestre anterior, cuando no hay dato del mismo trimestre del año anterior."
@@ -464,11 +423,11 @@ export default function KpiPanel({ ticker, language, theme }: Props) {
       )}
 
       {data.note && (
-        <p className="text-[11px] text-theme-text-muted flex items-start gap-1.5">
+        <p className="text-[12.5px] text-theme-text-muted flex items-start gap-1.5">
           <Info size={12} className="mt-0.5 shrink-0" />
           {isES ? data.note.es : data.note.en}
         </p>
       )}
-    </div>
+    </section>
   );
 }

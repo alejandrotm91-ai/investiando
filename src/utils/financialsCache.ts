@@ -130,3 +130,22 @@ export function getValuation(ticker: string): Promise<any | null> {
   valuations.set(key, { at: Date.now(), data });
   return data;
 }
+
+// Desglose por negocio (GET /api/sec/segments/:ticker) y cifras propias (GET /api/sec/kpis/:ticker). Cambian con cada
+// informe trimestral; null = la empresa no lo publica. Un fallo no se guarda y se distingue lanzando un error.
+const SEC_TTL = 15 * 60 * 1000;
+const secCache = new Map<string, { at: number; p: Promise<any> }>();
+function getSec(path: "segments" | "kpis", ticker: string): Promise<any> {
+  const key = `${path}:${normalizeFinancialKey(ticker)}`, have = secCache.get(key);
+  if (have && Date.now() - have.at < SEC_TTL) return have.p;
+  const p = fetch(`/api/sec/${path}/${encodeURIComponent(normalizeFinancialKey(ticker))}`).then((r) => {
+    if (r.ok) return r.json();
+    if (r.status === 404) return null;
+    throw new Error(`HTTP ${r.status}`);
+  });
+  secCache.set(key, { at: Date.now(), p });
+  p.catch(() => secCache.delete(key));
+  return p;
+}
+export const getSegments = (ticker: string) => getSec("segments", ticker);
+export const getKpis = (ticker: string) => getSec("kpis", ticker);

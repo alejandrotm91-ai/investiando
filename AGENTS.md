@@ -763,6 +763,22 @@ Reglas fijas, sin IA: la misma empresa con las mismas cuentas da siempre el mism
 - **Validación** (diciembre de 2026): 426 empresas, los tres periodos y los dos idiomas (unos 41.000 textos): ninguna suma distinta de $100 y ningún texto con cifras vacías.
 - **Límites**: los umbrales son convenciones, no predicciones; "Va bien" habla de las cuentas y no del precio. Las causas (por qué sube un coste) no están en las cuentas, y no se inventan.
 
+## 16. Análisis de los KPIs (`src/utils/businessAnalysis.ts`)
+
+Mismas ideas que §15: reglas fijas y sin IA al abrirlo, el motor da códigos y cifras y las frases están en `src/components/kpis/kpiText.ts`. Las ventas por negocio salen del XBRL de la SEC; las cifras propias, de los comunicados (leídos en su día con IA y validados con la SEC).
+
+- **Periodos de los negocios**: 12 meses frente a los 12 anteriores (sin ocho trimestres seguidos, el ejercicio frente al anterior: "Último año"), trimestre frente al de hace un año, y 3 años (o 2) con crecimiento anualizado. Dos periodos solo se comparan si las líneas comunes cubren al menos el 75 % de cada uno; si no, la empresa cambió de divisiones y esa vista no sale.
+- **División**: segmentos; si al menos el 60 % de los segmentos son países o regiones (Apple, Coca-Cola), primero productos. Se cambia con el interruptor. Como mucho 8 líneas; el resto se agrupa.
+- **De dónde sale el cambio**: la suma de las líneas más "Ventas internas y otras partidas" da siempre el cambio del total. Se dibuja solo el cambio.
+- **Titular**: del total de subidas, quien pone ≥ 80 % es "casi todo" y ≥ 50 % "más de la mitad"; por debajo, "repartido". En caídas, ≥ 50 %. Entre −1,5 % y +1,5 %, "casi lo mismo". Gana o pierde peso: 1,5 puntos. El beneficio "sale sobre todo de" un negocio si su parte del beneficio supera a la de las ventas en 10 puntos.
+- **Quién gana el dinero**: parte de cada negocio sobre la suma de los que ganan. El margen no se da si el negocio pesa menos del 2 % o pierde más de lo que vende.
+- **Señales de los negocios**: pérdidas (rojo si se come ≥ 15 % de lo que ganan los demás; informativo si pierde menos que antes); margen ±2 puntos en negocios que pesan ≥ 8 % (rojo desde −6); caída ≥ 4 % en los que pesan ≥ 5 % (rojo desde 15 %); dependencia ≥ 70 % de las ventas; China ≥ 8 %.
+- **Cifras propias**: el último trimestre frente al de hace 340-390 días. Cuenta como cambio un 2 % en cantidades, entre 0,1 y 1 punto en ratios (5 % de su nivel) y 0,03 en book-to-bill. Un crecimiento ya publicado en % es bueno desde +1 y malo desde −0,5; pasa a "A vigilar" si se frena a la mitad y al menos 6 puntos. Rojo: −15 % o pasar a negativo. En impagos, bajas, siniestros o costes por unidad, menos es mejor (`LOWER`); inversión, plantilla, CET1 o existencias no se juzgan (`NEUTRAL`).
+- **Cantidad y precio** (`MIX`, solo empresas de la lista): con los dos crecimientos que publica la empresa o, si solo da unidades, ingresos ÷ unidades.
+- **Previsión**: ingresos frente al punto medio que dio tres meses antes; "sin cambios" entre −0,5 % y +0,5 %.
+- **Validación** (diciembre de 2026): 439 empresas con desglose y 301 con cifras propias, los tres periodos, las tres divisiones y los dos idiomas (unos 77.000 textos en pantalla): todos los cambios suman y ningún texto con cifras vacías.
+- **Límites**: el beneficio por negocio usa la medida de cada empresa (antes de gastos comunes; EBITDA ajustado en Uber), así que no se compara entre empresas. Los nombres de los negocios llegan en inglés. 25 empresas no publican ni una cosa ni la otra.
+
 ---
 
 *Memoria de Cálculo DCF — investiando.app. Generada por Claude (Anthropic) — agosto 2026. No constituye asesoría de inversión.*

@@ -10,14 +10,14 @@ import { big, pc } from "../dcf/dcfText";
 import Chart from "./Chart";
 import { cents, headlineText, lensName, lineText, monthOf, outpaces, periodText, raceText, salesWord, seriesName, sg, signalName, signalText, signalValue, signalWhat, templateText, toneName, whyText } from "./analysisText";
 
-const Tip = ({ name, text, es, width = 290 }: { name: string; text: string; es: boolean; width?: number }) => (
+export const Tip = ({ name, text, es, width = 290 }: { name: string; text: string; es: boolean; width?: number }) => (
   <Popover label={`${name}: ${es ? "qué es" : "what it is"}`} trigger={<><b>{name}</b><Info size={15} aria-hidden="true" /></>} triggerClass="dv-info" width={width}>
     {() => <p>{text}</p>}
   </Popover>
 );
 
 /** Crecimiento que no se puede dar en %: cambio de signo. */
-const turn = (now: number, before: number, es: boolean) =>
+export const turn = (now: number, before: number, es: boolean) =>
   now >= 0 && before < 0 ? (es ? "Deja las pérdidas" : "Out of losses") : now < 0 && before >= 0 ? (es ? "Pasa a pérdidas" : "Into losses") : now < 0 ? (now > before ? (es ? "Pierde menos" : "Smaller loss") : es ? "Pierde más" : "Bigger loss") : "—";
 
 function Hero({ a, es, children }: { a: Analysis; es: boolean; children: ReactNode }) {
@@ -136,9 +136,9 @@ function Hundred({ a, es }: { a: Analysis; es: boolean }) {
   );
 }
 
-const ICON: Record<Tone, typeof Check> = { good: Check, watch: Eye, bad: AlertTriangle, info: Info };
+export const TONE_ICON: Record<Tone, typeof Check> = { good: Check, watch: Eye, bad: AlertTriangle, info: Info };
 function SignalItem({ s, a, es }: { key?: string; s: Signal; a: Analysis; es: boolean }) {
-  const Icon = ICON[s.tone];
+  const Icon = TONE_ICON[s.tone];
   return (
     <li className="fa-sig" data-tone={s.tone}>
       <span className="fa-tone"><Icon size={13} aria-hidden="true" />{toneName(s.tone, es)}</span>

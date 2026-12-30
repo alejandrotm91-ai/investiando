@@ -8,8 +8,9 @@ import { monthOf, seriesName } from "./analysisText";
 const show = (u: Unit, v: number | null) =>
   !isNum(v) ? "—" : u === "money" ? big(v) : u === "usd" ? usd(v) : u === "pct" ? pc(v, Math.abs(v) >= 100 ? 0 : 1) : u === "times" ? `${v.toFixed(1)}×` : u === "days" ? String(Math.round(v)) : v.toFixed(0);
 
-export default function Chart({ data, es, template, height = 76, alert, bare }: { data: Data; es: boolean; template?: Template; height?: number; alert?: boolean; bare?: boolean }) {
+export default function Chart({ data, es, template, height = 76, alert, bare, name, fmt }: { data: Data; es: boolean; template?: Template; height?: number; alert?: boolean; bare?: boolean; name?: (id: string) => string; fmt?: (v: number | null) => string }) {
   const [at, setAt] = useState<number | null>(null);
+  const nameOf = (id: string) => (name ? name(id) : seriesName(id, es, template)), cell = (v: number | null) => (fmt ? fmt(v) : show(data.unit, v));
   const n = data.labels.length, all = data.series.flatMap((s) => s.values).filter(isNum);
   if (n < 2 || all.length < 2) return null;
   const two = data.series.length > 1, bars = data.kind === "bar";
@@ -21,7 +22,7 @@ export default function Chart({ data, es, template, height = 76, alert, bare }: 
   const i = at ?? last, color = (k: number) => (two && k === 0 ? "base" : alert ? "alert" : "main");
   const move = (e: PointerEvent<HTMLDivElement>) => { const r = e.currentTarget.getBoundingClientRect(); setAt(Math.min(n - 1, Math.max(0, Math.floor(((e.clientX - r.left) / r.width) * n)))); };
   const ref = data.unit === "index" ? 100 : lo < 0 && hi > 0 ? 0 : null;
-  const label = data.series.map((s) => { const f = s.values.findIndex(isNum); return `${seriesName(s.id, es, template)}: ${show(data.unit, s.values[f])} (${monthOf(data.labels[f], es)}) → ${show(data.unit, s.values[last])} (${monthOf(data.labels[last], es)})`; }).join("; ");
+  const label = data.series.map((s) => { const f = s.values.findIndex(isNum); return `${nameOf(s.id)}: ${cell(s.values[f])} (${monthOf(data.labels[f], es)}) → ${cell(s.values[last])} (${monthOf(data.labels[last], es)})`; }).join("; ");
   return (
     <figure className="fa-chart" data-bare={bare || undefined}>
       <div className="fa-plot" style={{ height }} role="img" aria-label={label} onPointerMove={bare ? undefined : move} onPointerDown={bare ? undefined : move} onPointerLeave={() => setAt(null)}>
@@ -46,7 +47,7 @@ export default function Chart({ data, es, template, height = 76, alert, bare }: 
       {!bare && (
         <figcaption>
           <span>{monthOf(data.labels[i], es)}</span>
-          {data.series.map((s, k) => <span key={k}><i data-c={color(k)} data-line={!bars || undefined} data-dash={(!bars && two && k === 0) || undefined} />{seriesName(s.id, es, template)} <b>{show(data.unit, s.values[i])}</b></span>)}
+          {data.series.map((s, k) => <span key={k}><i data-c={color(k)} data-line={!bars || undefined} data-dash={(!bars && two && k === 0) || undefined} />{nameOf(s.id)} <b>{cell(s.values[i])}</b></span>)}
         </figcaption>
       )}
     </figure>

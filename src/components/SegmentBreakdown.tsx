@@ -1,41 +1,16 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, ReferenceLine, LabelList } from "recharts";
-import { Loader2, PieChart as PieIcon, Info, ExternalLink, RotateCcw } from "lucide-react";
-import SegmentMargins, { type CostKey } from "./SegmentMargins";
+import { Info, ExternalLink, RotateCcw } from "lucide-react";
+import SegmentMargins from "./SegmentMargins";
+import type { AxisKey, SegPeriod, SegmentData } from "../utils/businessAnalysis";
 
 // Capa 2 de la SEC: ingresos por segmento, producto y geografía (XBRL de los 10-Q/10-K).
-// Datos: GET /api/sec/segments/:ticker (src/worker/sec/segments.ts). Los periodos con "†" vienen
+// Vista "Histórico" de la pestaña KPIs. Datos: GET /api/sec/segments/:ticker (src/worker/sec/segments.ts). Los periodos con "†" vienen
 // rehechos del 8-K de reorganización (capa 4, src/worker/sec/recast.ts); los de "‡" cuadran con el
 // total que publicó su propio informe, antes de que la empresa rehiciera ese año (escisiones).
 
-type AxisKey = "segment" | "product" | "geography";
-interface SegPeriod {
-  date: string;
-  start: string;
-  kind: "Q" | "FY";
-  fiscalYear: number;
-  fiscalQuarter: number | null;
-  revenue: Record<string, number>;
-  operatingIncome: Record<string, number>;
-  total: number | null;
-  matched: boolean;
-  recast?: boolean; // rehecho con la estructura actual a partir del 8-K de reorganización (capa 4)
-  asReported?: boolean; // cifras del informe original: la empresa rehízo después el total (escisión)
-  costs?: Partial<Record<CostKey | "base", Record<string, number>>>; // gastos por segmento (desde 2024, ASU 2023-07)
-}
-interface SegAxis {
-  tag: string;
-  members: { id: string; label: string }[];
-  periods: SegPeriod[];
-  recast?: { filed: string; accn: string; url: string | null };
-}
-interface SegmentData {
-  asOf: string | null;
-  axes: Partial<Record<AxisKey, SegAxis>>;
-  single?: { id: string; label: string; periods: SegPeriod[] }; // un solo segmento (Netflix): solo márgenes
-}
-
 interface Props {
+  data: SegmentData;
   ticker: string;
   language: "EN" | "ES";
   theme: "dark" | "light";
@@ -62,43 +37,18 @@ const fmtMoney = (v: number | undefined | null) => {
 const fmtPct = (v: number | null | undefined, digits = 1) =>
   v === null || v === undefined || !Number.isFinite(v) ? "—" : `${v > 0 ? "+" : ""}${(v * 100).toFixed(digits)}%`;
 
-export default function SegmentBreakdown({ ticker, language, theme }: Props) {
+export default function SegmentBreakdown({ data, ticker, language, theme }: Props) {
   const isES = language === "ES";
-  const [data, setData] = useState<SegmentData | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-  const [axis, setAxis] = useState<AxisKey>("segment");
+  const firstAxis = (["segment", "product", "geography"] as AxisKey[]).find((a) => data.axes[a]) ?? "segment";
+  const [axis, setAxis] = useState<AxisKey>(firstAxis);
+  useEffect(() => setAxis(firstAxis), [data, firstAxis]);
   const [kind, setKind] = useState<"Q" | "FY">("FY");
   // Líneas seleccionadas en la leyenda: las barras muestran solo esas (vacío = todas).
   // Se reinicia al cambiar de empresa o de eje.
   const [selected, setSelected] = useState<Set<string>>(new Set());
   useEffect(() => setSelected(new Set()), [ticker, axis]);
 
-  useEffect(() => {
-    let alive = true;
-    setLoading(true);
-    setError(null);
-    setData(null);
-    fetch(`/api/sec/segments/${encodeURIComponent(ticker)}`)
-      .then(async (r) => {
-        const j = await r.json().catch(() => null);
-        if (!alive) return;
-        if (!r.ok || !j?.axes) {
-          setError(j?.error || (isES ? "Sin desglose disponible." : "No breakdown available."));
-          return;
-        }
-        setData(j);
-        const first = (["segment", "product", "geography"] as AxisKey[]).find((a) => j.axes[a]);
-        if (first) setAxis(first);
-      })
-      .catch(() => alive && setError(isES ? "No se pudo cargar el desglose." : "Could not load the breakdown."))
-      .finally(() => alive && setLoading(false));
-    return () => {
-      alive = false;
-    };
-  }, [ticker]);
-
-  const axisData = data?.axes[axis];
+  const axisData = data.axes[axis];
   const hasQuarterly = !!axisData?.periods.some((p) => p.kind === "Q");
   const hasAnnual = !!axisData?.periods.some((p) => p.kind === "FY");
   // Anual por defecto; si el eje no tiene ejercicios completos, trimestral (y al revés)
@@ -218,25 +168,7 @@ export default function SegmentBreakdown({ ticker, language, theme }: Props) {
     ? { segment: "Segmentos", product: "Productos", geography: "Geografía" }
     : { segment: "Segments", product: "Products", geography: "Geography" };
 
-  const card = "bg-theme-card border border-theme-border rounded-3xl p-5 sm:p-6";
-  if (loading)
-    return (
-      <div className={`${card} flex items-center justify-center gap-2 py-16 text-theme-text-muted text-sm`}>
-        <Loader2 size={16} className="animate-spin" /> {isES ? "Leyendo los 10-Q/10-K…" : "Reading the 10-Q/10-K filings…"}
-      </div>
-    );
-  if (error || !data || !view)
-    return (
-      <div className={`${card} text-center py-14`}>
-        <PieIcon size={28} className="mx-auto mb-3 text-theme-text-muted" />
-        <p className="text-sm text-theme-text-bright font-semibold">{error || (isES ? "Sin desglose disponible." : "No breakdown available.")}</p>
-        <p className="text-xs text-theme-text-muted mt-1 max-w-md mx-auto">
-          {isES
-            ? "Algunas empresas (aseguradoras, gestoras, filiales extranjeras) no publican el desglose en los ejes estándar de la SEC."
-            : "Some companies (insurers, asset managers, foreign filers) don't report the breakdown on the SEC's standard axes."}
-        </p>
-      </div>
-    );
+  if (!view) return null;
 
   const gridColor = theme === "light" ? "#e7e3da" : "#1e2230";
   const axisColor = theme === "light" ? "#6b675e" : "#8b90a0";
@@ -271,16 +203,16 @@ export default function SegmentBreakdown({ ticker, language, theme }: Props) {
               <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: p.color }} />
               {view.series.find((s) => s.id === p.dataKey)?.label}
             </span>
-            <span className="font-mono text-theme-text-bright">{fmtMoney(p.value)}</span>
+            <span className="text-theme-text-bright">{fmtMoney(p.value)}</span>
           </div>
         ))}
         {row.recast && (
-          <div className="text-[10px] text-theme-text-muted mt-1">
+          <div className="text-[12.5px] text-theme-text-muted mt-1">
             {isES ? "† Rehecho con la estructura actual (8-K)" : "† Recast to the current structure (8-K)"}
           </div>
         )}
         {row.asReported && (
-          <div className="text-[10px] text-theme-text-muted mt-1">
+          <div className="text-[12.5px] text-theme-text-muted mt-1">
             {isES ? "‡ Según el informe original (después rehecho)" : "‡ As originally reported (later restated)"}
           </div>
         )}
@@ -307,31 +239,27 @@ export default function SegmentBreakdown({ ticker, language, theme }: Props) {
   };
 
   return (
-    <div className={`${card} space-y-5`}>
+    <section className="dv-card space-y-5">
       {/* Cabecera y controles en una fila */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
         <div>
-          <h3 className="text-sm font-black uppercase tracking-wider text-theme-text-bright flex items-center gap-2">
-            <PieIcon size={15} className="text-emerald-500" />
-            {isES ? "Ingresos por segmento" : "Revenue breakdown"} · {ticker}
-          </h3>
-          <p className="text-[11px] text-theme-text-muted mt-0.5">
+          <h3>{isES ? `Ventas de ${ticker} por negocio` : `${ticker} sales by business`}</h3>
+          <p className="text-[12.5px] text-theme-text-muted mt-0.5">
             {isES ? `Fuente: XBRL de los 10-Q/10-K de la SEC · último informe ${asOf}` : `Source: SEC 10-Q/10-K XBRL · latest filing ${asOf}`}
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div data-toggle className="flex bg-theme-input border border-theme-border rounded-xl p-0.5">
+          <div className="dv-seg" role="group">
             {(["segment", "product", "geography"] as AxisKey[]).filter((a) => data.axes[a]).map((a) => (
               <button aria-pressed={!!(axis === a)}
                 key={a}
                 onClick={() => setAxis(a)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all ${axis === a ? "bg-emerald-500 text-slate-950" : "text-theme-text-muted hover:text-theme-text-bright"}`}
               >
                 {axisNames[a]}
               </button>
             ))}
           </div>
-          <div data-toggle className="flex bg-theme-input border border-theme-border rounded-xl p-0.5">
+          <div className="dv-seg" role="group">
             {(["Q", "FY"] as const).map((k) => (
               <button aria-pressed={!!(activeKind === k)}
                 key={k}
@@ -344,7 +272,6 @@ export default function SegmentBreakdown({ ticker, language, theme }: Props) {
                     : undefined
                 }
                 onClick={() => setKind(k)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-all disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer ${activeKind === k ? "bg-theme-border text-theme-text-bright" : "text-theme-text-muted hover:text-theme-text-bright"}`}
               >
                 {k === "Q" ? (isES ? "Trimestral" : "Quarterly") : isES ? "Anual" : "Annual"}
               </button>
@@ -365,7 +292,7 @@ export default function SegmentBreakdown({ ticker, language, theme }: Props) {
               onClick={() => toggleSeries(s.id)}
               aria-pressed={on}
               title={on ? (isES ? "Quitar del filtro" : "Remove from the filter") : isES ? "Ver solo lo seleccionado" : "Show only the selection"}
-              className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[11px] cursor-pointer transition-all ${
+              className={`flex items-center gap-1.5 px-2 py-1 rounded-lg border text-[12.5px] cursor-pointer transition-all ${
                 on
                   ? "border-emerald-500 bg-theme-input text-theme-text-bright font-semibold"
                   : dim
@@ -379,11 +306,11 @@ export default function SegmentBreakdown({ ticker, language, theme }: Props) {
           );
         })}
         {selected.size > 0 && (
-          <button type="button" onClick={() => setSelected(new Set())} className="flex items-center gap-1 px-2 py-1 text-[11px] text-theme-text-muted hover:text-theme-text-bright cursor-pointer">
+          <button type="button" onClick={() => setSelected(new Set())} className="flex items-center gap-1 px-2 py-1 text-[12.5px] text-theme-text-muted hover:text-theme-text-bright cursor-pointer">
             <RotateCcw size={11} /> {isES ? "Ver todo" : "Show all"}
           </button>
         )}
-        <span className="ml-auto text-[10px] text-theme-text-muted">
+        <span className="ml-auto text-[12.5px] text-theme-text-muted">
           {isES
             ? `Clic para filtrar · sobre cada barra: crecimiento ${growthName}`
             : `Click to filter · above each bar: ${growthName} growth`}
@@ -424,17 +351,17 @@ export default function SegmentBreakdown({ ticker, language, theme }: Props) {
 
       {/* Bajo el eje X: cada línea visible con su crecimiento anual compuesto (CAGR) en lo que muestra el gráfico */}
       <div className="flex flex-wrap justify-center gap-x-6 gap-y-2 -mt-1">
-        <span className="w-full text-center text-[10px] uppercase tracking-wider text-theme-text-muted font-bold">
+        <span className="w-full text-center text-[12.5px] text-theme-text-muted font-bold">
           {isES ? "Crecimiento anual compuesto (CAGR)" : "Compound annual growth (CAGR)"}{view.cagrRange ? ` · ${view.cagrRange}` : ""}
         </span>
         {view.cagr.filter((c) => c.points > 0).map((c) => (
           <span key={c.id} className="flex items-baseline gap-1.5 text-xs">
             <span className="w-2.5 h-2.5 rounded-sm shrink-0 self-center" style={{ background: c.color }} />
             <span className="text-theme-text-bright font-semibold">{c.label}</span>
-            <span className="font-mono font-bold" style={{ color: c.value === null ? undefined : growthColor(c.value) }}>
+            <span className="font-bold" style={{ color: c.value === null ? undefined : growthColor(c.value) }}>
               {c.value === null ? "—" : fmtPct(c.value)}
             </span>
-            {c.value !== null && c.range && c.range !== view.cagrRange && <span className="text-[10px] text-theme-text-muted">({c.range})</span>}
+            {c.value !== null && c.range && c.range !== view.cagrRange && <span className="text-[12.5px] text-theme-text-muted">({c.range})</span>}
           </span>
         ))}
       </div>
@@ -464,7 +391,7 @@ export default function SegmentBreakdown({ ticker, language, theme }: Props) {
       )}
 
       {view.anyRecast && axisData?.recast && (
-        <p className="text-[11px] text-theme-text-muted flex items-start gap-1.5">
+        <p className="text-[12.5px] text-theme-text-muted flex items-start gap-1.5">
           <Info size={12} className="mt-0.5 shrink-0" />
           <span>
             {isES
@@ -486,7 +413,7 @@ export default function SegmentBreakdown({ ticker, language, theme }: Props) {
       )}
 
       {view.anyAsReported && (
-        <p className="text-[11px] text-theme-text-muted flex items-start gap-1.5">
+        <p className="text-[12.5px] text-theme-text-muted flex items-start gap-1.5">
           <Info size={12} className="mt-0.5 shrink-0" />
           {isES
             ? "‡ Cifras y total tal como los publicó el informe original. La empresa rehízo después ese año (escisión o venta de un negocio), así que pueden no ser comparables con los siguientes."
@@ -495,13 +422,13 @@ export default function SegmentBreakdown({ ticker, language, theme }: Props) {
       )}
 
       {!view.latest.matched && (
-        <p className="text-[11px] text-theme-text-muted flex items-start gap-1.5">
+        <p className="text-[12.5px] text-theme-text-muted flex items-start gap-1.5">
           <Info size={12} className="mt-0.5 shrink-0" />
           {isES
             ? "La suma de los segmentos no coincide con el total consolidado: la diferencia son ventas entre segmentos, partidas corporativas o una medida distinta (p. ej. bancos con ingresos 'gestionados')."
             : "Segments don't add up to the consolidated total: the gap is intersegment sales, corporate items or a different measure (e.g. banks' 'managed' revenue)."}
         </p>
       )}
-    </div>
+    </section>
   );
 }

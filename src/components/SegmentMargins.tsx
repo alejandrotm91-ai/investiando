@@ -171,7 +171,7 @@ export default function SegmentMargins({ periods, series, label, theme, isES }: 
               <span className="w-2.5 h-0.5 rounded shrink-0" style={{ background: p.color }} />
               {series.find((s) => s.id === p.dataKey)?.label}
             </span>
-            <span className="font-mono text-theme-text-bright">
+            <span className="text-theme-text-bright">
               {pct(p.value)}
               {active === "cash" && <span className="text-theme-text-muted"> · {money(p.payload[`${p.dataKey}__abs`])}</span>}
             </span>
@@ -195,7 +195,7 @@ export default function SegmentMargins({ periods, series, label, theme, isES }: 
               <span className="w-2.5 h-2.5 rounded-sm shrink-0" style={{ background: p[theme] }} />
               {isES ? p.es : p.en}
             </span>
-            <span className="font-mono text-theme-text-bright">
+            <span className="text-theme-text-bright">
               {pct(p.key === "margin" ? row.oi / row.revenue : row[p.key])} <span className="text-theme-text-muted">· {money(p.key === "margin" ? row.oi : row[p.key] * row.revenue)}</span>
             </span>
           </div>
@@ -208,8 +208,8 @@ export default function SegmentMargins({ periods, series, label, theme, isES }: 
     <div className="pt-5 border-t border-theme-border space-y-4">
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h4 className="text-xs font-black uppercase tracking-wider text-theme-text-bright">{isES ? "Márgenes y costes por segmento" : "Segment margins & costs"}</h4>
-          <p className="text-[11px] text-theme-text-muted mt-0.5">
+          <h4 className="kp-h4">{isES ? "Márgenes y costes por segmento" : "Segment margins & costs"}</h4>
+          <p className="text-[12.5px] text-theme-text-muted mt-0.5">
             {active === "structure" && last
               ? isES
                 ? `% de los ingresos de cada segmento · ${label(last)}`
@@ -219,12 +219,11 @@ export default function SegmentMargins({ periods, series, label, theme, isES }: 
                 : "% of each segment's revenue"}
           </p>
         </div>
-        <div data-toggle className="flex flex-wrap bg-theme-input border border-theme-border rounded-xl p-0.5 self-start">
+        <div className="dv-seg" role="group">
           {available.map((m) => (
             <button aria-pressed={!!(active === m.id)}
               key={m.id}
               onClick={() => setMetric(m.id)}
-              className={`px-3 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all ${active === m.id ? "bg-theme-border text-theme-text-bright" : "text-theme-text-muted hover:text-theme-text-bright"}`}
             >
               {isES ? m.es : m.en}
             </button>
@@ -236,7 +235,7 @@ export default function SegmentMargins({ periods, series, label, theme, isES }: 
         <>
           <div className="flex flex-wrap gap-x-4 gap-y-1.5">
             {usedParts.map((p) => (
-              <span key={p.key} className="flex items-center gap-1.5 text-[11px] text-theme-text-bright">
+              <span key={p.key} className="flex items-center gap-1.5 text-[12.5px] text-theme-text-bright">
                 <span className="w-2.5 h-2.5 rounded-sm" style={{ background: p[theme] }} />
                 {isES ? p.es : p.en}
               </span>
@@ -260,7 +259,7 @@ export default function SegmentMargins({ periods, series, label, theme, isES }: 
         <>
           <div className="flex flex-wrap gap-x-4 gap-y-1.5">
             {lineSeries.map((s) => (
-              <span key={s.id} className="flex items-center gap-1.5 text-[11px] text-theme-text-bright">
+              <span key={s.id} className="flex items-center gap-1.5 text-[12.5px] text-theme-text-bright">
                 <span className="w-3 h-0.5 rounded" style={{ background: s.color }} />
                 {s.label}
               </span>
@@ -283,7 +282,7 @@ export default function SegmentMargins({ periods, series, label, theme, isES }: 
         </>
       )}
 
-      <p className="text-[11px] text-theme-text-muted flex items-start gap-1.5">
+      <p className="text-[12.5px] text-theme-text-muted flex items-start gap-1.5">
         <Info size={12} className="mt-0.5 shrink-0" />
         <span>
           {active === "cash"
