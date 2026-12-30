@@ -116,7 +116,6 @@ app.route("/api/dipfinder", dipRoutes);
 const AI_ROUTES = [
   "/api/portfolio/generate-ai",
   "/api/portfolio/extract-from-image",
-  "/api/financials-analysis",
   "/api/portfolio/ai-report",
 ];
 // Cupo diario por usuario y tope global (security/aiQuota.ts)

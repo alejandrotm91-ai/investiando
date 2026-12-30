@@ -169,7 +169,6 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
   // View Mode toggle: basis | valuation | health | financials
   const [simTabMode, setSimTabMode] = useState<"basis" | "valuation" | "health" | "financials">("basis");
   const [financialsMap, setFinancialsMap] = useState<Record<string, { annual: any[]; quarterly: any[] }>>({});
-  const [financialsViewMode, setFinancialsViewMode] = useState<"cards" | "table">("cards");
 
   useEffect(() => {
     const fetchAllFinancials = async () => {
@@ -1884,33 +1883,6 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
               </button>
             </div>
 
-            {/* View Toggles for Financials Mode */}
-            {simTabMode === "financials" && (
-              <div data-toggle id="simulator-view-toggle" className="simulator-view-toggle flex bg-[#0a0c14] p-1 rounded-full border border-slate-800 text-[11px] font-bold">
-                <button aria-pressed={!!(financialsViewMode === "cards")}
-                  onClick={() => setFinancialsViewMode("cards")}
-                  className={`px-3 py-1.5 rounded-full transition-all duration-150 cursor-pointer flex items-center gap-1.5 ${
-                    financialsViewMode === "cards"
-                      ? "bg-[#1c1e29] text-white shadow-inner active-view-mode"
-                      : "text-slate-500 hover:text-slate-300 inactive-view-mode"
-                  }`}
-                >
-                  <LayoutGrid size={13} />
-                  {language === "EN" ? "Cards" : "Tarjetas"}
-                </button>
-                <button aria-pressed={!!(financialsViewMode === "table")}
-                  onClick={() => setFinancialsViewMode("table")}
-                  className={`px-3 py-1.5 rounded-full transition-all duration-150 cursor-pointer flex items-center gap-1.5 ${
-                    financialsViewMode === "table"
-                      ? "bg-[#1c1e29] text-white shadow-inner active-view-mode"
-                      : "text-slate-500 hover:text-slate-300 inactive-view-mode"
-                  }`}
-                >
-                  <Table size={13} />
-                  {language === "EN" ? "Table" : "Tabla"}
-                </button>
-              </div>
-            )}
           </div>
         </div>
 
@@ -1951,8 +1923,6 @@ export default function WhatIfSimulator({ portfolio, language = "EN", userEmail 
             language={language}
             tickers={Array.from(new Set([...simPositions, ...marginPositions].filter(p => !p.isCash && p.ticker).map(p => p.ticker.toUpperCase())))}
             prefetchedData={financialsMap}
-            viewMode={financialsViewMode}
-            onViewModeChange={setFinancialsViewMode}
           />
         ) : (
           <div className="overflow-x-auto">

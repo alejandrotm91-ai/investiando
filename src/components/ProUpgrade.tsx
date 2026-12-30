@@ -13,7 +13,7 @@ const PRO_FEATURES = (es: boolean) => [
   es ? "KPIs y segmentos de cada empresa" : "Company KPIs and segments",
   es ? "Valoración: múltiplos, valor intrínseco y motores de Bogle" : "Valuation: multiples, intrinsic value and Bogle engines",
   es ? "Simulación y Análisis de tu cartera" : "Portfolio Simulation and Analysis",
-  es ? "Análisis de estados financieros, carteras e importación de capturas con IA" : "AI statement analysis, portfolios and screenshot import",
+  es ? "Carteras e importación de capturas con IA" : "AI portfolios and screenshot import",
   es ? "Hasta 2 carteras" : "Up to 2 portfolios",
 ];
 

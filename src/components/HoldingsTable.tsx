@@ -453,7 +453,6 @@ export default function HoldingsTable({
     }
     return "table";
   });
-  const [financialsViewMode, setFinancialsViewMode] = useState<"cards" | "table">("cards");
   const [holdingsTabMode, setHoldingsTabMode] = useState<"basis" | "valuation" | "health" | "financials">(initialTabMode || "basis");
   // Basis: orden por columna (de mayor a menor al primer clic) y agrupación por sector / subsector
   const [basisSort, setBasisSort] = useState<{ key: BasisSortKey; dir: "desc" | "asc" }>({ key: "mktValue", dir: "desc" });
@@ -1566,32 +1565,7 @@ export default function HoldingsTable({
           </div>
 
           {/* View Toggles */}
-          {holdingsTabMode === "financials" ? (
-            <div data-toggle id="holdings-view-toggle" className="holdings-view-toggle flex bg-[#121420] p-1 rounded-xl border border-slate-800/60 text-[11px] font-bold">
-              <button aria-pressed={!!(financialsViewMode === "cards")}
-                onClick={() => setFinancialsViewMode("cards")}
-                className={`px-3 py-1.5 rounded-lg transition-all duration-150 cursor-pointer flex items-center gap-1.5 ${
-                  financialsViewMode === "cards"
-                    ? "bg-[#1c1e29] text-white shadow-inner active-view-mode"
-                    : "text-slate-500 hover:text-slate-300 inactive-view-mode"
-                }`}
-              >
-                <LayoutGrid size={13} />
-                {language === "EN" ? "Cards" : "Tarjetas"}
-              </button>
-              <button aria-pressed={!!(financialsViewMode === "table")}
-                onClick={() => setFinancialsViewMode("table")}
-                className={`px-3 py-1.5 rounded-lg transition-all duration-150 cursor-pointer flex items-center gap-1.5 ${
-                  financialsViewMode === "table"
-                    ? "bg-[#1c1e29] text-white shadow-inner active-view-mode"
-                    : "text-slate-500 hover:text-slate-300 inactive-view-mode"
-                }`}
-              >
-                <Table size={13} />
-                {language === "EN" ? "Table" : "Tabla"}
-              </button>
-            </div>
-          ) : (
+          {holdingsTabMode === "financials" ? null : (
             <div data-toggle id="holdings-view-toggle" className="holdings-view-toggle flex bg-[#121420] p-1 rounded-xl border border-slate-800/60 text-[11px] font-bold">
               <button aria-pressed={!!(viewMode === "cards")}
                 onClick={() => setViewMode("cards")}
@@ -2435,8 +2409,6 @@ export default function HoldingsTable({
           language={language}
           tickers={Array.from(new Set(positions.filter(p => !p.isCash).map(p => p.ticker)))}
           prefetchedData={effectiveFinancialsMap}
-          viewMode={financialsViewMode}
-          onViewModeChange={setFinancialsViewMode}
         />
       ) : phone ? (
         <MobilePositions

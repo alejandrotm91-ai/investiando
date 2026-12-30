@@ -746,6 +746,23 @@ Tras una separación de parte del negocio, las ventas, el flujo por acción y lo
 - La fórmula anterior (valoración 35, impulso 20, calidad 15, expectativas 15, caída 15) premiaba la caída: a más caída, más desplomes del EBIT (42 % con −40 % o más, 6 % con menos del 5 %) y más caídas posteriores. Tampoco funcionaba el descuento del PER solo: con más de un 35 % bajo su mediana, el BPA cayó un 26 % (mediana) al año siguiente y solo el 4 % de las acciones llegó al precio "a PER medio".
 - **Límites**: los pesos y umbrales se eligieron mirando estos mismos datos, así que fuera de ellos el resultado será algo peor. No predice rentabilidad: en todas las bandas la mitad de los dips, más o menos, bate a su sector a 12 meses. `fairPrice` no es un objetivo: con más de un 33 % de descuento, el 9 % estaba en ese precio un año después (37 % con un descuento del 10-20 %).
 
+## 15. Análisis de las cuentas (`src/utils/statementAnalysis.ts`)
+
+Reglas fijas, sin IA: la misma empresa con las mismas cuentas da siempre el mismo análisis. El motor devuelve códigos y cifras; las frases están en `src/components/financials/analysisText.ts`.
+
+- **Periodos**: 12 meses frente a los 12 anteriores (por defecto; si no hay ocho trimestres comparables, ejercicio frente a ejercicio), último trimestre frente al mismo de hace un año, y 3 años (o 2), con crecimiento anualizado. Solo periodos del mismo negocio (`comparableQuarters`, `comparableYears`); si la empresa se separó de una parte y no hay periodos comparables, esa vista no aparece.
+- **Tipo de empresa** (`companyKind` y la clasificación GICS): productos o servicios, software, cíclica, eléctrica o de servicios públicos, inmobiliaria, banco, aseguradora, gestora y empresa en fase temprana. El tipo decide qué gastos se separan, qué señales se miran y con qué umbrales.
+- **Gastos**: los que publica la empresa. Uno solo entra si la suma no pasa del total de gastos (ventas − beneficio operativo); lo que falta va en "Otros gastos". Así, las líneas de "De cada $100" suman siempre $100 (bancos y aseguradoras: hasta el beneficio antes de impuestos). Un gasto en rojo crece más que las ventas.
+- **Señales** (solo si hay dato; las que no cambian se nombran en una línea):
+  - Ritmo de las ventas frente al año anterior; compras de empresas (fondo de comercio); momento del ciclo (percentil de su margen en sus ejercicios, seis como mínimo: ≥ 80 % alto, ≤ 20 % bajo; sin 2020); beneficio que no se repite (`recurringTtm`, el mismo ajuste que los motores).
+  - Caja frente a beneficio: ≥ 160 % "más que su beneficio"; si es baja, solo se culpa a la inversión cuando explica al menos la mitad de la diferencia. Quema de caja: años que dura el efectivo (≥ 3 holgado, < 1,5 corto).
+  - Deuda neta ÷ EBITDA: 2 / 3,5 / 5; eléctricas 4,5 / 6 / 7,5; inmobiliarias 5,5 / 7,5 / 9,5. Cobertura de intereses: 1,5 / 3 / 6; en esas dos, 1,5 / 2,2 / 3.
+  - Rentabilidad de lo invertido: 8 % y 15 %. Bancos y aseguradoras: rentabilidad de los fondos propios, 8 % y 12 %, eficiencia, provisiones, préstamos y depósitos, siniestralidad y capital.
+  - Cobros, existencias y cobros por adelantado frente a las ventas; inversión; número de acciones; pago en acciones; dividendos y recompras frente a la caja libre (o al beneficio en financieras).
+- **Separación de parte del negocio** (señal `split`): si lo que publicó en su día supera en más de un 6 % a las ventas rehechas del mismo periodo y el activo ha bajado, se avisa y no se comparan cobros, existencias ni adelantos: el balance de entonces es el de la empresa entera, igual que el beneficio neto y la caja.
+- **Validación** (diciembre de 2026): 426 empresas, los tres periodos y los dos idiomas (unos 41.000 textos): ninguna suma distinta de $100 y ningún texto con cifras vacías.
+- **Límites**: los umbrales son convenciones, no predicciones; "Va bien" habla de las cuentas y no del precio. Las causas (por qué sube un coste) no están en las cuentas, y no se inventan.
+
 ---
 
 *Memoria de Cálculo DCF — investiando.app. Generada por Claude (Anthropic) — agosto 2026. No constituye asesoría de inversión.*

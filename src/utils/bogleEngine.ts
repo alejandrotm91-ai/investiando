@@ -272,6 +272,10 @@ function recurringShare(periods: any[], usual: any[][], before: any[], utility: 
   return share < 1 / 1.5 || share > 1.5 ? share : 1;
 }
 
+/** La misma proporción para los últimos 12 meses, con los ejercicios anteriores como referencia (del más reciente al más antiguo). */
+export const recurringTtm = (quarters: any[], annual: any[], utility: boolean): number =>
+  recurringShare(quarters, [quarters, annual.slice(0, 1), annual.slice(1, 2)], annual.slice(1, 3), utility);
+
 /**
  * Construye las entradas del modelo a partir de /api/stock y /api/portfolio/financials. `kind`: tipo de empresa del DCF;
  * si no es cíclica para él, aquí tampoco (el sector de Yahoo mete a Eaton y GE Vernova con los fabricantes de maquinaria).
@@ -301,7 +305,7 @@ export function buildBogleInputs(symbol: string, stock: any, fin: any, priceOver
   const quarters = Array.isArray(fin?.quarterly) ? fin.quarterly.slice(0, 4) : [];
   const cleans = profile === "general" && kind !== "cyclical" && !/financial/i.test(sector);
   const utility = /utilities/i.test(sector);
-  const shareTTM = cleans && quarters.length === 4 ? recurringShare(quarters, [quarters, annual.slice(0, 1), annual.slice(1, 2)], annual.slice(1, 3), utility) : 1;
+  const shareTTM = cleans && quarters.length === 4 ? recurringTtm(quarters, annual, utility) : 1;
   const shareFy = cleans ? recurringShare(annual.slice(0, 1), [annual.slice(0, 1), annual.slice(1, 2), annual.slice(2, 3)], annual.slice(1, 3), utility) : 1;
   const epsOwn = epsTTM !== null && epsTTM > 0 ? epsTTM * shareTTM : epsTTM;
   if (epsDesc[0]) epsDesc[0] *= shareFy;

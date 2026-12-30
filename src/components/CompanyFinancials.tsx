@@ -1,16 +1,14 @@
 import React, { useState, useEffect } from "react";
 import { getFinancials } from "../utils/financialsCache";
 import { fxNote } from "../utils/i18nLabels";
+import StatementAnalysis from "./financials/StatementAnalysis";
 import type { FxInfo } from "../data/localCurrency";
-import { apiErrorMessage, readJson } from "../lib/apiErrors";
-import { Loader2, ChevronLeft, ChevronRight, DollarSign, Activity, Building, Building2, LayoutGrid, Table, Coins, Wallet, Sparkles, TrendingUp, TrendingDown, Search } from "lucide-react";
+import { Loader2, ChevronLeft, ChevronRight, DollarSign, Activity, Building, LayoutGrid, Table, Coins, Search } from "lucide-react";
 
 interface CompanyFinancialsProps {
   language: "EN" | "ES";
   tickers: string[];
   prefetchedData?: Record<string, { annual: any[]; quarterly: any[] }>;
-  viewMode?: "cards" | "table";
-  onViewModeChange?: (mode: "cards" | "table") => void;
 }
 
 const formatFinancialNumber = (value: number, isRate?: boolean) => {
@@ -32,9 +30,7 @@ const formatFinancialNumber = (value: number, isRate?: boolean) => {
 export function CompanyFinancials({ 
   language, 
   tickers, 
-  prefetchedData,
-  viewMode: externalViewMode,
-  onViewModeChange
+  prefetchedData
 }: CompanyFinancialsProps) {
   const [selectedTicker, setSelectedTicker] = useState<string>(tickers[0] || "");
   // Sigue al ticker que llega de fuera (Stock Explorer): sin esto se quedaba con el primero
@@ -42,7 +38,9 @@ export function CompanyFinancials({
   useEffect(() => {
     if (externalTicker) setSelectedTicker(externalTicker);
   }, [externalTicker]);
-  const [internalViewMode, setInternalViewMode] = useState<"cards" | "table">("cards");
+  // Análisis (lo que dicen las cuentas) o los propios estados financieros
+  const [section, setSection] = useState<"analysis" | "statements">("analysis");
+  const [viewMode, setViewMode] = useState<"cards" | "table">("cards");
   const [searchInput, setSearchInput] = useState("");
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
   const dropdownRef = React.useRef<HTMLDivElement>(null);
@@ -70,8 +68,7 @@ export function CompanyFinancials({
       setIsDropdownOpen(false);
     }
   };
-  const viewMode = externalViewMode !== undefined ? externalViewMode : internalViewMode;
-  const setViewMode = onViewModeChange || setInternalViewMode;
+  const statements = section === "statements";
   const [periodMode, setPeriodMode] = useState<"annual" | "quarterly">("quarterly");
   const [statementType, setStatementType] = useState<"income" | "balance" | "cashflow">("income");
   const [financials, setFinancials] = useState<{ annual: any[]; annualAll?: any[]; quarterly: any[]; quarterlyAll?: any[]; fx?: FxInfo } | null>(null);
@@ -79,59 +76,6 @@ export function CompanyFinancials({
   const [colOffset, setColOffset] = useState(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  const [aiAnalysis, setAiAnalysis] = useState<any[] | null>(null);
-  const [aiLoading, setAiLoading] = useState(false);
-  const [aiError, setAiError] = useState<string | null>(null);
-
-  // El análisis es de una empresa: al cambiar de valor se quita, y una respuesta tardía no se muestra en otro
-  const tickerRef = React.useRef(selectedTicker);
-  tickerRef.current = selectedTicker;
-  useEffect(() => {
-    setAiAnalysis(null);
-    setAiError(null);
-  }, [selectedTicker]);
-
-  const generateAIAnalysis = async () => {
-    if (!financials) return;
-    const ticker = selectedTicker;
-    setAiLoading(true);
-    setAiError(null);
-    try {
-      // Tomamos solo lo esencial para no saturar tokens
-      const compactFinancials = {
-        annual: financials.annual.slice(0, 3).map(y => ({
-          date: y.date,
-          revenue: y.totalRevenue,
-          grossProfit: y.grossProfit,
-          operatingIncome: y.operatingIncome,
-          netIncome: y.netIncomeCommonStockholders,
-          eps: y.basicEPS,
-          fcf: y.freeCashFlow,
-          cash: y.cashAndCashEquivalents,
-          debt: y.totalDebt
-        }))
-      };
-
-      const res = await fetch("/api/financials-analysis", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ticker, financials: compactFinancials, language }),
-      });
-      const data = await readJson(res);
-      if (!res.ok) {
-        if (res.status !== 402) setAiError(apiErrorMessage(data, res.status, language)); // 402: ya se abre el selector de planes
-        return;
-      }
-      const parsed = JSON.parse(String(data?.text ?? "").replace(/```json/g, "").replace(/```/g, "").trim());
-      if (!Array.isArray(parsed)) throw new Error("format");
-      if (tickerRef.current === ticker) setAiAnalysis(parsed.filter((c) => c && typeof c === "object"));
-    } catch {
-      setAiError(language === "EN" ? "The analysis couldn't be generated. Try again." : "No se pudo generar el análisis. Inténtalo de nuevo.");
-    } finally {
-      setAiLoading(false);
-    }
-  };
 
   useEffect(() => {
     if (!selectedTicker) return;
@@ -379,24 +323,18 @@ export function CompanyFinancials({
   };
 
   return (
-    <div className="bg-theme-card/60 border border-theme-border/80 p-6 rounded-2xl flex flex-col gap-6">
-      
-      {/* Header & Controls */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-xl font-display font-bold text-theme-text-bright tracking-wide uppercase flex items-center gap-2 max-md:flex-wrap">
-            <Building2 className="text-emerald-500 dark:text-emerald-400" size={20} />
-            {language === "EN" ? "Company Financials" : "Datos Financieros"}
-          </h2>
-          <p className="max-md:hidden text-xs text-theme-text-muted mt-1">
-            {language === "EN" 
-              ? "Audited financial statements (Annual & Quarterly)" 
-              : "Estados financieros consolidados (Anuales y Trimestrales)"}
-          </p>
+    <div className="flex flex-col gap-5">
+      {/* Vista y controles */}
+      <div className="fa-top">
+        {tickers.length > 1 && <h2>{language === "EN" ? `${selectedTicker} financials` : `Finanzas de ${selectedTicker}`}</h2>}
+        <div className="dv">
+          <div className="dv-seg" role="group" aria-label={language === "EN" ? "View" : "Vista"}>
+            <button type="button" aria-pressed={!statements} onClick={() => setSection("analysis")}>{language === "EN" ? "Analysis" : "Análisis"}</button>
+            <button type="button" aria-pressed={statements} onClick={() => setSection("statements")}>{language === "EN" ? "Statements" : "Estados financieros"}</button>
+          </div>
         </div>
-
         <div className="flex items-center flex-wrap gap-3">
-          <div className={`relative flex items-center ${tickers.length === 1 ? "max-md:hidden" : ""}`} ref={dropdownRef}>
+          <div className={`relative flex items-center ${tickers.length === 1 ? "hidden" : ""}`} ref={dropdownRef}>
             <form onSubmit={handleSearchSubmit} className="flex bg-theme-sidebar p-1 rounded-xl border border-theme-border/70 text-[11px] font-bold">
               <input
                 type="text"
@@ -462,8 +400,8 @@ export function CompanyFinancials({
             )}
           </div>
 
-          {/* View Mode Toggle (Cards vs Table) - Only show internally if not provided externally */}
-          {externalViewMode === undefined && (
+          {/* View Mode Toggle (Cards vs Table) - solo en Estados financieros */}
+          {statements && (
             <div data-toggle className="flex bg-theme-sidebar p-1 rounded-xl border border-theme-border/70 text-[11px] font-bold">
               <button aria-pressed={!!(viewMode === "cards")}
                 onClick={() => setViewMode("cards")}
@@ -487,7 +425,7 @@ export function CompanyFinancials({
           )}
 
           {/* Años anteriores: ventana de columnas de la tabla (las más antiguas, a la derecha) */}
-          {viewMode === "table" && tableData.length > TABLE_COLS && (
+          {statements && viewMode === "table" && tableData.length > TABLE_COLS && (
             <div data-toggle className="flex items-center bg-theme-sidebar p-1 rounded-xl border border-theme-border/70 text-[11px] font-bold">
               <button
                 onClick={() => setColOffset(Math.max(0, offset - 1))}
@@ -514,7 +452,7 @@ export function CompanyFinancials({
           )}
 
           {/* Period Toggle */}
-          <div data-toggle className="flex bg-theme-sidebar p-1 rounded-xl border border-theme-border/70 text-[11px] font-bold">
+          {statements && <div data-toggle className="flex bg-theme-sidebar p-1 rounded-xl border border-theme-border/70 text-[11px] font-bold">
             <button aria-pressed={!!(periodMode === "annual")}
               onClick={() => setPeriodMode("annual")}
               className={`px-3 py-1.5 rounded-lg transition-all duration-150 cursor-pointer flex items-center gap-1.5 ${
@@ -531,9 +469,19 @@ export function CompanyFinancials({
             >
               {language === "EN" ? "Quarterly" : "Trimestral"}
             </button>
-          </div>
+          </div>}
         </div>
       </div>
+
+      {!statements ? (
+        loading || (!financials && !error) ? (
+          <div className="dv dv-skel" aria-busy="true"><i /><i /></div>
+        ) : error ? (
+          <p role="alert" className="text-sm text-rose-600 dark:text-rose-400">{language === "EN" ? "The accounts couldn't be loaded. Try again in a moment." : "No se han podido cargar las cuentas. Inténtalo de nuevo en un momento."}</p>
+        ) : (
+          <StatementAnalysis ticker={selectedTicker} financials={financials} language={language} onStatements={() => setSection("statements")} />
+        )
+      ) : (<>
 
       {/* View Mode: Cards */}
       {viewMode === "cards" ? (
@@ -791,85 +739,11 @@ export function CompanyFinancials({
         </>
       )}
 
+      </>)}
+
       {financials?.fx && !loading && (
         <p className="pt-4 text-xs text-theme-text-muted leading-relaxed">{fxNote(financials.fx, selectedTicker, language === "ES")}</p>
       )}
-
-      {/* AI Executive Analysis Section */}
-      <div className="mt-8 pt-8 border-t border-theme-border">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4 mb-4">
-          <div>
-            <h3 className="text-lg font-bold text-theme-text-bright flex items-center gap-2">
-              <Sparkles className="text-amber-500 dark:text-amber-400" size={18} />
-              {language === "EN" ? "Executive Financial Analysis" : "Análisis Financiero Ejecutivo"}
-            </h3>
-            <p className="text-xs text-theme-text-muted mt-1">
-              {language === "EN" 
-                ? "Get an AI read of the company's revenue, margins, cash flow and debt."
-                : "Recibe una lectura con IA de las ventas, los márgenes, la caja y la deuda de la empresa."}
-            </p>
-          </div>
-          <button
-            onClick={generateAIAnalysis}
-            disabled={aiLoading}
-            className="flex items-center justify-center gap-2 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-slate-950 font-bold px-5 py-2.5 rounded-xl transition-all shadow-md hover:shadow-amber-500/20 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
-          >
-            {aiLoading ? <Loader2 size={16} className="animate-spin" /> : <Sparkles size={16} />}
-            {language === "EN" ? "Generate Analysis" : "Generar Análisis"}
-          </button>
-        </div>
-
-        {aiError && (
-          <div className="bg-rose-500/10 border border-rose-500/20 text-rose-600 dark:text-rose-400 px-4 py-3 rounded-xl text-sm mb-4">
-            {aiError}
-          </div>
-        )}
-
-        {aiAnalysis && Array.isArray(aiAnalysis) && (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mt-6">
-            {aiAnalysis.map((card, idx) => {
-              const getCategoryIcon = (type?: string) => {
-                switch (type) {
-                  case "revenue":
-                    return <DollarSign size={15} className="text-amber-500 dark:text-amber-400" />;
-                  case "margin":
-                    return <Activity size={15} className="text-blue-500 dark:text-blue-400" />;
-                  case "cashflow":
-                    return <Wallet size={15} className="text-emerald-500 dark:text-emerald-400" />;
-                  case "debt":
-                    return <Coins size={15} className="text-purple-500 dark:text-purple-400" />;
-                  default:
-                    return null;
-                }
-              };
-
-              return (
-                <div key={idx} className="bg-theme-card border border-theme-border rounded-2xl p-5 shadow-md relative overflow-hidden flex flex-col hover:border-theme-border/90 hover:shadow-lg transition-all">
-                  <div className={`absolute top-0 left-0 w-1.5 h-full ${card.trend === "positive" ? "bg-emerald-500" : card.trend === "negative" ? "bg-rose-500" : "bg-slate-400 dark:bg-slate-600"}`}></div>
-                  
-                  <div className="flex items-start justify-between mb-3 pl-2">
-                      <div>
-                          <div className="flex items-center gap-2">
-                            {getCategoryIcon(card.iconType)}
-                            <h4 className="text-theme-text-bright font-bold text-sm">{card.title}</h4>
-                          </div>
-                          <span className="text-[10px] uppercase tracking-wider font-semibold text-theme-text-muted mt-1 block pl-0.5">{card.metric}</span>
-                      </div>
-                      <div className={`p-2 rounded-lg flex items-center justify-center ${card.trend === "positive" ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20" : card.trend === "negative" ? "bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20" : "bg-slate-500/10 text-theme-text-muted border border-theme-border"}`}>
-                         {card.trend === "positive" ? <TrendingUp size={16} /> : card.trend === "negative" ? <TrendingDown size={16} /> : <Activity size={16} />}
-                      </div>
-                  </div>
-                  
-                  <p className="text-xs text-theme-text leading-relaxed pl-2 mt-auto">
-                      {card.explanation}
-                  </p>
-                </div>
-              );
-            })}
-          </div>
-        )}
-      </div>
-
     </div>
   );
 }

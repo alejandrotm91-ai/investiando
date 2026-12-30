@@ -6,7 +6,6 @@ import { hit, tooMany, DAY } from "./rateLimit";
 // llaman a Claude); los admin no tienen cupo. Además hay un tope diario para toda la app, por si muchas
 // cuentas (p. ej. bots con correos desechables) se reparten el gasto.
 export const AI_DAILY_LIMITS: Record<string, number> = {
-  "/api/financials-analysis": 15,
   "/api/portfolio/generate-ai": 5,
   "/api/portfolio/extract-from-image": 5,
   "/api/portfolio/ai-report": 10,

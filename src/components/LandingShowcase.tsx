@@ -174,7 +174,7 @@ export default function LandingShowcase({ language, theme, onThemeChange, onLang
               <button type="button" className="lp-nav-link" onClick={() => go("lp-market")}>{t("Market", "Mercado")}</button>
               <button type="button" className="lp-nav-link" onClick={() => go("lp-explorer")}>{t("Stock Explorer", "Buscador de Acciones")}</button>
               <button type="button" className="lp-nav-link" onClick={() => go("lp-portfolio")}>{t("Portfolio", "Portafolio")}</button>
-              <button type="button" className="lp-nav-link" onClick={() => go("lp-ai")}>{t("AI", "IA")}</button>
+              <button type="button" className="lp-nav-link" onClick={() => go("lp-ai")}>{t("Analysis", "Análisis")}</button>
               <button type="button" className="lp-nav-link" onClick={() => go("lp-pricing")}>{t("Pricing", "Precios")}</button>
             </div>
             <div style={{ display: "flex", alignItems: "center", gap: 8, marginLeft: "auto" }}>
@@ -738,23 +738,23 @@ export default function LandingShowcase({ language, theme, onThemeChange, onLang
             </div>
           </section>
 
-          {/* 04 ANALISTA IA */}
+          {/* 04 ANÁLISIS DE LAS CUENTAS */}
           <section id="lp-ai" style={{ padding: "140px 24px 40px", scrollMarginTop: 72 }}>
             <div style={{ maxWidth: 1200, margin: "0 auto", display: "flex", flexWrap: "wrap", gap: 56, alignItems: "center" }}>
               <div className="lp-rv" style={{ flex: "1 1 380px", minWidth: 0 }}>
-                <div className="lp-mono" style={eyebrow}>04 · {t("AI", "IA")}</div>
-                <h2 className="lp-h" style={h2}>{t("AI that reads the statements with you", "IA que lee las cuentas contigo")}</h2>
+                <div className="lp-mono" style={eyebrow}>04 · {t("ANALYSIS", "ANÁLISIS")}</div>
+                <h2 className="lp-h" style={h2}>{t("The accounts, in plain words", "Las cuentas, en claro")}</h2>
                 <p style={lead}>
                   {t(
-                    "Get a plain-language read of a company's revenue, margins, cash flow and debt. The AI works from the same official filings you see on screen.",
-                    "Recibe una lectura clara de las ventas, los márgenes, la caja y la deuda de una empresa. La IA trabaja con los mismos informes oficiales que ves en pantalla."
+                    "See what is growing faster than sales, where each $100 goes and whether profit turns into cash, with the measures that matter for each type of company. Straight from its official filings.",
+                    "Mira qué crece más deprisa que las ventas, en qué se va cada $100 y si el beneficio se convierte en caja, con las medidas que importan en cada tipo de empresa. Directo de sus informes oficiales."
                   )}
                 </p>
                 <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(170px, 1fr))", gap: 12, marginTop: 26 }}>
                   {[
-                    [t("Statement analysis", "Análisis de cuentas"), t("Revenue, margins, cash flow and balance sheet", "Ventas, márgenes, caja y balance")],
-                    [t("Portfolio builder", "Creador de carteras"), t("A starting portfolio from your strategy", "Una cartera inicial según tu estrategia")],
-                    [t("Import a screenshot", "Importa una captura"), t("Load positions from your broker's screen", "Carga posiciones desde la pantalla de tu bróker")],
+                    [t("Statement analysis", "Análisis de cuentas"), t("Sales, costs, cash and debt, by company type", "Ventas, gastos, caja y deuda, según el tipo de empresa")],
+                    [t("AI portfolio builder", "Carteras con IA"), t("A starting portfolio from your strategy", "Una cartera inicial según tu estrategia")],
+                    [t("Import a screenshot with AI", "Importa una captura con IA"), t("Load positions from your broker's screen", "Carga posiciones desde la pantalla de tu bróker")],
                   ].map(([a, b]) => (
                     <div key={a} style={{ padding: 16, borderRadius: 16, border: "1px solid var(--line)", background: "var(--card)" }}>
                       <div style={{ fontWeight: 700, fontSize: 15 }}>{a}</div>
@@ -765,20 +765,23 @@ export default function LandingShowcase({ language, theme, onThemeChange, onLang
               </div>
               <div className="lp-rv-scale" style={{ flex: "1.1 1 460px", minWidth: 0 }}>
                 <div style={{ ...card, padding: 24, display: "flex", flexDirection: "column", gap: 14 }}>
-                  <div style={{ alignSelf: "flex-end", maxWidth: "80%", padding: "12px 16px", borderRadius: "16px 16px 4px 16px", background: "var(--selected)", fontSize: 14 }}>
-                    {t("Analyze the company's financial statements", "Analiza los estados financieros de la empresa")}
-                  </div>
-                  <div style={{ display: "flex", gap: 12, alignItems: "flex-start" }}>
-                    <span style={{ flex: "none", width: 34, height: 34, borderRadius: 10, background: "var(--accent-bg)", color: "var(--on-accent)", display: "flex", alignItems: "center", justifyContent: "center" }}>
-                      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9z" /></svg>
-                    </span>
-                    <div style={{ padding: "14px 16px", borderRadius: "4px 16px 16px 16px", background: "var(--card-2)", fontSize: 14, lineHeight: 1.6 }}>
-                      <div style={{ fontWeight: 700, marginBottom: 6 }}>{t("Free cash flow", "Flujo de caja libre")}</div>
-                      <div>{t("Sales grew 12% and operating margin rose to 31%. Free cash flow covers the dividend and the share buybacks.", "Las ventas crecieron un 12 % y el margen operativo subió al 31 %. El flujo de caja libre cubre el dividendo y las recompras.")}</div>
-                      <div style={{ marginTop: 8, color: "var(--muted)" }}>{t("To watch: debt is up for the second year in a row, although cash still exceeds it.", "A vigilar: la deuda sube por segundo año seguido, aunque la caja todavía la supera.")}</div>
+                  <div className="lp-h" style={{ fontSize: 24, fontWeight: 650, lineHeight: 1.2, letterSpacing: "-0.03em" }}>{t("It sells 12% more, but it keeps less of each sale", "Vende un 12 % más, pero se queda con menos de cada venta")}</div>
+                  {([
+                    [t("Cost of sales", "Coste de ventas"), "+18%", 100, "var(--dn-text)"],
+                    [t("Sales", "Ventas"), "+12%", 67, "var(--muted)"],
+                    [t("Research and development", "Investigación y desarrollo"), "+9%", 50, "var(--muted)"],
+                    [t("Operating profit", "Beneficio operativo"), "+4%", 22, "var(--accent-bg)"],
+                  ] as [string, string, number, string][]).map(([name, v, w, c]) => (
+                    <div key={name}>
+                      <div style={{ display: "flex", justifyContent: "space-between", fontSize: 14, fontWeight: 600 }}><span>{name}</span><span>{v}</span></div>
+                      <div style={{ position: "relative", height: 10, marginTop: 7, borderRadius: 5, background: "var(--card-2)" }}>
+                        <div style={{ width: `${w}%`, height: "100%", borderRadius: 4, background: c }} />
+                        <div style={{ position: "absolute", top: -3, bottom: -3, left: "67%", width: 2, marginLeft: -1, background: "var(--text)" }} />
+                      </div>
                     </div>
-                  </div>
-                  <div style={{ fontSize: 11, color: "var(--muted)", textAlign: "right" }}>{t("Illustrative answer", "Respuesta ilustrativa")}</div>
+                  ))}
+                  <div style={{ fontSize: 14, lineHeight: 1.6, color: "var(--muted)" }}>{t("Cost of sales is growing faster than sales and eats into profit.", "El coste de ventas crece más deprisa que las ventas y se come parte del beneficio.")}</div>
+                  <div style={{ fontSize: 11, color: "var(--muted)", textAlign: "right" }}>{t("Illustrative example", "Ejemplo ilustrativo")}</div>
                 </div>
               </div>
             </div>
@@ -852,7 +855,7 @@ export default function LandingShowcase({ language, theme, onThemeChange, onLang
                       t("Company KPIs and segments", "KPIs y segmentos de cada empresa"),
                       t("Valuation: multiples, intrinsic value and Bogle engines", "Valoración: múltiplos, valor intrínseco y motores de Bogle"),
                       t("Portfolio simulation and analysis", "Simulación y análisis de tu cartera"),
-                      t("AI statement analysis, portfolios and screenshot import", "Análisis de estados financieros, carteras e importación de capturas con IA"),
+                      t("AI portfolios and screenshot import", "Carteras e importación de capturas con IA"),
                       t("Up to 2 portfolios", "Hasta 2 carteras"),
                     ],
                   },
