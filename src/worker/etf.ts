@@ -1,4 +1,5 @@
 import { Hono } from "hono";
+import { forwardPeUsd } from "./foreignUsd";
 import type { AppEnv } from "./env";
 import { getYahoo } from "./yahoo";
 import { rememberPayload, recallPayload } from "./quoteCache";
@@ -344,7 +345,7 @@ async function extraQuotes(fund: string, list: { ticker: string | null; pct: num
     for (const q of r) {
       if (!q?.symbol) continue;
       const pe = num(q.trailingPE);
-      const fpe = num(q.forwardPE);
+      const fpe = q.financialCurrency && q.financialCurrency !== "USD" ? forwardPeUsd(q.regularMarketPrice, q.epsForward, q.trailingPE, q.forwardPE) : num(q.forwardPE);
       const dy = num(q.trailingAnnualDividendYield) ?? (num(q.dividendYield) !== null ? (q.dividendYield as number) / 100 : null);
       out.set(String(q.symbol).toUpperCase(), { pe: pe && pe > 0 ? pe : null, forwardPe: fpe && fpe > 0 ? fpe : null, divYield: dy !== null ? dy * 100 : null });
     }

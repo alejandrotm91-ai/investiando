@@ -7,6 +7,8 @@ import { AlertTriangle, Check, ChevronDown, Copy, RotateCcw } from "lucide-react
 import { growthPath, impliedGrowth, impliedReturn, runDcf, scenarioDrivers, type DcfModel, type DcfScenarioId, type ModelDrivers } from "../../utils/threeStatementModel";
 import { intrinsicValue, type EngineCustom, type IntrinsicValue } from "../../utils/intrinsicValue";
 import { big, blockText, flagText, isNum, memoText, pc, scenarioName, usd } from "./dcfText";
+import { fxNote } from "../../utils/i18nLabels";
+import type { FxInfo } from "../../data/localCurrency";
 import Methods from "./Methods";
 import { skipWhy } from "./methodText";
 import EnginesOfReturn, { EnginesDetails } from "../bogle/EnginesOfReturn";
@@ -52,7 +54,7 @@ export default function DcfValue({ ticker, fin, points, quote, scenario, custom,
   return (
     <div className="dv-page">
       <div className="dv-top">
-        {iv.value === null ? <Blocked iv={iv} ticker={ticker} es={es} /> : <Hero ticker={ticker} price={price} iv={iv} now={iv.value} range={range} scenario={scenario} onScenario={onScenario} es={es} />}
+        {iv.value === null ? <Blocked iv={iv} ticker={ticker} es={es} /> : <Hero ticker={ticker} price={price} iv={iv} fx={fin?.fx} now={iv.value} range={range} scenario={scenario} onScenario={onScenario} es={es} />}
         <Methods iv={iv} price={price} isBank={!!model.equity} es={es} />
       </div>
       {any && (
@@ -174,13 +176,14 @@ export function ValueHero({ label, ticker, price, now, range, scenario, onScenar
   );
 }
 
-function Hero({ iv, ticker, es, ...rest }: { ticker: string; price: number; iv: IntrinsicValue; now: number; range: Record<"bear" | "base" | "bull", number | null>; scenario: DcfScenarioId; onScenario: (s: DcfScenarioId) => void; es: boolean }) {
+function Hero({ iv, fx, ticker, es, ...rest }: { ticker: string; price: number; iv: IntrinsicValue; fx?: FxInfo; now: number; range: Record<"bear" | "base" | "bull", number | null>; scenario: DcfScenarioId; onScenario: (s: DcfScenarioId) => void; es: boolean }) {
   const split = iv.low! > 0 ? iv.high! / iv.low! : Infinity; // cuánto discrepan los métodos
   return (
     <ValueHero {...rest} ticker={ticker} es={es} label={es ? `Valor intrínseco por acción · media de ${iv.used} métodos${iv.engines?.custom ? " con tus supuestos" : ""}` : `Intrinsic value per share · average of ${iv.used} methods${iv.engines?.custom ? " with your assumptions" : ""}`}>
       {split > 2.5
         ? es ? `Los métodos no se ponen de acuerdo: van de ${usd(iv.low)} a ${usd(iv.high)}. Toma la media como una orientación.` : `The methods disagree: they range from ${usd(iv.low)} to ${usd(iv.high)}. Take the average as a rough guide.`
         : es ? `Los métodos van de ${usd(iv.low)} a ${usd(iv.high)}.` : `The methods range from ${usd(iv.low)} to ${usd(iv.high)}.`}
+      {fx && <span className="dv-fx" data-testid="fx-note">{fxNote(fx, ticker, es, true)}</span>}
     </ValueHero>
   );
 }

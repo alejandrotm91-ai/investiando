@@ -58,6 +58,7 @@ html.dark .dv-seg button[aria-pressed="true"] { background: #2a344b; }
 .dv-scen button[aria-pressed="true"] { background: var(--m-surface); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
 html.dark .dv-scen button[aria-pressed="true"] { background: #2a344b; }
 .dv .dv-note { margin-top: 12px; font-size: 13.5px; line-height: 1.45; color: var(--m-soft); }
+.dv .dv-fx { display: block; margin-top: 8px; }
 
 /* ---------- 2. cascada ---------- */
 .dv-steps > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 16px; padding: 13px 0; }

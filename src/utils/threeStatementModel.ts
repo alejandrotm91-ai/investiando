@@ -1297,7 +1297,8 @@ export function runDcf(annual: any[] | undefined, quarterly: any[] | undefined, 
     staleQuote: quote.isFallback === true,
   });
   const block: DcfBlock | null =
-    LOCAL_CURRENCY_SCORE.has(String(quote.symbol ?? "")) || (quote.financialCurrency && quote.financialCurrency !== "USD") ? "foreign"
+    // Cuentas en otra moneda: solo si el servidor las ha pasado a dólares por ADR (worker/foreignUsd.ts)
+    (LOCAL_CURRENCY_SCORE.has(String(quote.symbol ?? "")) || (quote.financialCurrency && quote.financialCurrency !== "USD")) && !a[0]?.fxFrom ? "foreign"
     : calibration.kind === "financial" && !equity ? "financial"
     : calibration.kind === "reit" ? "reit"
     : !(calibration.dilutedShares > 0) ? "no_shares"

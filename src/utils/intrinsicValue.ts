@@ -27,6 +27,7 @@ export type SkipReason =
   | DcfBlock
   | "no_eps" // sin beneficio por acción positivo
   | "thin_eps" // gana, pero menos de la cuarta parte de lo previsto: un múltiplo sobre casi nada no dice nada
+  | "one_off_eps" // el beneficio de 12 meses es un ingreso puntual y el negocio pierde en los dos últimos trimestres
   | "no_history" // sin historia suficiente de su múltiplo
   | "no_forward" // sin previsión de beneficio positiva
   | "no_peers" // menos de 5 comparables
@@ -213,9 +214,11 @@ export function intrinsicValue(fin: any, stock: any, points: any[] | null | unde
   const eps = inputs.epsBase;
   const fwd0 = num(stock?.forwardEps), fwd = fwd0 === null ? null : fwd0 * cycle;
   const thin = eps !== null && eps > 0 && fwd !== null && eps < fwd * 0.25;
-  const hasEps = eps !== null && eps > 0 && !thin;
+  // Gana dinero en 12 meses por un ingreso puntual, pero su negocio pierde en los dos últimos trimestres (Lakefront)
+  const oneOff = eps !== null && eps > 0 && !isBank && !reit && (dcf.block === "past_losses" || dcf.block === "no_profit") && [0, 1].every((i) => (num(quarterly[i]?.operatingIncome) ?? 0) < 0 && (num(quarterly[i]?.dilutedEPS) ?? 0) < eps * 0.05);
+  const hasEps = eps !== null && eps > 0 && !thin && !oneOff;
   const norm = eps !== null && raw.epsTTM && Math.abs(eps / raw.epsTTM - 1) > 0.02 ? 1 : 0; // no es el de los últimos 12 meses
-  const noEps: SkipReason = thin ? "thin_eps" : "no_eps";
+  const noEps: SkipReason = thin ? "thin_eps" : oneOff ? "one_off_eps" : "no_eps";
   const g = inputs.epsGrowthModel;
   const ke = clamp(cal.costOfEquity, MIN_COST_OF_EQUITY, 14) / 100;
   const list = Array.isArray(points) ? points : [];

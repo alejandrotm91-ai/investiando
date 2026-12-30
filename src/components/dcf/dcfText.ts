@@ -61,8 +61,8 @@ export function blockText(b: DcfBlock, t: string, es: boolean): { title: string;
       `${t} necesita más capital del que genera`, "Con estos supuestos tendría que retener más de lo que gana, así que no quedaría nada que repartir. Prueba con un crecimiento menor o una rentabilidad mayor.",
       `${t} needs more capital than it generates`, "With these assumptions it would have to retain more than it earns, leaving nothing to pay out. Try lower growth or a higher return."],
     foreign: [
-      `Sin valor intrínseco para ${t}`, "Publica sus cuentas en otra moneda, y mezclarlas con el precio en dólares daría una cifra falsa.",
-      `No intrinsic value for ${t}`, "It reports in another currency, and mixing that with a dollar price would give a false figure."],
+      `Sin valor intrínseco para ${t}`, "Publica sus cuentas en otra moneda y no se han podido pasar a dólares por acción: falta el tipo de cambio o no se sabe a cuántas acciones equivale lo que cotiza en EE. UU.",
+      `No intrinsic value for ${t}`, "It reports in another currency and its accounts couldn't be converted to dollars per share: the exchange rate is missing, or it isn't clear how many shares the US listing stands for."],
   };
   const [a, x, c, d] = T[b];
   return es ? { title: a, text: x } : { title: c, text: d };

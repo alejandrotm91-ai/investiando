@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from "react";
 import { getFinancials } from "../utils/financialsCache";
+import { fxNote } from "../utils/i18nLabels";
+import type { FxInfo } from "../data/localCurrency";
 import { apiErrorMessage, readJson } from "../lib/apiErrors";
 import { Loader2, ChevronLeft, ChevronRight, DollarSign, Activity, Building, Building2, LayoutGrid, Table, Coins, Wallet, Sparkles, TrendingUp, TrendingDown, Search } from "lucide-react";
 
@@ -72,7 +74,7 @@ export function CompanyFinancials({
   const setViewMode = onViewModeChange || setInternalViewMode;
   const [periodMode, setPeriodMode] = useState<"annual" | "quarterly">("quarterly");
   const [statementType, setStatementType] = useState<"income" | "balance" | "cashflow">("income");
-  const [financials, setFinancials] = useState<{ annual: any[]; annualAll?: any[]; quarterly: any[]; quarterlyAll?: any[] } | null>(null);
+  const [financials, setFinancials] = useState<{ annual: any[]; annualAll?: any[]; quarterly: any[]; quarterlyAll?: any[]; fx?: FxInfo } | null>(null);
   // Tabla: ventana de columnas visibles (0 = las más recientes); las flechas muestran los años anteriores
   const [colOffset, setColOffset] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -157,7 +159,7 @@ export function CompanyFinancials({
         const sortedAnnual = [...(data.annual || [])].sort(sortFn);
         const sortedQuarterly = [...(data.quarterly || [])].sort(sortFn);
         
-        setFinancials({ annual: sortedAnnual, annualAll: data.annualAll ? [...data.annualAll].sort(sortFn) : undefined, quarterly: sortedQuarterly, quarterlyAll: data.quarterlyAll ? [...data.quarterlyAll].sort(sortFn) : undefined });
+        setFinancials({ annual: sortedAnnual, annualAll: data.annualAll ? [...data.annualAll].sort(sortFn) : undefined, quarterly: sortedQuarterly, quarterlyAll: data.quarterlyAll ? [...data.quarterlyAll].sort(sortFn) : undefined, fx: data.fx });
       } catch (err: any) {
         setError(err.message);
       } finally {
@@ -787,6 +789,10 @@ export function CompanyFinancials({
             )}
           </div>
         </>
+      )}
+
+      {financials?.fx && !loading && (
+        <p className="pt-4 text-xs text-theme-text-muted leading-relaxed">{fxNote(financials.fx, selectedTicker, language === "ES")}</p>
       )}
 
       {/* AI Executive Analysis Section */}

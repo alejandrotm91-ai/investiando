@@ -1,10 +1,9 @@
-// Cuentas anuales, solo para el score de salud, de las extranjeras de LOCAL_CURRENCY_SCORE (TSMC en
+// Cuentas anuales, en su moneda, de las extranjeras de LOCAL_CURRENCY_SCORE (TSMC en
 // dólares taiwaneses, ASML en euros…). Cálculo puro, sin red ni base de datos.
 //
 // Casi todo el score son porcentajes y cocientes, que no dependen de la moneda. Las cifras se quedan en la
-// moneda de la empresa y se guardan aparte (sec_meta `score:TICKER`): scores.ts es el único que las lee.
-// Los modelos (DCF, Bogle, múltiplos, Dip Finder) comparan cifras por acción con el precio en dólares y no
-// deben recibirlas nunca.
+// moneda de la empresa y se guardan aparte (sec_meta `score:TICKER`). El DCF, los motores y los múltiplos comparan con
+// un precio en dólares: solo las reciben ya convertidas por foreignUsd.ts (legacy/routes.ts).
 
 import { normalizeCompanyFacts, type CompanyFacts, type SecFact, type SecPeriod } from "./normalize";
 import { annualFactsFromForeign } from "./foreignCore";

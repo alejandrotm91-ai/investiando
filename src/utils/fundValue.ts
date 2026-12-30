@@ -10,7 +10,6 @@
 import { fetchEtf, type EtfData, type EtfHolding } from "./etf";
 import { getFinancials, getStock, getValuation } from "./financialsCache";
 import { intrinsicValue, needsPoints, type EngineScenario } from "./intrinsicValue";
-import { LOCAL_CURRENCY_SCORE } from "../data/localCurrency";
 
 /**
  * Peso mínimo, en %. Lo normal es que valor y precio de una empresa difieran un 23 % (mediana de 420): con menos de
@@ -74,7 +73,6 @@ export function pickHoldings(etf: EtfData | null): { block?: FundBlock; picked: 
 async function loadCompany(h: EtfHolding): Promise<Company> {
   const base = { ticker: h.ticker, name: h.name, pct: h.pct! };
   if (!h.ticker) return { ...base, skip: "unknown" };
-  if (LOCAL_CURRENCY_SCORE.has(h.ticker)) return { ...base, skip: "foreign" };
   const [fin, quote] = await Promise.all([getFinancials(h.ticker), getStock(h.ticker)]);
   if (!fin || !(Number(quote?.price) > 0)) return { ...base, skip: "failed" };
   if (!fin.annual?.length) return { ...base, skip: "no_data" };

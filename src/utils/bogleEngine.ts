@@ -230,12 +230,24 @@ export function peakGrowth(annualRows: any[] | undefined, quarterly: any[], buyb
   return { g, note: `cíclica en un buen momento: ventas ${c.cagr}% anual (${c.label}) + recompras ${buybackYield}% = ${round1(raw)}%, acotado a 0-8% → ${g}%` };
 }
 
+/**
+ * BPA de 12 meses. En las extranjeras pasadas a dólares (`fin.fx`), el de sus propias cuentas, con el que se calcula
+ * también su PER histórico: el de Yahoo falla a veces (Aeroméxico, 10 $ en vez de 1).
+ */
+function ownEps(fin: any, yahoo: number | null): number | null {
+  if (!fin?.fx?.ratio) return yahoo;
+  const q = (Array.isArray(fin.quarterly) ? fin.quarterly : []).slice(0, 4).map((p: any) => num(p?.dilutedEPS));
+  if (q.length === 4 && q.every((x: number | null) => x !== null)) return q.reduce((s: number, x: number) => s + x, 0);
+  const year = num(fin.annual?.[0]?.dilutedEPS);
+  return year === null || (yahoo !== null && year > 0 && yahoo > year / 2 && yahoo < year * 2) ? yahoo : year;
+}
+
 /** Construye las entradas del modelo a partir de /api/stock y /api/portfolio/financials. */
 export function buildBogleInputs(symbol: string, stock: any, fin: any, priceOverride?: number | null): BogleInputs {
   const issues: string[] = [];
   const notes: string[] = [];
   const price = num(priceOverride) ?? num(stock?.price);
-  const epsTTM = num(stock?.trailingEps);
+  const epsTTM = ownEps(fin, num(stock?.trailingEps));
   const epsFwd = num(stock?.forwardEps);
   if (price === null || price <= 0) issues.push("sin precio");
   const stale = stock?.isFallback === true && priceOverride == null;

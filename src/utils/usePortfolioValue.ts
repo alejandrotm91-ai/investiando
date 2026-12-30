@@ -2,7 +2,6 @@
 // página (intrinsicValue.ts; en los ETF y fondos, fundValue.ts). El efectivo y lo que no se puede valorar cuentan a su
 // precio de mercado: no suman ni restan. El préstamo del margen no se resta, igual que en el valor de Resumen.
 import { useEffect, useMemo, useState } from "react";
-import { LOCAL_CURRENCY_SCORE } from "../data/localCurrency";
 import type { Position } from "../types";
 import { getFinancials, getStock, getValuation } from "./financialsCache";
 import type { CompanySkip } from "./fundValue";
@@ -37,13 +36,11 @@ export interface PortfolioValue {
 }
 
 const SCENARIOS: EngineScenario[] = ["bear", "base", "bull"];
-const isForeign = (t: string) => LOCAL_CURRENCY_SCORE.has(t);
 const PARALLEL = 5;
 /** Con menos cartera valorada que esto la cifra sería casi el propio precio (mismo corte que en los fondos). */
 const MIN_VALUED = 30;
 
 async function load(ticker: string): Promise<Loaded> {
-  if (isForeign(ticker)) return { fin: null, quote: null, points: [] };
   const [fin, quote] = await Promise.all([getFinancials(ticker), getStock(ticker)]);
   const points = fin?.annual?.length && quote && needsPoints(quote, fin) ? await getValuation(ticker) : null;
   return { fin, quote, points: Array.isArray(points?.points) ? points.points : [] };
@@ -90,7 +87,6 @@ export function usePortfolioValue(positions: Position[]): PortfolioValue {
     const out: Record<string, ByScenario | PositionSkip> = {};
     if (!ready) return out;
     for (const t of tickers) {
-      if (isForeign(t)) { out[t] = "foreign"; continue; }
       const { fin, quote, points } = data[t];
       if (!fin || !(Number(quote?.price) > 0)) { out[t] = "failed"; continue; }
       if (!fin.annual?.length) continue; // fondo

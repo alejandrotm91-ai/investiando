@@ -13,6 +13,10 @@ import { secForModels } from "../sec/sync";
 import { sparkQuotes, liveQuote, treasury10y } from "../spark";
 import { mergeSecWithYahoo, adjustForSplits } from "../sec/merge";
 import { validTicker } from "../security/http";
+import { ADR_SHARES, LOCAL_CURRENCY } from "../../data/localCurrency";
+import { adrShareCount, forwardPeUsd, fxAt, toUsdPerAdr, usdQuote } from "../foreignUsd";
+import { fxRate } from "../fx";
+import type { ScoreAccounts } from "../sec/scoreAccounts";
 
 const MODEL_YEARS = 6; // ejercicios de la SEC que reciben los modelos
 const MODEL_QUARTERS = 14; // trimestres de la SEC que reciben los modelos (la SEC guarda hasta 44)
@@ -1471,6 +1475,7 @@ export function registerLegacyRoutes(app: LegacyApp) {
                 // Solo la cotización de ahora: el resumen puede tener hasta 10 minutos
                 var priceInfo = extractPriceAndQuoteData(q);
                 var hasSummary = !!summary;
+                var foreign = !!LOCAL_CURRENCY[yahooTicker] || (!!q.financialCurrency && q.financialCurrency !== "USD" && q.currency === "USD");
                 // Piotroski es una prueba de empresa: en un fondo o ETF no tiene sentido (sale una cifra sin base).
                 var pScore: number | null = q.quoteType === "ETF" || q.quoteType === "MUTUALFUND" ? null : calculatePiotroskiScoreFromSummary(summary, q);
                 // Fondos: Yahoo da el reparto como rentabilidad (yield) y deja el importe por acción en 0 o vacío
@@ -1498,9 +1503,9 @@ export function registerLegacyRoutes(app: LegacyApp) {
                 isAfterHoursPrice: priceInfo.isAfterHoursPrice,
                 longName: q.longName || q.shortName || q.symbol,
                 trailingPE: trailingPE !== null ? trailingPE : (q.trailingPE || q.trailingPe || null),
-                forwardPE: forwardPE !== null ? forwardPE : (q.forwardPE || q.forwardPe || null),
+                forwardPE: foreign ? forwardPeUsd(q.regularMarketPrice, q.epsForward, trailingPE ?? q.trailingPE, forwardPE ?? q.forwardPE) : forwardPE !== null ? forwardPE : (q.forwardPE || q.forwardPe || null),
                 pegRatio: pegRatio !== null ? pegRatio : (q.pegRatio !== undefined ? q.pegRatio : (q.priceToEarningsGrowth !== undefined ? q.priceToEarningsGrowth : null)),
-                evEbitda: evEbitda !== null ? evEbitda : null,
+                evEbitda: foreign ? null : evEbitda !== null ? evEbitda : null, // Yahoo mezcla las dos monedas
                 fiftyTwoWeekHigh: fiftyTwoWeekHigh !== null ? fiftyTwoWeekHigh : (q.fiftyTwoWeekHigh || null),
                 targetMeanPrice: targetMeanPrice !== null ? targetMeanPrice : null,
                 targetHighPrice: targetHighPrice !== null ? targetHighPrice : null,
@@ -1712,6 +1717,12 @@ export function registerLegacyRoutes(app: LegacyApp) {
   const financialsCache: Record<string, { data: { annual: any[]; quarterly: any[]; avgPe?: number | null; peHistory?: any[]; currentPrice?: number | null }; timestamp: number }> = {};
   const FINANCIALS_CACHE_TTL = 1000 * 60 * 30; // 30 mins
 
+  /** Ejercicios de la SEC en la moneda de la empresa (tabla sec_meta, ver sec/scoreAccounts.ts). */
+  async function localAccounts(ticker: string): Promise<ScoreAccounts | null> {
+    const row = await (cfEnv as any)?.DB?.prepare("SELECT value FROM sec_meta WHERE key = ?").bind(`score:${ticker}`).first().catch(() => null);
+    try { return row?.value ? JSON.parse(row.value) : null; } catch { return null; }
+  }
+
   async function fetchSingleTickerFinancials(rawTicker: string) {
     const sym = rawTicker.toUpperCase().trim();
     if (!sym || sym === "CASH") return { annual: [], quarterly: [], avgPe: null, peHistory: [], currentPrice: null };
@@ -1772,16 +1783,41 @@ export function registerLegacyRoutes(app: LegacyApp) {
       const sortFn = (a: any, b: any) => new Date(b.date).getTime() - new Date(a.date).getTime();
       // SEC primero (10-K/10-Q); Yahoo rellena lo que falte y aporta precios y P/E.
       const sec = await secPromise;
-      const yahooAnnual = Array.isArray(annual) ? [...annual].sort(sortFn) : [];
-      const yahooQuarterly = Array.isArray(quarterly) ? [...quarterly].sort(sortFn) : [];
+      let yahooAnnual = Array.isArray(annual) ? [...annual].sort(sortFn) : [];
+      let yahooQuarterly = Array.isArray(quarterly) ? [...quarterly].sort(sortFn) : [];
+      // Extranjeras con cuentas en otra moneda: a dólares por ADR (foreignUsd.ts)
+      let fx: any = null, fxHist: [number, number][] = [];
+      let local: ScoreAccounts | null = null;
+      if (!sec && yahooAnnual.length) {
+        const known = LOCAL_CURRENCY[yahooTicker];
+        // Sin cotización, la última ficha guardada: moneda y capitalización ÷ precio (número de ADR)
+        const q = quote?.marketCap ? quote : (await recallPayload(`STOCK:${sym}`))?.data;
+        const cur = known ?? q?.financialCurrency;
+        if (cur && (known || cur !== "USD")) {
+          const [rate, accounts] = await Promise.all([fxRate(cur), known ? localAccounts(yahooTicker) : null]);
+          // Sin cambio no se devuelven cifras en otra moneda como si fueran dólares
+          if (!rate) throw new Error(`${sym}: sin tipo de cambio ${cur}`);
+          const usd = toUsdPerAdr({ sec: accounts?.annual ?? [], yahooAnnual, yahooQuarterly, currency: cur, rate: rate.rate, adrShares: adrShareCount(q), knownRatio: ADR_SHARES[yahooTicker] });
+          yahooAnnual = usd.annual;
+          yahooQuarterly = usd.quarterly;
+          fx = usd.fx;
+          fxHist = rate.hist;
+          local = accounts;
+        }
+      }
+      // Yahoo da las fechas como `Date`; los cálculos de abajo esperan texto, como en la SEC
+      const textDate = (p: any) => (p?.date instanceof Date ? { ...p, date: p.date.toISOString().slice(0, 10) } : p);
+      if (!sec) { yahooAnnual = yahooAnnual.map(textDate); yahooQuarterly = yahooQuarterly.map(textDate); }
+      // Precio de otra fecha frente a cifras al cambio de hoy: se lleva también al cambio de hoy
+      const fxK = (t: number) => (fx ? fxAt(fxHist, t, fx.rate) / fx.rate : 1);
       const splits = (chart as any)?.events?.splits ?? [];
       // Los modelos usan 6 ejercicios, como antes (la SEC guarda 11 para los segmentos): con más años
       // cambiarían cálculos como el CAGR del BPA, que va del primer al último ejercicio recibido
-      const cleanAnnual = sec ? adjustForSplits(mergeSecWithYahoo(sec.annual.slice(0, MODEL_YEARS), yahooAnnual), splits) : yahooAnnual;
+      const cleanAnnual = sec ? adjustForSplits(mergeSecWithYahoo(sec.annual.slice(0, MODEL_YEARS), yahooAnnual), splits) : fx ? yahooAnnual.slice(0, MODEL_YEARS) : yahooAnnual;
       const cleanQuarterly = sec ? adjustForSplits(mergeSecWithYahoo(sec.quarterly.slice(0, MODEL_QUARTERS), yahooQuarterly), splits) : yahooQuarterly;
       const quarterlyAll = sec && sec.quarterly.length > MODEL_QUARTERS ? adjustForSplits(mergeSecWithYahoo(sec.quarterly, yahooQuarterly), splits) : undefined;
       // Todos los ejercicios de la SEC (hasta 11), solo para mostrarlos en Estados Financieros
-      const annualAll = sec && sec.annual.length > MODEL_YEARS ? adjustForSplits(mergeSecWithYahoo(sec.annual, yahooAnnual), splits) : undefined;
+      const annualAll = sec && sec.annual.length > MODEL_YEARS ? adjustForSplits(mergeSecWithYahoo(sec.annual, yahooAnnual), splits) : fx && yahooAnnual.length > MODEL_YEARS ? yahooAnnual : undefined;
       const secSource = sec
         ? { name: sec.name, cik: sec.cik, lastFiled: sec.lastFiled, lastForm: sec.lastForm, lastPeriod: sec.lastPeriod, syncedAt: sec.syncedAt }
         : null;
@@ -1859,7 +1895,7 @@ export function registerLegacyRoutes(app: LegacyApp) {
         }
 
         if (price > 0 && typeof eps === "number" && eps > 0) {
-          const pe = Number((price / eps).toFixed(2));
+          const pe = Number(((price * fxK(d.getTime())) / eps).toFixed(2));
           col.yearClose = Number(price.toFixed(2));
           col.yearPe = pe;
           col.isCurrentYear = false;
@@ -1899,9 +1935,9 @@ export function registerLegacyRoutes(app: LegacyApp) {
           ttm.push({ from: publicFrom(w[3], 45), eps: (vals as number[]).reduce((a, b) => a + b, 0) });
         }
         // Sin trimestres suficientes, los ejercicios anuales
-        const anchors = ttm.length
-          ? ttm
-          : [...cleanAnnual].filter((a: any) => a?.date && epsOf(a) !== null).sort((a: any, b: any) => a.date.localeCompare(b.date)).map((a: any) => ({ from: publicFrom(a, 60), eps: epsOf(a) as number }));
+        // De una extranjera solo hay 5 trimestres: antes, sus ejercicios
+        const byYear = (rows: any[]) => rows.filter((a: any) => a?.date && epsOf(a) !== null).sort((a: any, b: any) => a.date.localeCompare(b.date)).map((a: any) => ({ from: publicFrom(a, 60), eps: epsOf(a) as number }));
+        const anchors = fx ? [...byYear([...(annualAll ?? cleanAnnual)]).filter((a) => !ttm.length || a.from < ttm[0].from), ...ttm] : ttm.length ? ttm : byYear([...cleanAnnual]);
         const pts: { t: number; pe: number }[] = [];
         for (const q of quotes) {
           if (!q?.close || !q?.date) continue;
@@ -1909,7 +1945,7 @@ export function registerLegacyRoutes(app: LegacyApp) {
           let cur: { eps: number } | null = null;
           for (const a of anchors) if (a.from <= t) cur = a;
           if (cur && cur.eps > 0) {
-            const pe = q.close / cur.eps;
+            const pe = (q.close * fxK(t)) / cur.eps;
             if (pe > 0 && pe <= 80) pts.push({ t, pe });
           }
         }
@@ -1935,7 +1971,7 @@ export function registerLegacyRoutes(app: LegacyApp) {
           if (known.length < 3) continue;
           const avg = known.reduce((s2, y) => s2 + y.eps, 0) / known.length;
           if (avg > 0) {
-            const pe = q.close / avg;
+            const pe = (q.close * fxK(t)) / avg;
             if (pe > 0 && pe <= 80) norm.push(pe);
           }
         }
@@ -1964,13 +2000,14 @@ export function registerLegacyRoutes(app: LegacyApp) {
         peMedian5Y,
         peNormMedian10Y,
         currentPrice: currentPrice || null,
-        dataSource: sec ? "sec" : "yahoo",
+        dataSource: sec ? "sec" : local ? "sec-local" : "yahoo",
         secSource,
+        ...(fx ? { fx, fxHist } : {}),
       };
       if (cleanAnnual.length > 0) {
         // Solo se guardan resultados con datos: un fallo de Yahoo no debe quedar en caché 30 min.
         // Sin datos de la SEC (cargándose ahora), caché corta para recogerlos en cuanto estén.
-        putCapped(financialsCache, sym, { data: result, timestamp: sec ? Date.now() : Date.now() - FINANCIALS_CACHE_TTL + 2 * 60 * 1000 }, 60);
+        putCapped(financialsCache, sym, { data: result, timestamp: sec || fx ? Date.now() : Date.now() - FINANCIALS_CACHE_TTL + 2 * 60 * 1000 }, 60);
         bg(rememberPayload(`FIN:${sym}`, result, 6 * 60 * 60 * 1000));
         return result;
       }
@@ -1980,7 +2017,8 @@ export function registerLegacyRoutes(app: LegacyApp) {
     } catch (e) {
       console.warn(`Could not fetch financials for ${sym}:`, e);
       const saved = await recallPayload(`FIN:${sym}`);
-      if (saved?.data) return { ...saved.data, stale: true, asOf: saved.updatedAt };
+      // Unas cuentas en otra moneda guardadas sin convertir no valen
+      if (saved?.data && (saved.data.fx || !/tipo de cambio/.test(String(e?.message)))) return { ...saved.data, stale: true, asOf: saved.updatedAt };
       return { annual: [], quarterly: [], avgPe: null, peHistory: [], currentPrice: null };
     }
   }
@@ -2067,8 +2105,11 @@ export function registerLegacyRoutes(app: LegacyApp) {
           lastWeek = wk;
         }
         while (fi + 1 < funds.length && funds[fi + 1].from <= t) fi++;
-        const f = fi >= 0 ? funds[fi] : null;
         const price = q.close;
+        // Extranjeras: sus cifras vienen al cambio de hoy; frente al precio de esta fecha, al de entonces
+        const k = fin?.fx ? fin.fx.rate / fxAt(fin.fxHist ?? [], t, fin.fx.rate) : 1;
+        const f0 = fi >= 0 ? funds[fi] : null;
+        const f: Fund | null = f0 && k !== 1 ? { ...f0, ...Object.fromEntries(["eps", "rev", "fcf", "ocf", "ebitda", "equity", "debt", "cash"].map((x) => [x, f0[x] === undefined ? undefined : f0[x] * k])) } : f0;
         const pt: any = { d: new Date(t).toISOString().slice(0, 10), p: r(price) };
         if (f) {
           const mcap = f.shares ? price * f.shares : undefined;
@@ -2079,8 +2120,8 @@ export function registerLegacyRoutes(app: LegacyApp) {
           pt.pocf = mcap && f.ocf && f.ocf > 0 ? r(mcap / f.ocf) : null;
           pt.pb = mcap && f.equity && f.equity > 0 ? r(mcap / f.equity) : null;
           pt.ev = mcap && f.ebitda && f.ebitda > 0 ? r((mcap + (f.debt ?? 0) - (f.cash ?? 0)) / f.ebitda) : null;
-          const prevEps = epsYearBefore(f);
-          const g = f.eps && prevEps && prevEps > 0 ? f.eps / prevEps - 1 : null;
+          const prevEps = epsYearBefore(f0);
+          const g = f0.eps && prevEps && prevEps > 0 ? f0.eps / prevEps - 1 : null;
           pt.peg = pe && g && g > 0 ? r(pe / (g * 100)) : null;
           // Por acción, para el gráfico de valor razonable (cifra × múltiplo objetivo)
           const ps = (v: number | undefined) => (v !== undefined && f.shares ? r(v / f.shares, 4) : null);
@@ -2102,7 +2143,7 @@ export function registerLegacyRoutes(app: LegacyApp) {
         symbol: sym,
         currency: quote?.currency ?? "USD",
         asOf: points[points.length - 1]?.d ?? null,
-        forwardPE: r(num(quote?.forwardPE)),
+        forwardPE: r(fin?.fx ? forwardPeUsd(quote?.regularMarketPrice, quote?.epsForward, quote?.trailingPE, quote?.forwardPE) : num(quote?.forwardPE)),
         source: fin?.dataSource ?? null,
         points,
       };
@@ -2127,7 +2168,7 @@ export function registerLegacyRoutes(app: LegacyApp) {
         for (const k in rest) if (rest[k] === null || rest[k] === undefined) delete rest[k];
         return rest;
       };
-      const { annual, annualAll, quarterly, quarterlyAll, ...rest } = d;
+      const { annual, annualAll, quarterly, quarterlyAll, fxHist, ...rest } = d;
       const out: any = { ...rest };
       if (annualAll?.length) {
         out.annualAll = annualAll.map(slim);
@@ -2191,14 +2232,20 @@ export function registerLegacyRoutes(app: LegacyApp) {
 
     // Respuesta buena → se guarda completa. Sin Yahoo → la última buena guardada (stale + fecha);
     // solo si no hay ninguna se responde con los datos de respaldo (isFallback).
-    const sendStock = async (raw: any) => {
-      const riskFreeRate = await treasury10y();
+    // Cuentas en otra moneda: los totales de Yahoo se pasan a dólares, también los de una ficha guardada antes de hacerlo
+    const inUsd = async (d: any) => {
+      const cur = LOCAL_CURRENCY[yahooSymbol] ?? d?.financialCurrency;
+      return !d || !cur || cur === "USD" || d.fxRate !== undefined ? d : usdQuote(d, cur, (await fxRate(cur))?.rate ?? null);
+    };
+    const sendStock = async (first: any) => {
+      const [raw, riskFreeRate] = await Promise.all([inUsd(first), treasury10y()]);
       const data = { ...raw, riskFreeRate };
       if (!data.isFallback && data.price > 0) {
         bg(rememberPayload(`STOCK:${rawSymbol}`, data));
         return res.json(data);
       }
-      const [saved, live] = await Promise.all([recallPayload(`STOCK:${rawSymbol}`), liveQuote(yahooSymbol)]);
+      const [kept, live] = await Promise.all([recallPayload(`STOCK:${rawSymbol}`), liveQuote(yahooSymbol)]);
+      const saved = kept?.data ? { ...kept, data: await inUsd(kept.data) } : kept;
       // Precio actual de spark encima de lo guardado: con la bolsa abierta, el de ahora (sin el pre/post-mercado
       // guardado, que era de otra sesión); cerrada, el cierre oficial y el post-mercado guardado solo si se
       // guardó después de ese cierre (si no, no se muestra).
@@ -2520,8 +2567,9 @@ export function registerLegacyRoutes(app: LegacyApp) {
         earningsNext,
         piotroskiScore,
         sharesOutstanding,
-        // Moneda de los estados: si no es USD, el DCF no se calcula
-        financialCurrency: fd.financialCurrency || null,
+        // Moneda de los estados: si no es USD, sendStock pasa los totales a dólares
+        financialCurrency: fd.financialCurrency || q?.financialCurrency || null,
+        ebitda: getVal(fd.ebitda) ?? null,
         floatShares,
         shortPercentOfFloat,
         isAfterHoursPrice: !!extendedPrice,

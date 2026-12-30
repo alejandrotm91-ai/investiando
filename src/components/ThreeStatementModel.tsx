@@ -69,7 +69,7 @@ export default function ThreeStatementModel({ portfolioTickers = [], positions, 
     const s = ready.fin?.secSource;
     const stale = ready.quote?.stale ? ready.quote.quoteAsOf : ready.fin?.stale ? ready.fin.asOf : null;
     return [
-      s ? (es ? `Cuentas oficiales de la SEC: ${s.lastForm ?? "informe"} presentado el ${day(s.lastFiled)}.` : `Official SEC accounts: ${s.lastForm ?? "report"} filed ${day(s.lastFiled)}.`) : es ? "Cuentas de Yahoo Finance." : "Accounts from Yahoo Finance.",
+      s ? (es ? `Cuentas oficiales de la SEC: ${s.lastForm ?? "informe"} presentado el ${day(s.lastFiled)}.` : `Official SEC accounts: ${s.lastForm ?? "report"} filed ${day(s.lastFiled)}.`) : ready.fin?.dataSource === "sec-local" ? (es ? "Ejercicios de sus informes a la SEC y trimestres de Yahoo Finance." : "Fiscal years from its SEC reports and quarters from Yahoo Finance.") : es ? "Cuentas de Yahoo Finance." : "Accounts from Yahoo Finance.",
       stale && (es ? `Precio guardado del ${day(stale)}.` : `Saved price from ${day(stale)}.`),
       es ? "Es una estimación, no una recomendación." : "This is an estimate, not advice.",
     ].filter(Boolean).join(" ");

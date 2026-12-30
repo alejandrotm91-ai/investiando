@@ -63,8 +63,8 @@ const ANNUAL_FORMS: Record<string, string> = { "20-F": "10-K", "20-F/A": "10-K/A
 /**
  * Extranjeras muy seguidas con cuentas en otra moneda que sí llevan score de salud (casi todo son
  * porcentajes, que no dependen de la moneda). Lista cerrada: el resto sigue sin nota. Sus cifras van
- * aparte (sec_meta `score:TICKER`, saveScoreAccounts en foreign.ts) y solo las lee scores.ts: nunca
- * llegan al DCF, Bogle, los múltiplos ni el Dip Finder.
+ * aparte (sec_meta `score:TICKER`, saveScoreAccounts en foreign.ts); al valor intrínseco y los múltiplos
+ * llegan pasadas a dólares por ADR (foreignUsd.ts).
  */
 export { LOCAL_CURRENCY_SCORE } from "../../data/localCurrency";
 

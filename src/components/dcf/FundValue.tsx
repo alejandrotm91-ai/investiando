@@ -33,7 +33,7 @@ const BLOCK: Record<FundBlock, [string, string, string, string]> = {
 };
 export const COMPANY_SKIP: Record<CompanySkip, [string, string]> = {
   unknown: ["no cotiza en EE. UU. o no es una acción", "not listed in the US, or not a stock"],
-  foreign: ["da sus cuentas en otra moneda", "reports in another currency"],
+  foreign: ["publica en otra moneda y no se ha podido convertir", "reports in another currency and couldn't be converted"],
   no_data: ["sin estados financieros", "no financial statements"],
   failed: ["sus datos no han llegado; prueba más tarde", "its data didn't arrive; try again later"],
   few_methods: ["no hay al menos dos formas de valorarla", "fewer than two ways to value it"],
