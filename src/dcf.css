@@ -95,6 +95,13 @@ html.dark .dv-scen button[aria-pressed="true"] { background: #2a344b; }
 /* La explicación de cada método, plegada tras su nombre. El panel se ancla al bloque, no al botón, para no salirse en el teléfono. */
 .dv-methods :is(.dv-step-text, .dv-unused li) { position: relative; }
 .dv .dk-pop { position: static; }
+/* Botón que añade volumen, RSI y divergencias al gráfico de Stock Explorer */
+.chart-analysis { display: inline-flex; align-items: center; gap: 6px; flex: none; min-height: 34px; margin-left: auto; padding: 0 12px; border: 1px solid var(--m-line); border-radius: 10px; font: 600 13px/1 "Inter", sans-serif; color: var(--m-ink); white-space: nowrap; cursor: pointer; transition: transform 120ms ease-out, background-color 140ms ease; }
+.chart-analysis svg { color: var(--m-soft); }
+.chart-analysis[aria-pressed="true"] { border-color: var(--m-accent); background: color-mix(in srgb, var(--m-accent) 12%, transparent); color: var(--m-accent); }
+.chart-analysis[aria-pressed="true"] svg { color: inherit; }
+.chart-analysis:active { transform: scale(0.97); }
+@media (hover: hover) and (pointer: fine) { .chart-analysis:not([aria-pressed="true"]):hover { background: var(--m-line); } }
 /* RSI de 14 sesiones bajo el gráfico de precio de Stock Explorer */
 .rsi { flex: none; margin-top: 10px; padding-top: 8px; border-top: 1px solid var(--m-line); font-family: "Inter", sans-serif; }
 .rsi header { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 13px; line-height: 1.3; color: var(--m-soft); }

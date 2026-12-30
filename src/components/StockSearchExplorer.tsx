@@ -889,6 +889,9 @@ export default function StockSearchExplorer({
   const [divPick, setDivPick] = useState<string | null>(null);
   const pickedAt = divs.findIndex((d) => d.to === divPick);
   const divIndex = pickedAt >= 0 ? pickedAt : divs.length - 1;
+  // "Análisis del gráfico": volumen, RSI y divergencias. Apagado (por defecto), solo la línea o las velas
+  const [chartAnalysis, setChartAnalysis] = useState(() => { try { return localStorage.getItem("investiando_explorer_analysis") === "on"; } catch { return false; } });
+  const changeChartAnalysis = (v: boolean) => { setChartAnalysis(v); try { localStorage.setItem("investiando_explorer_analysis", v ? "on" : "off"); } catch { /* sin almacenamiento */ } };
   const [divShown, setDivShown] = useState(() => { try { return localStorage.getItem("investiando_explorer_divergences") !== "off"; } catch { return true; } });
   const changeDivShown = (v: boolean) => { setDivShown(v); try { localStorage.setItem("investiando_explorer_divergences", v ? "on" : "off"); } catch { /* sin almacenamiento */ } };
   const divLines = useMemo(() => {
@@ -906,7 +909,7 @@ export default function StockSearchExplorer({
     });
   }, [divs, chartData, plotChartData, isComparing]);
   // Trazos para el gráfico de precio ("p") y el del RSI ("r")
-  const drawDivergences = (k: "p" | "r") => !divShown ? null : [...divLines].sort((a, b) => Number(a.i === divIndex) - Number(b.i === divIndex)).flatMap((l) => {
+  const drawDivergences = (k: "p" | "r") => !chartAnalysis || !divShown ? null : [...divLines].sort((a, b) => Number(a.i === divIndex) - Number(b.i === divIndex)).flatMap((l) => {
     const on = l.i === divIndex, ink = theme === "light" ? "#0f172a" : "#f8fafc", paper = theme === "light" ? "#ffffff" : "#0f1115";
     const y1 = k === "p" ? l.p1 : l.r1, y2 = k === "p" ? l.p2 : l.r2;
     return [
@@ -934,6 +937,7 @@ export default function StockSearchExplorer({
       : (language === "EN" ? "50-session avg" : "media 50 sesiones");
   // Tooltip del gráfico de precio: debajo de la fecha, el RSI, el volumen de la barra y cuántas veces su media
   const withVolumeLine = (payload: any, date: React.ReactNode): React.ReactNode => {
+    if (!chartAnalysis) return date;
     const r = payload?.[0]?.payload;
     const label = typeof r?.rsi === "number" ? <>{date}<br /><span style={{ fontWeight: 500, opacity: 0.8 }}>{`RSI ${r.rsi.toFixed(0)}`}{rsiState(r.rsi).tone !== "mid" && ` · ${rsiState(r.rsi).text.toLowerCase()}`}</span></> : date;
     if (!r || typeof r.volume !== "number" || r.volume <= 0) return label;
@@ -1494,10 +1498,24 @@ export default function StockSearchExplorer({
                       <div className="flex items-center gap-2">
                         <BarChart3 size={18} className="text-emerald-400" />
                         <h3 className="text-sm sm:text-base font-bold text-theme-text-bright uppercase tracking-wider whitespace-nowrap truncate">
-                          {isComparing 
-                            ? (language === "EN" ? "Performance vs Benchmarks" : "Rendimiento vs Índices") 
-                            : (language === "EN" ? "Price Performance Chart" : "Gráfico de Rendimiento")}
+                          <span className="sm:hidden">{language === "EN" ? "Performance" : "Rendimiento"}</span>
+                          <span className="max-sm:hidden">
+                            {isComparing
+                              ? (language === "EN" ? "Performance vs Benchmarks" : "Rendimiento vs Índices")
+                              : (language === "EN" ? "Price Performance Chart" : "Gráfico de Rendimiento")}
+                          </span>
                         </h3>
+                        <button
+                          type="button"
+                          id="explorer-analysis"
+                          className="chart-analysis"
+                          aria-pressed={chartAnalysis}
+                          onClick={() => changeChartAnalysis(!chartAnalysis)}
+                          title={language === "EN" ? "Volume, RSI and divergences" : "Volumen, RSI y divergencias"}
+                        >
+                          <Activity size={15} aria-hidden="true" />
+                          {language === "EN" ? "Chart analysis" : "Análisis del gráfico"}
+                        </button>
                       </div>
                       
                       {/* Performance & Alpha Pills */}
@@ -1611,7 +1629,7 @@ export default function StockSearchExplorer({
                   </div>
 
                   {/* Chart Canvas */}
-                  <div className={`${lastRsi !== null ? "h-96 sm:h-[27rem] xl:min-h-[27rem]" : "h-72 sm:h-80 xl:min-h-[20rem]"} xl:h-auto xl:flex-1 w-full relative`}>
+                  <div className={`${chartAnalysis && lastRsi !== null ? "h-96 sm:h-[27rem] xl:min-h-[27rem]" : "h-72 sm:h-80 xl:min-h-[20rem]"} xl:h-auto xl:flex-1 w-full relative`}>
                     {(loadingChart || loadingBenchmarkChart) && (
                       <div className="absolute inset-0 bg-theme-card/60 backdrop-blur-xs flex items-center justify-center z-10">
                         <RefreshCw size={24} className="animate-spin text-emerald-400" />
@@ -1775,7 +1793,7 @@ export default function StockSearchExplorer({
                         </ComposedChart>
                       </ResponsiveContainer>
                       </div>
-                      {hasVolume && (
+                      {chartAnalysis && hasVolume && (
                         <div className="h-16 shrink-0" id="explorer-volume">
                           <ResponsiveContainer width="100%" height="100%">
                             <ComposedChart data={volumeRows} syncId="explorer-price" margin={{ top: 4, right: 10, left: -15, bottom: 0 }} barCategoryGap="22%">
@@ -1802,7 +1820,7 @@ export default function StockSearchExplorer({
                           </ResponsiveContainer>
                         </div>
                       )}
-                      {lastRsi !== null && (
+                      {chartAnalysis && lastRsi !== null && (
                         <section className="rsi" id="explorer-rsi">
                           <header>
                             <Popover
@@ -1852,7 +1870,7 @@ export default function StockSearchExplorer({
                       </div>
                     )}
                   </div>
-                  {lastRsi !== null && ["1M", "6M", "YTD", "1Y"].includes(chartRange) && (
+                  {chartAnalysis && lastRsi !== null && ["1M", "6M", "YTD", "1Y"].includes(chartRange) && (
                     <DivergenceNote
                       list={divs}
                       index={divIndex}
