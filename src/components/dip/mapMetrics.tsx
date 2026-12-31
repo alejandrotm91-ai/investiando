@@ -3,7 +3,7 @@ import type { ScatterPoint } from "../EarningsPriceScatter";
 import { noPercent, type GrowthNote, type GrowthNotes } from "../../utils/growth";
 import { noteFigures, noteLong } from "./growthText";
 
-// Ejes del mapa «¿Siguen los precios a los beneficios?»: los usan el Dip Finder y la matriz del Stock Screener
+// Ejes del mapa «¿Siguen los precios a los beneficios?»: los usan la matriz del Stock Screener y la Stock Matrix
 
 export interface MapRow {
   t: string;

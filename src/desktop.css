@@ -59,7 +59,7 @@ html.dark .dk-avatar { background: #065f46; color: #d1fae5; }
 .dk-head > div > p { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 7px 0 0; font-size: 14.5px; line-height: 1.4; color: var(--m-soft); }
 .dk-head > div > p b { font-weight: 600; color: var(--m-ink); font-variant-numeric: tabular-nums; }
 .dk-head .mr-pill { padding: 3px 8px; font-size: 13px; border-radius: 8px; }
-.dk-head-actions { display: flex; align-items: center; gap: 8px; }
+.dk-head-actions { flex: none; display: flex; align-items: center; gap: 8px; }
 .dk-back { display: inline-flex; align-items: center; gap: 3px; margin: 0 0 8px -4px; font-size: 13.5px; font-weight: 500; color: var(--m-soft); cursor: pointer; }
 .dk-btn { display: inline-flex; align-items: center; gap: 7px; height: 38px; padding: 0 14px; border: 1px solid var(--m-line); border-radius: 11px; background: var(--m-surface); color: var(--m-ink); font: 600 13.5px/1 "Inter", sans-serif; letter-spacing: -0.005em; white-space: nowrap; cursor: pointer; transition: transform 140ms var(--m-press), background-color 120ms ease, border-color 120ms ease; }
 .dk-btn svg { color: var(--m-soft); }
@@ -199,7 +199,7 @@ button[aria-selected="true"] > .dk-cmd-go { opacity: 1; }
 
   /* ---------- tablas ---------- */
   :where(main, .m-sheet, .dk-sheet) table { font-family: "Inter", sans-serif !important; font-variant-numeric: tabular-nums !important; }
-  :where(main, .m-sheet, .dk-sheet) table:where(:not(.dv *)) th { background: none !important; font-size: 12px !important; font-weight: 500 !important; letter-spacing: 0 !important; color: var(--m-soft) !important; border-color: var(--m-line) !important; }
+  :where(main, .m-sheet, .dk-sheet) table:where(:not(.dv *, .sc *)) th { background: none !important; font-size: 12px !important; font-weight: 500 !important; letter-spacing: 0 !important; color: var(--m-soft) !important; border-color: var(--m-line) !important; }
   :where(main, .m-sheet, .dk-sheet) table :is(td, tr) { border-color: var(--m-line) !important; }
   :where(main, .m-sheet, .dk-sheet) table tbody tr { transition: background-color 100ms ease !important; }
 
@@ -423,29 +423,19 @@ button[aria-selected="true"] > .dk-cmd-go { opacity: 1; }
 }
 /* ---------- pantallas estrechas: que todo quepa sin deslizar ---------- */
 @media (min-width: 1024px) and (max-width: 1439px) {
-  #dip-table :is(td, th) { padding-inline: 5px !important; }
-  #dip-table .max-w-\[200px\] { max-width: 130px !important; }
-  #dip-table td:nth-child(9) > div { max-width: 150px !important; }
   #earnings-table :is(td, th) { padding-inline: 8px !important; }
   #earnings-table td:nth-child(2) { max-width: 180px !important; }
   #earnings-table td:nth-child(4) { max-width: 130px !important; overflow: hidden !important; text-overflow: ellipsis !important; }
   #whatif-table { min-width: 0 !important; }
   #whatif-table :is(td, th) { padding-inline: 5px !important; }
   #whatif-table input { width: 62px !important; padding-inline: 4px !important; }
-  #dip-table td:nth-child(2) .flex.items-center:has(> .font-mono) { flex-wrap: wrap !important; row-gap: 2px !important; }
   #holdings-table-card :is(td, th) { padding-inline: 5px !important; }
 }
 @media (min-width: 1024px) and (max-width: 1279px) {
-  #dip-table tbody > tr > td .growth-word { display: inline-block !important; max-width: 70px !important; white-space: normal !important; line-height: 1.2 !important; }
   #market-indices .h-8.w-16, #market-indices .h-7.w-14 { display: none !important; }
   #portfolio-projections-section > .grid { grid-template-columns: repeat(2, minmax(0, 1fr)) !important; }
   #portfolio-projections-section > .grid > div:last-child { grid-column: 1 / -1 !important; }
   #earnings-table :is(td, th):nth-child(3) { display: none !important; }
-  #dip-table tr > :is(td, th):nth-child(8):nth-last-child(3) { display: none !important; }
-  #dip-table :is(td, th) { padding-inline: 3px !important; }
-  #dip-table td:nth-child(9) > div { max-width: 116px !important; }
-  #dip-table td:nth-child(9) > div > span { padding-inline: 4px !important; letter-spacing: -0.02em !important; }
-  #dip-table .max-w-\[200px\] { max-width: 96px !important; }
   #watchlist-table :is(td, th) { padding-inline: 6px !important; }
   #whatif-table :is(td, th):nth-child(8) { display: none !important; }
   #whatif-table .truncate { max-width: 84px !important; }

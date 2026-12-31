@@ -1,7 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 
 // "¿Siguen los precios a los beneficios?": crecimiento del beneficio (eje X) frente a la variación del
-// precio (eje Y) de las acciones elegidas en el Dip Finder, con su logo. Escalas simétricas logarítmicas
+// precio (eje Y) de las acciones elegidas en el Stock Screener, con su logo. Escalas simétricas logarítmicas
 // (lineales cerca de 0) para que quepan a la vez un +5 % y un +100 %. Abajo a la derecha (beneficio al
 // alza, acción a la baja) es la zona donde el múltiplo se ha comprimido: la que busca el Dip Finder.
 

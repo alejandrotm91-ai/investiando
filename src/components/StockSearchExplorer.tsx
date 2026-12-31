@@ -185,7 +185,7 @@ interface StockSearchExplorerProps {
   theme: "dark" | "light";
   userEmail?: string;
   initialTicker?: string;
-  /** Pestaña con la que se abre (el Dip Finder abre Valuation → Multiples del valor). */
+  /** Pestaña con la que se abre (la tabla de dips del Stock Screener abre Valuation → Multiples del valor). */
   initialSubTab?: "overview" | "financials" | "kpis" | "valuation";
   /** Valor elegido aquí dentro (buscador o recientes), para la dirección y el botón "atrás" */
   onTickerChange?: (ticker: string) => void;

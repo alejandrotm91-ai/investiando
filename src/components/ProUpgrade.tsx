@@ -68,7 +68,6 @@ export function PricingModal({ language, theme, user }: { language: Lang; theme:
   const reasonLine: Record<string, [string, string]> = {
     kpis: ["Los KPIs y segmentos son parte de Pro", "KPIs and segments are part of Pro"],
     valuation: ["La valoración es parte de Pro", "Valuation is part of Pro"],
-    dipfinder: ["El Dip Finder es parte de Pro", "The Dip Finder is part of Pro"],
     screener: ["El Stock Screener es parte de Pro", "The Stock Screener is part of Pro"],
     portfolio: ["Simulación y Análisis son parte de Pro", "Simulation and Analysis are part of Pro"],
     ai: ["Las funciones con IA son parte de Pro", "AI features are part of Pro"],

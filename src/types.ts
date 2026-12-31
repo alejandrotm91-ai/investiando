@@ -103,5 +103,5 @@ export interface UserPortfolio {
 
 export type TabType = "summary" | "holdings" | "analyst" | "score" | "whatif" | "askai" | "analysis" | "aireport";
 
-export type SidebarTabType = "market" | "portfolios" | "stocks" | "dipfinder" | "screener" | "watchlist" | "earnings" | "support" | "account" | "logout";
+export type SidebarTabType = "market" | "portfolios" | "stocks" | "screener" | "watchlist" | "earnings" | "support" | "account" | "logout";
 

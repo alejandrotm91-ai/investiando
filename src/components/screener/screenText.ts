@@ -49,7 +49,8 @@ const SUB_ES = new Map(Object.values(TICKER_CLASSIFICATION).map((c) => [c.subsec
 
 export const LIST_INFO: Record<ListId, { name: L2; what: L2 }> = {
   type: { name: ["Tipo de empresa", "Company type"], what: ["Cómo es el negocio según lo que ha crecido en tres años, su rentabilidad, su estabilidad y su sector. Es el tipo que ves en toda la app.", "What kind of business it is, from three years of growth, its returns, its stability and its sector. The type you see across the app."] },
-  profile: { name: ["Según sus cuentas", "By its financials"], what: ["Cómo va hoy: si vende más que hace un año y si le queda más o menos de cada venta. Son los grupos del Dip Finder.", "How it is doing today: whether it sells more than a year ago and whether it keeps more or less of each sale. The Dip Finder's groups."] },
+  profile: { name: ["Según sus cuentas", "By its financials"], what: ["Cómo va hoy: si vende más que hace un año y si le queda más o menos de cada venta. ", "How it is doing today: whether it sells more than a year ago and whether it keeps more or less of each sale."] },
+  group: { name: ["Grupo o ETF", "Group or ETF"], what: ["Las 7 magníficas o las mayores posiciones de un ETF, según su última cartera en la SEC. Las que no están en la app no salen.", "The Magnificent 7 or an ETF's largest holdings, from its latest portfolio at the SEC. Those not in the app won't show."] },
   sector: { name: ["Sector", "Sector"], what: ["Los once sectores del S&P 500.", "The eleven S&P 500 sectors."] },
   subsector: { name: ["Subsector", "Industry"], what: ["Si eliges antes un sector, aquí solo salen los suyos.", "Pick a sector first and only its industries show here."] },
   signals: { name: ["Señales", "Signals"], what: ["Lecturas de la app. Si marcas varias, tiene que cumplirlas todas.", "The app's own readings. If you tick several, it must meet all of them."] },
@@ -66,6 +67,18 @@ export const TYPES: { id: string; what: L2 }[] = [
   { id: "Speculative", what: ["Quema caja, y es inestable o emite acciones", "Burns cash, and is unstable or issues shares"] },
   { id: "Turnaround", what: ["Sus ventas cayeron, pero sus márgenes mejoran", "Revenue fell, but margins are improving"] },
 ];
+export const MAG7 = ["AAPL", "MSFT", "GOOGL", "AMZN", "NVDA", "META", "TSLA"];
+export const COMPANY_GROUPS: { id: string; name: L2; what: L2 }[] = [
+  { id: "MAG7", name: ["MAG 7", "MAG 7"], what: ["Las siete magníficas", "The Magnificent Seven"] },
+  { id: "SMH", name: ["SMH", "SMH"], what: ["Semiconductores", "Semiconductors"] },
+  { id: "IGV", name: ["IGV", "IGV"], what: ["Software", "Software"] },
+  { id: "SCHD", name: ["SCHD", "SCHD"], what: ["Dividendos", "Dividends"] },
+  { id: "VIG", name: ["VIG", "VIG"], what: ["Dividendo creciente", "Dividend growth"] },
+  { id: "QQQ", name: ["QQQ", "QQQ"], what: ["Nasdaq-100", "Nasdaq-100"] },
+  { id: "ITA", name: ["ITA", "ITA"], what: ["Aeroespacial y defensa", "Aerospace and defense"] },
+  { id: "XLE", name: ["XLE", "XLE"], what: ["Energía", "Energy"] },
+  { id: "MOAT", name: ["MOAT", "MOAT"], what: ["Ventaja competitiva, según Morningstar", "Wide moat, according to Morningstar"] },
+];
 const SIGNAL: Record<string, { name: L2; what: L2 }> = {
   dip: { name: ["En dip", "In a dip"], what: ["Un 10 % o más bajo máximos y barata frente a sus múltiplos habituales", "10% or more below its high and cheap against its usual multiples"] },
   smart: { name: ["La tiene un superinversor", "Held by a superinvestor"], what: ["Está en el último 13F de alguno de los que sigue la app", "In the latest 13F of one of those the app follows"] },
@@ -81,11 +94,13 @@ export function valueName(id: ListId, v: string, es: boolean): string {
   if (id === "profile") { const p = profileOf(v); return p ? pick(p.name, es) : v; }
   if (id === "sector") return (es ? SECTOR_BY_KEY.get(v)?.es : undefined) ?? v;
   if (id === "subsector") return (es ? SUB_ES.get(v) : undefined) ?? v;
+  if (id === "group") { const g = COMPANY_GROUPS.find((x) => x.id === v); return g ? pick(g.name, es) : v; }
   return SIGNAL[v] ? pick(SIGNAL[v].name, es) : v;
 }
 export function valueWhat(id: ListId, v: string, es: boolean): string | undefined {
   if (id === "type") { const t = TYPES.find((x) => x.id === v); return t && pick(t.what, es); }
   if (id === "profile") { const p = PROFILES.find((x) => x.id === v); return p && pick(p.sub, es); }
+  if (id === "group") { const g = COMPANY_GROUPS.find((x) => x.id === v); return g && pick(g.what, es); }
   return id === "signals" && SIGNAL[v] ? pick(SIGNAL[v].what, es) : undefined;
 }
 

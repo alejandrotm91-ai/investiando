@@ -1,4 +1,4 @@
-// Dip Finder (Stock Explorer → Dip Finder): acciones que cotizan por debajo de su valoración habitual
+// Dip Finder (Stock Screener → botón Dip): acciones que cotizan por debajo de su valoración habitual
 // sin que el negocio se haya roto. Cálculo puro en dipCore.ts.
 //
 // - Base por empresa (tabla dip_base, migración 0013): estados de la SEC (capa 1) + cierres mensuales de

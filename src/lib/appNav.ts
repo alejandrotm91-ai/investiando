@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import type { SidebarTabType, TabType } from "../types";
+import { showOnlyDips } from "./dipFilter";
 
 // Navegación de la app en el historial del navegador: el gesto o botón "atrás" vuelve a la pantalla
 // anterior (antes salía de la app) y al recargar se sigue donde se estaba. La pantalla va en el # de la
@@ -12,7 +13,7 @@ export interface AppPlace {
   ticker: string;
 }
 
-const SIMPLE: SidebarTabType[] = ["market", "dipfinder", "screener", "watchlist", "earnings", "support", "account"];
+const SIMPLE: SidebarTabType[] = ["market", "screener", "watchlist", "earnings", "support", "account"];
 const VIEWS: TabType[] = ["summary", "holdings", "whatif", "analysis", "aireport"];
 
 export function placeToHash(p: AppPlace): string {
@@ -27,6 +28,7 @@ export function placeFromHash(hash: string): Partial<AppPlace> | null {
   const [a, b, c] = hash.replace(/^#\/?/, "").split("/").map((s) => { try { return decodeURIComponent(s); } catch { return ""; } });
   const view = (v?: string) => (VIEWS.includes(v as TabType) ? (v as TabType) : "summary");
   if (SIMPLE.includes(a as SidebarTabType)) return { tab: a as SidebarTabType };
+  if (a === "dipfinder") { showOnlyDips(); return { tab: "screener" }; } // enlace de cuando era una pantalla aparte
   if (a === "stock" && /^[A-Z0-9^][A-Z0-9.^=-]{0,14}$/i.test(b || "")) return { tab: "stocks", ticker: b.toUpperCase() };
   if (a === "portfolio") return { tab: "portfolios", portfolio: "user", view: view(b) };
   if (a === "investors") return { tab: "portfolios", portfolio: "superinvestors", view: "summary" };

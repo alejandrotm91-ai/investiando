@@ -7,7 +7,8 @@ import { loadFundScores } from "./utils/etf";
 import { DesktopNav, DesktopTopBar, PageHead, PortfolioTitle } from "./components/desktop/DesktopShell";
 import CommandPalette, { type Command } from "./components/desktop/CommandPalette";
 import { money, pct, toneOf } from "./components/mobile/Lists";
-import DipFinderLink from "./components/screener/DipFinderLink";
+import { HeadSlot } from "./lib/headSlot";
+import { showOnlyDips } from "./lib/dipFilter";
 import PullToRefresh from "./components/mobile/PullToRefresh";
 import { refreshApp, useAppRefresh } from "./lib/appRefresh";
 import { MobileHeader, MobileTabBar, MoreSheet, PortfolioSheet } from "./components/mobile/MobileShell";
@@ -92,7 +93,6 @@ const SupportDashboard = lazy(() => import("./components/SupportDashboard"));
 const AccountSettings = lazy(() => import("./components/AccountSettings"));
 const SuperinvestorsCardsPage = lazy(() => import("./components/SuperinvestorsCardsPage"));
 const StockSearchExplorer = lazy(() => import("./components/StockSearchExplorer"));
-const DipFinder = lazy(() => import("./components/DipFinder"));
 const StockScreener = lazy(() => import("./components/screener/StockScreener"));
 const BogleAnalysisDashboard = lazy(() => import("./components/BogleAnalysisDashboard"));
 
@@ -152,7 +152,7 @@ export default function App() {
   // Pantalla con la que se abre: la de la dirección (#/portfolio/holdings…) o Mercado
   const [startPlace] = useState(() => placeFromHash(window.location.hash));
   const [sidebarTab, setSidebarTab] = useState<SidebarTabType>(startPlace?.tab ?? "market");
-  // Pestaña con la que se abre Stock Explorer (Valuation al venir del Dip Finder); vuelve a Fundamental al salir
+  // Pestaña con la que se abre Stock Explorer (Valuation al venir de la tabla de dips); vuelve a Fundamental al salir
   const [explorerSubTab, setExplorerSubTab] = useState<"overview" | "financials" | "valuation">("overview");
   useEffect(() => {
     if (sidebarTab !== "stocks") setExplorerSubTab("overview");
@@ -1203,8 +1203,9 @@ export default function App() {
   };
 
   /** Abre un valor en Stock Explorer. */
-  const openTicker = (ticker: string) => {
+  const openTicker = (ticker: string, sub?: "valuation") => {
     setSelectedStockTicker(ticker);
+    if (sub) setExplorerSubTab(sub);
     setSidebarTab("stocks");
   };
 
@@ -1219,13 +1220,11 @@ export default function App() {
       return { title: userPortfolios.length ? activeUserPortfolio.name : es ? "Cartera" : "Portfolio", onTitle: userPortfolios.length ? () => setMobileSheet("portfolios") : undefined };
     }
     const titles: Partial<Record<SidebarTabType, [string, string]>> = {
-      market: ["Mercado", "Market"], stocks: ["Buscar", "Search"], dipfinder: ["Dip Finder", "Dip Finder"], screener: ["Stock Screener", "Stock Screener"], watchlist: ["Seguimiento", "Watchlist"],
+      market: ["Mercado", "Market"], stocks: ["Buscar", "Search"], screener: ["Stock Screener", "Stock Screener"], watchlist: ["Seguimiento", "Watchlist"],
       earnings: ["Resultados", "Earnings"], support: ["Ayuda", "Help"], account: ["Mi cuenta", "Account"],
     };
     return {
       title: titles[sidebarTab]?.[es ? 0 : 1] ?? "investiando",
-      // El Dip Finder se abre desde el Stock Screener y vuelve a él
-      ...(sidebarTab === "dipfinder" && { onBack: () => setSidebarTab("screener"), backLabel: es ? "Volver al Stock Screener" : "Back to Stock Screener" }),
       status: sidebarTab === "market" ? { on: marketOpen, text: marketOpen ? (es ? "Mercado abierto" : "Market open") : es ? "Mercado cerrado" : "Market closed" } : null,
     };
   })();
@@ -1282,8 +1281,8 @@ export default function App() {
       account: ["Tu plan, tu seguridad y tus datos", "Your plan, your security and your data"],
     };
     const day = new Date().toLocaleDateString(es ? "es-ES" : "en-US", { weekday: "long", day: "numeric", month: "long" });
-    return <PageHead title={mobileHead.title} onBack={mobileHead.onBack} backLabel="Stock Screener" sub={sidebarTab === "market" ? day.charAt(0).toUpperCase() + day.slice(1) : subs[sidebarTab]?.[es ? 0 : 1]}>
-      {sidebarTab === "screener" && <DipFinderLink language={language} onClick={() => setSidebarTab("dipfinder")} />}
+    return <PageHead title={mobileHead.title} sub={sidebarTab === "market" ? day.charAt(0).toUpperCase() + day.slice(1) : subs[sidebarTab]?.[es ? 0 : 1]}>
+      {sidebarTab === "screener" && <HeadSlot />}
     </PageHead>;
   })();
 
@@ -1295,7 +1294,7 @@ export default function App() {
     ...userPortfolios.filter((p) => p.id !== activeUserPortfolioId).map((p) => ({ id: `sw-${p.id}`, label: `${es ? "Cambiar a" : "Switch to"} ${p.name}`, icon: Layers, keywords: "cartera portfolio", run: () => { openOwnPortfolio(); handleSelectUserPortfolio(p.id); } })),
     ...(userPortfolios.length ? [{ id: "edit", label: es ? "Editar posiciones" : "Edit positions", icon: Edit2, keywords: "comprar vender añadir buy sell add", run: () => { openOwnPortfolio(); setShowEditModal(true); } }] : []),
     { id: "stocks", label: es ? "Buscador de acciones" : "Stock explorer", icon: Search, keywords: "fundamental finanzas valoracion valuation", run: () => handleSidebarTabChange("stocks") },
-    { id: "dip", label: "Dip Finder", icon: TrendingDown, keywords: "barato oportunidades cheap value", run: () => handleSidebarTabChange("dipfinder") },
+    { id: "dip", label: es ? "Empresas en dip" : "Companies in a dip", icon: TrendingDown, keywords: "dip finder score barato oportunidades cheap value", run: () => { showOnlyDips(); handleSidebarTabChange("screener"); } },
     { id: "screener", label: "Stock Screener", icon: SlidersHorizontal, keywords: "filtrar filtros buscar criterios filter criteria screen", run: () => handleSidebarTabChange("screener") },
     { id: "watch", label: es ? "Seguimiento" : "Watchlist", icon: Eye, keywords: "lista favoritos watchlist", run: () => handleSidebarTabChange("watchlist") },
     { id: "earn", label: es ? "Resultados" : "Earnings", icon: CalendarDays, keywords: "calendario calendar earnings", run: () => handleSidebarTabChange("earnings") },
@@ -1371,7 +1370,7 @@ export default function App() {
             onAccount={() => handleSidebarTabChange("account")}
             userName={user.name || user.email || "Investor"}
             language={language}
-            action={sidebarTab === "screener" ? <DipFinderLink compact language={language} onClick={() => setSidebarTab("dipfinder")} /> : null}
+            action={sidebarTab === "screener" ? <HeadSlot /> : null}
           />
         )}
         {appShell && <PullToRefresh language={language} />}
@@ -1737,26 +1736,7 @@ export default function App() {
                 />
               )}
 
-              {/* 3b. DIP FINDER: acciones del S&P 500 por debajo de su valoración habitual. En un section para
-                  no entrar en las reglas posicionales (div:nth-of-type) del modo claro */}
-              {sidebarTab === "dipfinder" && (
-                <section aria-label="Dip Finder">
-                  <ProGate language={language} theme={theme} feature="dipfinder" title={language === "EN" ? "Dip Finder: S&P 500 stocks below their usual valuation" : "Dip Finder: acciones del S&P 500 por debajo de su valoración habitual"}>
-                    <DipFinder
-                      language={language}
-                      theme={theme}
-                      onOpenTicker={(t, sub = "valuation") => {
-                        // Cada fila abre Stock Explorer en Valuation → Multiples; desde un grupo según sus cuentas, en Financials
-                        setSelectedStockTicker(t);
-                        setExplorerSubTab(sub);
-                        setSidebarTab("stocks");
-                      }}
-                    />
-                  </ProGate>
-                </section>
-              )}
-
-              {/* 3c. STOCK SCREENER: filtros sobre todas las cifras de la app */}
+              {/* 3b. STOCK SCREENER: filtros sobre todas las cifras de la app y empresas en dip */}
               {sidebarTab === "screener" && (
                 <section aria-label="Stock Screener">
                   <ProGate language={language} theme={theme} feature="screener" title={language === "EN" ? "Stock Screener: find companies by any figure in the app" : "Stock Screener: encuentra empresas por cualquier cifra de la app"}>

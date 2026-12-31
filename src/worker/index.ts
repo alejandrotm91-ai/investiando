@@ -112,7 +112,7 @@ app.use("/api/superinvestors/*", async (c, next) => {
 app.route("/api/superinvestors", superinvestorRoutes);
 // Calendario de resultados de todo el mercado (pestaña Earnings).
 app.route("/api/earnings", earningsRoutes);
-// Dip Finder de Stock Explorer: acciones por debajo de su valoración habitual (dipFinder.ts)
+// Dip Finder (botón Dip del Stock Screener): acciones por debajo de su valoración habitual (dipFinder.ts)
 app.route("/api/dipfinder", dipRoutes);
 // Previsiones de los analistas (estimates.ts)
 app.route("/api/estimates", estimatesRoutes);

@@ -100,7 +100,7 @@ export function MobileTabBar({
     { id: "market", label: es ? "Mercado" : "Market", icon: TrendingUp, on: tab === "market", go: () => onGo("market") },
     { id: "portfolio", label: es ? "Cartera" : "Portfolio", icon: Briefcase, on: tab === "portfolios" && portfolioId === "user", go: onPortfolio },
     { id: "stocks", label: es ? "Buscar" : "Search", icon: Search, on: tab === "stocks", go: () => onGo("stocks") },
-    { id: "screener", label: "Screener", icon: SlidersHorizontal, on: tab === "screener" || tab === "dipfinder", go: () => onGo("screener") },
+    { id: "screener", label: "Screener", icon: SlidersHorizontal, on: tab === "screener", go: () => onGo("screener") },
   ];
   const inMore = moreOpen || !items.some((i) => i.on);
   return (
@@ -113,7 +113,7 @@ export function MobileTabBar({
           aria-current={i.on ? "page" : undefined}
           data-on={(i.on && !moreOpen) || undefined}
           // Tocar la pestaña en la que ya se está vuelve arriba, como en las apps del sistema
-          onClick={() => (i.on && tab !== "dipfinder" ? scrollAppTo(0, true) : i.go())}
+          onClick={() => (i.on ? scrollAppTo(0, true) : i.go())}
         >
           <span className="mt-ico"><i.icon size={22} strokeWidth={i.on && !moreOpen ? 2.3 : 1.9} /></span>
           <span className="mt-label">{i.label}</span>

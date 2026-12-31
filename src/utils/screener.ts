@@ -32,6 +32,8 @@ export interface Metric {
 export interface ScreenRow {
   t: string; name: string; sector: string | null; subsector: string | null;
   type: string | null; profile: string | null; signals: string[];
+  /** MAG 7 y ETF que la llevan entre sus mayores posiciones. */
+  groups: string[];
   v: Record<string, number | null>;
   /** Crecimientos que no se leen como un porcentaje (growth.ts): sin cifra, con su palabra. */
   notes: Record<string, GrowthNote>;
@@ -116,6 +118,7 @@ export const METRICS: Metric[] = [
   { id: "fcfy", group: "value", unit: "pct", name: ["Rentabilidad del flujo libre", "Free cash flow yield"], short: ["Rent. FCF", "FCF yield"], what: ["El dinero libre de un año entre lo que vale la empresa: lo que te rentaría si te lo repartieran todo.", "A year of free cash over what the company is worth: your yield if all of it were paid out."], opts: min(0, 3, 5, 8, 10), get: (s) => m(s, "fcf_yield") },
   { id: "disc", group: "value", unit: "pct", signed: true, name: ["Precio vs. sus múltiplos habituales", "Price vs. its usual multiples"], short: ["Vs. habitual", "Vs. usual"], what: ["Cuánto se aleja el precio del que tendría a los múltiplos a los que suele cotizar (mediana de 5 años). En negativo, más barata que de costumbre.", "How far the price is from where it would be at the multiples it usually trades at (5-year median). Negative means cheaper than usual."], opts: [...max(0, -10, -20, -30), { r: [0, null], name: ["Más cara que de costumbre", "Pricier than usual"] }], get: (s) => pct(s.dip?.disc) },
   { id: "implied", group: "value", unit: "pct", name: ["Crecimiento que descuenta el precio", "Growth the price implies"], short: ["Descuenta", "Implied"], what: ["Lo que tendría que crecer al año durante 10 años para que el precio de hoy tenga sentido. Cuanto más bajo, menos se le exige.", "How much it would have to grow a year for 10 years for today's price to make sense. The lower, the less it has to prove."], opts: max(0, 5, 10, 15, 20), get: (s) => pct(s.dip?.impliedG) },
+  { id: "gap", group: "value", unit: "pp", signed: true, name: ["Crecimiento logrado vs. el que descuenta", "Growth delivered vs. implied"], short: ["Brecha", "Gap"], what: ["Puntos al año que ha crecido por encima de lo que descuenta el precio. En positivo, el precio le pide menos de lo que ya ha hecho.", "Points a year it has grown above what the price implies. Positive means the price asks for less than it has already done."], opts: [...min(0, 5, 10), { r: [null, 0], name: ["Se le exige más", "Asked for more"] }], get: (s) => diff(s.dip?.histG, s.dip?.impliedG) },
   // ---- solidez
   { id: "debt", group: "health", unit: "x", name: ["Deuda neta / EBITDA", "Net debt / EBITDA"], short: ["Deuda neta", "Net debt"], what: ["Los años de EBITDA que tardaría en pagar su deuda. En negativo, tiene más caja que deuda. Sin dato en bancos y aseguradoras.", "The years of EBITDA it would take to pay off its debt. Negative means more cash than debt. Not for banks and insurers."], opts: [{ r: [null, 0], name: ["Más caja que deuda", "More cash than debt"] }, ...max(1, 2, 3), ...min(4)], get: (s) => flag(s, "netDebtEbitda") },
   { id: "cover", group: "health", unit: "x", name: ["Cobertura de intereses", "Interest coverage"], short: ["Cobertura", "Coverage"], what: ["Cuántas veces paga sus intereses con el beneficio operativo. Por debajo de 2 va justa. El tope es 100.", "How many times operating profit covers its interest. Below 2 is tight. Capped at 100."], opts: [...min(2, 5, 10, 20), ...max(2)], get: (s) => m(s, "interest_cov") },
@@ -148,14 +151,14 @@ export const METRICS: Metric[] = [
 export const METRIC = new Map(METRICS.map((x) => [x.id, x]));
 
 /** Listas donde se marcan una o varias opciones. En señales hacen falta todas; en el resto, cualquiera. */
-export type ListId = "type" | "profile" | "sector" | "subsector" | "signals";
-export const LISTS: ListId[] = ["type", "profile", "sector", "subsector", "signals"];
+export type ListId = "type" | "profile" | "sector" | "subsector" | "group" | "signals";
+export const LISTS: ListId[] = ["type", "profile", "sector", "subsector", "group", "signals"];
 export const SIGNALS = ["dip", "smart", "accelerating", "cheap_growth", "net_cash", "no_loss"] as const;
 
 export interface Filters { range: Record<string, Range>; list: Partial<Record<ListId, string[]>> }
 export const EMPTY: Filters = { range: {}, list: {} };
 
-export function buildRow(t: string, name: string, cls: { sector: string | null; subsector: string | null }, s: Sources): ScreenRow {
+export function buildRow(t: string, name: string, cls: { sector: string | null; subsector: string | null }, s: Sources, groups: string[] = []): ScreenRow {
   const v: ScreenRow["v"] = {}, notes: ScreenRow["notes"] = {};
   for (const x of METRICS) {
     const note = s.dip ? x.note?.(s.dip) : undefined;
@@ -170,12 +173,13 @@ export function buildRow(t: string, name: string, cls: { sector: string | null; 
   if (d?.positives.includes("expectations_gap")) signals.push("cheap_growth");
   if (s.bench ? s.bench.flags?.netCash : d?.positives.includes("net_cash")) signals.push("net_cash");
   if ((d?.pe.v ?? s.bench?.metrics.trailing_pe ?? null) !== null) signals.push("no_loss");
-  return { t, name, sector: cls.sector, subsector: cls.subsector, type: s.score?.type ?? null, profile: d?.profile?.id ?? null, signals, v, notes };
+  return { t, name, sector: cls.sector, subsector: cls.subsector, type: s.score?.type ?? null, profile: d?.profile?.id ?? null, signals, groups, v, notes };
 }
 
 export const inRange = (v: number | null, [lo, hi]: Range) => v !== null && (lo === null || v >= lo) && (hi === null || v <= hi);
 function inList(r: ScreenRow, id: ListId, want: string[]): boolean {
   if (id === "signals") return want.every((x) => r.signals.includes(x));
+  if (id === "group") return want.some((x) => r.groups.includes(x));
   const v = r[id];
   return v !== null && want.includes(v);
 }
@@ -200,6 +204,14 @@ export const sameFilters = (a: Filters, b: Filters) => {
   const key = (x: Filters) => JSON.stringify([Object.entries(x.range).sort(), LISTS.map((id) => [...(x.list[id] ?? [])].sort())]);
   return key(a) === key(b);
 };
+
+export const onlyDips = (fl: Filters) => !!fl.list.signals?.includes("dip");
+/** Los mismos filtros, con o sin el de estar en dip (botón Dip). */
+export function withDip(fl: Filters, on: boolean): Filters {
+  const signals = [...(fl.list.signals ?? []).filter((x) => x !== "dip"), ...(on ? ["dip"] : [])], list = { ...fl.list, signals };
+  if (!signals.length) delete (list as Filters["list"]).signals;
+  return { range: fl.range, list };
+}
 
 /** Filtros guardados en el navegador: se descarta lo que ya no exista. */
 export function readFilters(x: any): Filters {

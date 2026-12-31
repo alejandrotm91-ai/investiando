@@ -5,7 +5,7 @@ import Sheet from "../mobile/Sheet";
 import { SECTOR_BY_KEY } from "../dip/sectors";
 import { PROFILES } from "../dip/profileText";
 import { SIGNALS } from "../../utils/screener";
-import { LIST_INFO, TYPES, cap, filterName, filterValue, isList, optionOf, pick, rangeText, show, valueName, valueWhat } from "./screenText";
+import { COMPANY_GROUPS, LIST_INFO, TYPES, cap, filterName, filterValue, isList, optionOf, pick, rangeText, show, valueName, valueWhat } from "./screenText";
 
 // Un filtro del Stock Screener: la casilla y su desplegable (en el teléfono, hoja inferior). Cada opción dice cuántas
 // empresas quedarían con los demás filtros puestos. Estilos sc-* en dcf.css.
@@ -205,6 +205,7 @@ function ListPanel({ list, rows, filters, onChange, es, light }: DropProps & { l
   const ids = useMemo(() => {
     if (list === "type") return TYPES.map((t) => t.id);
     if (list === "profile") return PROFILES.map((t) => t.id as string);
+    if (list === "group") return COMPANY_GROUPS.map((g) => g.id);
     if (list === "signals") return [...SIGNALS] as string[];
     if (list === "sector") return [...SECTOR_BY_KEY.keys()];
     const inSector = filters.list.sector;

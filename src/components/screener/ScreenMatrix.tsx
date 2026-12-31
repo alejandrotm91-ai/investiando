@@ -6,7 +6,7 @@ import { METRIC, type ScreenDip, type ScreenRow } from "../../utils/screener";
 import { SortSelect } from "../mobile/Lists";
 import { pick } from "./screenText";
 
-// Resultados del Stock Screener en el mapa del Dip Finder: una cifra del negocio frente a lo que ha hecho el precio.
+// Resultados del Stock Screener en el mapa: una cifra del negocio frente a lo que ha hecho el precio.
 
 /** Con más empresas los logos se tapan: se ven las primeras según el orden elegido, y se dice. */
 const MAX = 80, MAX_PHONE = 36;

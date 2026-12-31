@@ -54,7 +54,7 @@ export function DesktopNav({
       title: es ? "Investigar" : "Research",
       items: [
         { label: es ? "Buscador de acciones" : "Stock explorer", icon: Search, on: tab === "stocks", go: () => onGo("stocks") },
-        { label: "Stock Screener", icon: SlidersHorizontal, on: tab === "screener" || tab === "dipfinder", go: () => onGo("screener") },
+        { label: "Stock Screener", icon: SlidersHorizontal, on: tab === "screener", go: () => onGo("screener") },
         { label: es ? "Superinversores" : "Superinvestors", icon: Users, on: tab === "portfolios" && portfolioId !== "user", go: onInvestors },
         { label: es ? "Resultados" : "Earnings", icon: CalendarDays, on: tab === "earnings", go: () => onGo("earnings") },
       ],
