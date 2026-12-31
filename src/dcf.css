@@ -55,6 +55,9 @@ html.dark .dv-seg button[aria-pressed="true"] { background: #2a344b; }
 .dv-scen button { padding: 9px 4px 10px; border-radius: 12px; text-align: center; transition: background-color 140ms ease; }
 .dv-scen span { display: block; font-size: 12.5px; color: var(--m-soft); }
 .dv-scen b { display: block; margin-top: 1px; font-size: 15.5px; font-weight: 600; letter-spacing: -0.02em; }
+.dv-scen small { display: block; margin-top: 1px; font-size: 13px; font-weight: 550; }
+.dv-scen small[data-tone="up"] { color: var(--m-up); }
+.dv-scen small[data-tone="down"] { color: var(--m-down); }
 .dv-scen button[aria-pressed="true"] { background: var(--m-surface); box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12); }
 html.dark .dv-scen button[aria-pressed="true"] { background: #2a344b; }
 .dv .dv-note { margin-top: 12px; font-size: 13.5px; line-height: 1.45; color: var(--m-soft); }
@@ -395,8 +398,18 @@ html .dv .dv-st-card td[data-neg] { color: var(--m-down) !important; }
   .dv-top { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
   .dv-top[data-fund] { align-items: start; }
   .dv-top > .dv-hero { display: flex; flex-direction: column; }
-  .dv-top .dv-say { margin-bottom: 52px; }
-  .dv-top .dv-scale { flex: none; margin-top: auto; }
+  /* La tarjeta mide lo que la de los métodos: el alto que sobra se reparte a los dos lados de la barra, no en un solo hueco */
+  .dv-top .dv-big { font-size: 76px; }
+  .dv-top .dv-say { margin-bottom: 54px; font-size: 18px; }
+  .dv-top .dv-scale { flex: none; height: 12px; margin: auto 0; }
+  .dv-top .dv-scale-dot { width: 26px; height: 26px; border-width: 5px; }
+  .dv-top .dv-scale-price em { font-size: 14px; }
+  .dv-top .dv-scen { flex: 1 0 auto; max-height: 152px; margin-top: 28px; }
+  .dv-top .dv-scen button { display: grid; align-content: center; padding: 16px 6px 17px; }
+  .dv-top .dv-scen span { font-size: 13.5px; }
+  .dv-top .dv-scen b { margin-top: 3px; font-size: 21px; }
+  .dv-top .dv-scen small { margin-top: 3px; font-size: 14px; }
+  .dv-top .dv-note { margin-top: 18px; font-size: 14px; }
 }
 @media (prefers-reduced-motion: reduce) {
   .dv-track i, .dv-col-plot i { transition: none; }

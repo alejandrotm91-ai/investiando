@@ -6,7 +6,8 @@ import Popover from "../desktop/Popover";
 import { methodName, methodWhy, skipWhy } from "./methodText";
 import { usd } from "./dcfText";
 
-const change = (v: number, price: number) => { const p = Math.round((v / price - 1) * 100); return `${p > 0 ? "+" : p < 0 ? "−" : ""}${Math.abs(p)}%`; };
+/** Cuánto queda por encima o por debajo del precio. */
+export const change = (v: number, price: number) => { const p = Math.round((v / price - 1) * 100); return `${p > 0 ? "+" : p < 0 ? "−" : ""}${Math.abs(p)}%`; };
 
 export default function Methods({ iv, price, isBank, es }: { iv: IntrinsicValue; price: number; isBank: boolean; es: boolean }) {
   const used = iv.methods.filter((m) => m.value !== null), out = iv.methods.filter((m) => m.value === null);

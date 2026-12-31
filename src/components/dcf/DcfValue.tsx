@@ -11,7 +11,7 @@ import { fxNote } from "../../utils/i18nLabels";
 import type { FxInfo } from "../../data/localCurrency";
 import AnalystGrowth from "./AnalystGrowth";
 import { keptSales } from "../../utils/forecast";
-import Methods from "./Methods";
+import Methods, { change } from "./Methods";
 import { skipWhy } from "./methodText";
 import EnginesOfReturn, { EnginesDetails } from "../bogle/EnginesOfReturn";
 
@@ -163,9 +163,10 @@ export function ValueHero({ label, ticker, price, now, range, scenario, onScenar
           <button key={s} type="button" aria-pressed={scenario === s} onClick={() => onScenario(s)}>
             <span>{scenarioName(s, es)}</span>
             <b>{range[s] === null ? "—" : usd(range[s])}</b>
+            {price > 0 && range[s] !== null && <small data-tone={range[s]! >= price ? "up" : "down"}>{change(range[s]!, price)}</small>}
           </button>
         ))}
-        {scenario === "custom" && <button type="button" aria-pressed="true" disabled><span>{scenarioName("custom", es)}</span><b>{usd(now)}</b></button>}
+        {scenario === "custom" && <button type="button" aria-pressed="true" disabled><span>{scenarioName("custom", es)}</span><b>{usd(now)}</b>{price > 0 && <small data-tone={now >= price ? "up" : "down"}>{change(now, price)}</small>}</button>}
       </div>
       <p className="dv-note">
         {price > 0 && (inside

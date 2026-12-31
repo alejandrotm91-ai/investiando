@@ -43,7 +43,6 @@ import {
   Scale,
   SlidersHorizontal,
   Flame,
-  FileSpreadsheet,
   PieChart as PieChartIcon,
   Gauge,
 } from "lucide-react";
@@ -2316,27 +2315,13 @@ export default function StockSearchExplorer({
           {activeSubTab === "valuation" && stockData && (
             <ProGate language={language} theme={theme} feature="valuation" title={language === "EN" ? `Valuation of ${stockData.symbol}: multiples, intrinsic value and Bogle engines` : `Valoración de ${stockData.symbol}: múltiplos, valor intrínseco y motores de Bogle`}>
             <div className="space-y-6">
-              <div className="flex justify-center">
-                <div data-toggle className="flex flex-wrap justify-center max-md:justify-start max-md:w-full bg-theme-input border border-theme-border rounded-xl p-0.5">
-                  {([
-                    { id: "multiples", label: language === "EN" ? "Multiples" : "Múltiplos", icon: Gauge },
-                    { id: "threestatements", label: language === "EN" ? "Intrinsic value" : "Valor intrínseco", icon: FileSpreadsheet },
-                  ] as const).map((v) => {
-                    const Icon = v.icon;
-                    return (
-                      <button aria-pressed={!!(valuationView === v.id)}
-                        key={v.id}
-                        onClick={() => setValuationView(v.id)}
-                        className={`px-4 py-1.5 rounded-lg text-xs font-bold cursor-pointer transition-all flex items-center gap-1.5 ${
-                          valuationView === v.id ? "bg-emerald-500 text-slate-950" : "text-theme-text-muted hover:text-theme-text-bright"
-                        }`}
-                      >
-                        <Icon size={13} />
-                        {v.label}
-                      </button>
-                    );
-                  })}
-                </div>
+              <div className="dv-seg dv-tabs" id="valuation-view" role="group" aria-label={language === "EN" ? "Valuation view" : "Vista de valoración"}>
+                {([
+                  { id: "multiples", label: language === "EN" ? "Multiples" : "Múltiplos" },
+                  { id: "threestatements", label: language === "EN" ? "Intrinsic value" : "Valor intrínseco" },
+                ] as const).map((v) => (
+                  <button key={v.id} type="button" aria-pressed={valuationView === v.id} onClick={() => setValuationView(v.id)}>{v.label}</button>
+                ))}
               </div>
               {valuationView === "multiples" && <ValuationMultiples ticker={stockData.symbol} language={language} theme={theme} />}
               {valuationView === "threestatements" && (
