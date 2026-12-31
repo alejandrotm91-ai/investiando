@@ -10,6 +10,7 @@ import { big, blockText, flagText, isNum, memoText, pc, scenarioName, usd } from
 import { fxNote } from "../../utils/i18nLabels";
 import type { FxInfo } from "../../data/localCurrency";
 import AnalystGrowth from "./AnalystGrowth";
+import { keptSales } from "../../utils/forecast";
 import Methods from "./Methods";
 import { skipWhy } from "./methodText";
 import EnginesOfReturn, { EnginesDetails } from "../bogle/EnginesOfReturn";
@@ -72,7 +73,7 @@ export default function DcfValue({ ticker, fin, points, quote, scenario, custom,
                     <Bridge model={model} price={price} es={es} />
                     <CashYears model={model} es={es} />
                     {price > 0 && <Implied model={model} price={price} es={es} />}
-                    <AnalystGrowth ticker={ticker} model={model} es={es} />
+                    <AnalystGrowth ticker={ticker} model={model} kept={keptSales(fin?.annual, fin?.quarterly)} es={es} />
                   </>
                 )}
               </div>

@@ -2,7 +2,7 @@
 // previsto, con una línea de la previsión más baja a la más alta. Cálculo en utils/forecast.ts; el DCF no las usa.
 import { useEffect, useMemo, useState } from "react";
 import { getEstimates } from "../../utils/financialsCache";
-import { forecastSeries, type Estimates, type Point, type Series } from "../../utils/forecast";
+import { forecastSeries, type Estimates, type Point, type Series, type YearToDate } from "../../utils/forecast";
 import { big, usd } from "../dcf/dcfText";
 import { monthOf, sg, turn } from "./analysisText";
 
@@ -35,6 +35,7 @@ function Bars({ s, fmt, es }: { s: Series; fmt: (v: number) => string; es: boole
             <div style={{ height: HEIGHT + 22 }} aria-hidden="true">
               <b style={{ top }}>{short(fmt(p.v))}</b>
               <i data-neg={p.v < 0 || undefined} style={{ top: 22 + y(Math.max(0, p.v)), height: Math.max(2, (Math.abs(p.v) / span) * HEIGHT) }} />
+              {p.ytd && p.ytd.v < p.v && <s style={{ top: 22 + y(p.ytd.v), height: Math.max(2, (p.ytd.v / span) * HEIGHT) }}>{(p.ytd.v / span) * HEIGHT >= 20 && `${Math.floor((p.ytd.v / p.v) * 100)}%`}</s>}
               {p.est && p.est.low !== null && p.est.high !== null && p.est.high > p.est.low && <u style={{ top: 22 + y(p.est.high), height: Math.max(3, y(p.est.low) - y(p.est.high)) }} />}
             </div>
             <span>{monthOf(p.date, es)}</span>
@@ -44,6 +45,15 @@ function Bars({ s, fmt, es }: { s: Series; fmt: (v: number) => string; es: boole
       })}
     </ol>
   );
+}
+
+/** "Lleva $11.1B en 9 meses…": lo ya publicado del ejercicio en curso y lo que falta para llegar a la previsión. */
+function progress({ v, ytd }: { v: number; ytd: YearToDate }, fmt: (v: number) => string, es: boolean): [string, string] {
+  const months = ytd.n * 3, rest = v - ytd.v;
+  const lead = es ? `Ya lleva ${fmt(ytd.v)} en ${months} meses` : `Already ${fmt(ytd.v)} in ${months} months`;
+  if (rest <= 0) return [lead, es ? ", más de lo previsto para todo el año: esperan perder en lo que queda." : ", more than forecast for the full year: they expect a loss in what is left."];
+  const before = ytd.lastQuarter !== null ? (es ? `; hace un año, ese trimestre fue de ${fmt(ytd.lastQuarter)}` : `; a year ago that quarter was ${fmt(ytd.lastQuarter)}`) : "";
+  return [lead, es ? ` (${Math.floor((ytd.v / v) * 100)}%). Faltan ${fmt(rest)}${ytd.n === 3 ? " en el último trimestre" : ""}${before}.` : ` (${Math.floor((ytd.v / v) * 100)}%). ${fmt(rest)} to go${ytd.n === 3 ? " in the last quarter" : ""}${before}.`];
 }
 
 const list = (xs: string[], es: boolean) => (xs.length > 1 ? `${xs.slice(0, -1).join(", ")} ${es ? "y" : "and"} ${xs.at(-1)}` : xs[0]);
@@ -58,6 +68,7 @@ function Metric({ s, es }: { key?: string; s: Series; es: boolean }) {
     s.other && (s.other.kind === "adj"
       ? es ? `Sin partidas puntuales, que es la cifra que dan las noticias, esperan ${others}.` : `Without one-offs, the figure quoted in the news, they expect ${others}.`
       : es ? `El contable lo estiman en ${others}.` : `They put the accounting figure at ${others}.`),
+    s.spun && (es ? `Su cifra de ${monthOf(s.spun.date, es)} (${fmt(s.spun.whole)}) aún cuenta un negocio del que la empresa ya se ha separado. El crecimiento va frente a ${fmt(s.spun.kept)}, sin él.` : `Their figure for ${monthOf(s.spun.date, es)} (${fmt(s.spun.whole)}) still counts a business the company has since separated from. Growth is against ${fmt(s.spun.kept)}, without it.`),
     s.base?.fx && (es ? `Para ${monthOf(s.base.date, es)} ellos cuentan ${fmt(s.base.theirs)} y nosotros ${fmt(s.base.published)}, porque pasamos las cuentas a dólares al cambio de hoy.` : `For ${monthOf(s.base.date, es)} they count ${fmt(s.base.theirs)} and we show ${fmt(s.base.published)}, because we convert the accounts to dollars at today's rate.`),
     s.base && !s.base.fx && s.kind !== "adj" && (es ? `Para ${monthOf(s.base.date, es)} ellos cuentan ${fmt(s.base.theirs)} y las cuentas dicen ${fmt(s.base.published)}: no miden lo mismo. Fíjate en el crecimiento, no en el salto entre barras.` : `For ${monthOf(s.base.date, es)} they count ${fmt(s.base.theirs)} and the accounts say ${fmt(s.base.published)}: they don't measure the same thing. Look at the growth, not the step between bars.`),
     moved !== null && Math.abs(moved) >= 1 && (es ? `En 90 días han ${moved > 0 ? "subido" : "bajado"} un ${Math.abs(moved).toFixed(0)}% lo que esperan para ${monthOf(first.date, es)}.` : `In 90 days they have ${moved > 0 ? "raised" : "cut"} what they expect for ${monthOf(first.date, es)} by ${Math.abs(moved).toFixed(0)}%.`),
@@ -72,6 +83,7 @@ function Metric({ s, es }: { key?: string; s: Series; es: boolean }) {
           <li key={p.date}>
             <b>{monthOf(p.date, es)}</b><small>{p.est.low !== null && p.est.high !== null && p.est.high > p.est.low ? (es ? `de ${fmt(p.est.low)} a ${fmt(p.est.high)} · ` : `${fmt(p.est.low)} to ${fmt(p.est.high)} · `) : ""}{analysts(p.est.n, es)}</small>
             <strong>{fmt(p.v)}<small data-tone={p.growth != null ? (p.growth >= 0 ? "up" : "down") : undefined}>{change(p)}</small></strong>
+            {p.ytd && (([a, b]) => <p><b>{a}</b>{b}</p>)(progress({ v: p.v, ytd: p.ytd }, fmt, es))}
           </li>
         ))}
       </ul>
@@ -107,6 +119,7 @@ export default function Forecast({ ticker, financials, es }: { ticker: string; f
       <div className="fc-two">{series.map((s) => <Metric key={s.id} s={s} es={es} />)}</div>
       <ul className="dv-legend">
         <li><i data-kind="past" />{es ? "Publicado" : "Reported"}</li>
+        {series.some((s) => s.points.some((p) => p.ytd && p.ytd.v < p.v)) && <li><i className="fc-got" />{es ? "Ya publicado de este ejercicio" : "Already reported this year"}</li>}
         <li><i className="fc-swatch" />{es ? "Previsto (media)" : "Forecast (average)"}</li>
         <li><u />{es ? "De la previsión más baja a la más alta" : "From the lowest to the highest forecast"}</li>
       </ul>

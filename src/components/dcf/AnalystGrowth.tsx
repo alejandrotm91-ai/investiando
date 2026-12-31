@@ -7,9 +7,9 @@ import { analysts, dayOf, useEstimates } from "../financials/Forecast";
 import { monthOf, sg } from "../financials/analysisText";
 import { big, pc } from "./dcfText";
 
-export default function AnalystGrowth({ ticker, model, es }: { ticker: string; model: DcfModel; es: boolean }) {
+export default function AnalystGrowth({ ticker, model, kept, es }: { ticker: string; model: DcfModel; kept?: number; es: boolean }) {
   const e = useEstimates(ticker);
-  const c = useMemo(() => (e ? compareGrowth(model, e) : null), [e, model]);
+  const c = useMemo(() => (e ? compareGrowth(model, e, kept) : null), [e, model, kept]);
   if (!e || !c) return null;
   const last = c.rows.at(-1)!, max = Math.max(5, ...c.rows.flatMap((r) => [Math.abs(r.ours.growth!), Math.abs(r.theirs.growth!)]));
   const end = monthOf(last.end, es), gap = c.levels ? (last.theirs.rev! / last.ours.rev! - 1) * 100 : last.theirs.growth! - last.ours.growth!;
@@ -38,6 +38,7 @@ export default function AnalystGrowth({ ticker, model, es }: { ticker: string; m
         model.equity
           ? es ? "En una entidad financiera suponemos el crecimiento de todo el negocio, y ellos estiman sus ingresos." : "For a financial company we assume growth for the whole business, and they forecast its revenue."
           : !c.levels && (e.fx.length ? (es ? "Solo se comparan los crecimientos: no publica sus cuentas en dólares y los importes dependen del cambio que se use." : "Only growth is compared: it doesn't report in dollars, so amounts depend on the exchange rate used.") : es ? "Solo se comparan los crecimientos, porque ellos cuentan las ventas de otra forma." : "Only growth is compared, because they count sales differently."),
+        c.levels && kept && (es ? "Los dos crecimientos van sin el negocio del que se separó." : "Both growth rates leave out the business it separated from."),
         es ? "Sus previsiones no cambian el DCF. Si te convencen más, mueve el crecimiento en los supuestos." : "Their forecasts don't change the DCF. If you find them more convincing, move the growth in the assumptions.",
         e.asOf && `Yahoo Finance, ${dayOf(e.asOf, es)}.`,
       ].filter(Boolean).join(" ")}</p>

@@ -342,6 +342,47 @@ function withTransitionYear(cf: CompanyFacts): CompanyFacts {
   return added ? { ...cf, facts: { ...cf.facts, "us-gaap": out } } : cf;
 }
 
+/**
+ * Amortizaciones partidas en dos: muchas empresas (S&P Global, Danaher, Salesforce, Nasdaq) dan el total en el 10-K y en
+ * los 10-Q solo la depreciación y, aparte, la de los intangibles. Los trimestres salían con una parte y el T4 cargaba con
+ * todo el resto. Donde el 10-K demuestra que total = depreciación + intangibles (±2 %), se suman también en los 10-Q.
+ */
+const TOTAL_DA = ["DepreciationDepletionAndAmortization", "DepreciationAmortizationAndAccretionNet", "DepreciationAndAmortization"];
+const INTANGIBLES_DA = ["AmortizationOfIntangibleAssets", "AdjustmentForAmortization", "AmortizationOfAcquiredIntangibleAssets"];
+function withFullAmortization(cf: CompanyFacts): CompanyFacts {
+  const gaap = cf.facts["us-gaap"], list = (tag: string) => (gaap?.[tag]?.units?.USD ?? []).filter((f) => f.start && ALLOWED.has(f.form));
+  const key = (f: SecFact) => `${f.start}|${f.end}`, isYear = (f: SecFact) => days(f.start!, f.end) >= 340;
+  const latest = (tag: string) => { const m = new Map<string, SecFact>(); for (const f of list(tag)) if (!m.has(key(f)) || m.get(key(f))!.filed <= f.filed) m.set(key(f), f); return m; };
+  const dep = latest("Depreciation"); if (!dep.size) return cf;
+  const totals = TOTAL_DA.map((tag) => ({ tag, m: latest(tag) })).filter((x) => x.m.size);
+  const covered = (k: string) => totals.some((x) => x.m.has(k));
+  for (const tag of INTANGIBLES_DA) {
+    const amort = latest(tag); if (!amort.size) continue;
+    // Ejercicios en los que se puede comprobar: con qué etiqueta va el total y si cuadra
+    const years = [...dep.values()].filter((f) => isYear(f) && amort.has(key(f)) && covered(key(f))).map((f) => {
+      const x = totals.find((v) => v.m.has(key(f)))!, total = x.m.get(key(f))!.val;
+      return { start: f.start!, end: f.end, tag: x.tag, ok: total > 0 && Math.abs(f.val + amort.get(key(f))!.val - total) <= 0.02 * total };
+    }).sort((a, b) => b.end.localeCompare(a.end));
+    if (!years.some((y) => y.ok)) continue;
+    const add = new Map<string, SecFact[]>();
+    // Por informe: así quedan las dos versiones de un periodo rehecho tras una separación (samePerimeter las compara)
+    const twin = new Map(list(tag).map((f) => [`${key(f)}|${f.accn}`, f]));
+    const pairs = list("Depreciation").map((f) => [f, twin.get(`${key(f)}|${f.accn}`)] as const).filter((x) => x[1]);
+    const paired = new Set(pairs.map(([f]) => key(f)));
+    for (const [k, f] of dep) if (!paired.has(k) && amort.has(k)) pairs.push([f, amort.get(k)]);
+    for (const [f, a] of pairs) {
+      if (!a || covered(key(f)) || isYear(f)) continue;
+      const y = years.find((v) => f.start! >= v.start && f.end <= v.end) ?? (f.start! > years[0].end ? years[0] : undefined);
+      if (y?.ok) add.set(y.tag, [...(add.get(y.tag) ?? []), { ...(a.filed > f.filed ? a : f), val: f.val + a.val }]);
+    }
+    if (!add.size) continue;
+    const out: Record<string, any> = { ...gaap };
+    for (const [t2, facts] of add) out[t2] = { ...gaap[t2], units: { ...gaap[t2].units, USD: [...gaap[t2].units.USD, ...facts] } };
+    return { ...cf, facts: { ...cf.facts, "us-gaap": out } };
+  }
+  return cf;
+}
+
 /** Ejercicios fiscales (duración ~1 año en 10-K) y cierres de trimestre (10-Q) de cada uno. */
 function detectFiscalYears(cf: CompanyFacts): FiscalYear[] {
   const years = new Map<string, FiscalYear>();
@@ -512,7 +553,7 @@ const COST = CONCEPTS.find((c) => c.key === "costOfRevenue")!;
 export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions = {}): { annual: SecPeriod[]; quarterly: SecPeriod[] } {
   const netRevenue = NET_REVENUE_CIKS.has(Number((cf as any).cik));
   const contractRevenue = CONTRACT_REVENUE_CIKS.has(Number((cf as any).cik));
-  cf = withTransitionYear(cf);
+  cf = withFullAmortization(withTransitionYear(cf));
   const fys = detectFiscalYears(cf);
   const annualYears = opts.annualYears ?? 11;
   // ~11 años de trimestres (los modelos reciben 14, MODEL_QUARTERS en legacy/routes.ts; la pestaña
@@ -575,6 +616,17 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
    * Etiqueta de capex de un ejercicio: la primera de la lista, salvo que sea una parte pequeña y otra etiqueta traiga la
    * inversión de verdad (AEP: 399 M$ en la primera y 7.631 M$ en obras en curso; EOG: 479 M$ frente a 6.115 M$ en pozos).
    */
+  // Amortizaciones con dos "totales": el del flujo de caja va también en los 10-Q; el otro es parcial y a menudo solo
+  // está en el 10-K (Salesforce: 1.200 M$ en una nota y 3.631 en el flujo de caja). Manda el mayor de los que tienen trimestres
+  const DA = CONCEPTS.find((c) => c.key === "reconciledDepreciation")!;
+  const daTag = (start: string, end: string, ends: string[]): string | undefined => {
+    const at = (tag: string, e: string) => idx.get(`duration:${tag}`)?.get(`${start}|${e}`)?.val ?? 0;
+    const full = TOTAL_DA.filter((tag) => at(tag, end) > 0 && ends.some((e) => e !== end && at(tag, e) > 0)).sort((x, y) => at(y, end) - at(x, end))[0];
+    const picked = getDur(DA, start, end), usual = picked?.tag;
+    // Rehecho tras una separación (Exelon 2020-2021 sin Constellation): su flujo de caja sigue siendo el de antes
+    if (picked?.alts?.some((v) => Math.abs(v - picked.val) > Math.abs(picked.val) * 0.05)) return usual;
+    return full && usual && at(full, end) > at(usual, end) * 1.02 ? full : usual;
+  };
   const capexTag = (c: ConceptDef, start: string, end: string): string | undefined => {
     const k = `${start}|${end}`;
     const all = published.get(c.key)!.filter(({ tag }) => tag !== NET_CAPEX_TAG && !capexParts.has(tag)).map(({ tag, at }) => ({ tag, v: Math.abs(at.get(k)?.val ?? 0) })).filter((x) => x.v > 0);
@@ -667,7 +719,7 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
               }
             }
           }
-          const tag = (c.key === "capitalExpenditure" ? ends.map((e) => capexTag(c, fy.start, e)).filter(Boolean).pop() : getDur(c, fy.start, fy.end)?.tag)
+          const tag = (c.key === "capitalExpenditure" ? ends.map((e) => capexTag(c, fy.start, e)).filter(Boolean).pop() : c.key === "reconciledDepreciation" ? daTag(fy.start, fy.end, ends) : getDur(c, fy.start, fy.end)?.tag)
             ?? (c.key === "netIncomeCommonStockholders" ? undefined : lastFyTag.get(c.key)); // dividendos preferentes nuevos: Keurig Dr Pepper 2026
           if (tag) { lastFyTag.set(c.key, tag); fyTag.set(c.key, tag); }
           continue;
