@@ -631,6 +631,17 @@ TSMC, ASML, Alibaba, SAP, Novo… El servidor pasa sus cuentas a **dólares por 
 
 ---
 
+### 11.11 Previsiones de los analistas (`src/worker/estimates.ts`, `src/utils/forecast.ts`)
+
+**Ningún cálculo las usa.** Se enseñan en dos sitios: Finanzas → Análisis ("Lo que esperan los analistas", junto a los periodos publicados) y dentro del DCF ("Nuestro crecimiento y el de los analistas"). Los motores de retorno ya usaban, y siguen usando, el BPA previsto de la ficha de Yahoo como una de sus tres lecturas (§12).
+
+- **Qué son:** ventas y BPA de este ejercicio y el siguiente, y de este trimestre y el siguiente, con media, extremos, número de analistas, la cifra de un año antes y la media de hace 90 días. Del año 3 en adelante no hay previsiones gratuitas: el DCF las calcula siempre.
+- **BPA:** Yahoo da dos. El contable (`gaap`) es el que se pone junto a las cuentas de la SEC; revisado el 31-12-2026, su cifra del año anterior coincide con la de la SEC (NVDA, PFE, KR, GEV, INTC, JPM, XOM, F…). El ajustado (`adj`), sin partidas puntuales, va en una nota y solo ocupa las barras si el contable tiene menos de 3 analistas (Berkshire).
+- **Crecimiento:** siempre frente a la cifra de un año antes de los propios analistas, nunca frente a la barra publicada: Ford cuenta 174.000 M$ (sin su financiera) y las cuentas 187.300. Si difieren más de un 5 %, la tarjeta lo dice.
+- **Otra moneda:** Yahoo indica la moneda de cada cifra (TSMC: ventas en TWD, BPA en USD por ADR) y se pasa al cambio de hoy.
+- **Comparación con el DCF (`compareGrowth`):** el DCF parte de los últimos 12 meses y los analistas estiman ejercicios: se avanza por `growthPath` hasta el cierre de cada ejercicio (la parte de año con exponente fraccionario). Se comparan importes si la cifra del año anterior coincide (±3 %); si no, solo crecimientos. En financieras, el crecimiento del negocio frente al de sus ingresos.
+- **Pendiente de comprobar:** si usar sus ventas en los años 1 y 2 acierta más que `growthPath`. Yahoo no da previsiones pasadas, así que cada foto se guarda con su fecha en `analyst_estimates` (desde el 31-12-2026, una por semana y empresa). Con un ejercicio cerrado de por medio (primavera de 2028 para el horizonte de un año completo; primavera de 2027 para una primera lectura) se comparan ambos errores contra las ventas publicadas. No cambiar el DCF antes.
+
 ## 12. Modelo Bogle de 3 motores (`src/utils/bogleEngine.ts`)
 
 ```

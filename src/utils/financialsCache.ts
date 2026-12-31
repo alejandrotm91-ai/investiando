@@ -3,6 +3,8 @@
 // descarga una vez: dos pantallas que la piden a la vez comparten la misma petición y cambiar de pestaña
 // no la repite. Toda pantalla nueva debe usar estas funciones y no pedirlo por su cuenta.
 
+import type { Estimates } from "./forecast";
+
 type Fin = { annual: any[]; quarterly: any[] } & Record<string, any>;
 
 const FIN_TTL = 30 * 60 * 1000;
@@ -149,3 +151,19 @@ function getSec(path: "segments" | "kpis", ticker: string): Promise<any> {
 }
 export const getSegments = (ticker: string) => getSec("segments", ticker);
 export const getKpis = (ticker: string) => getSec("kpis", ticker);
+
+/** Previsiones de los analistas (GET /api/estimates/:ticker), o null si no hay ninguna o falla. */
+const estimates = new Map<string, { at: number; p: Promise<Estimates | null> }>();
+export function getEstimates(ticker: string): Promise<Estimates | null> {
+  const key = normalizeFinancialKey(ticker), have = estimates.get(key);
+  if (have && Date.now() - have.at < 60 * 60 * 1000) return have.p;
+  const p = fetch(`/api/estimates/${encodeURIComponent(key)}`)
+    .then((r) => (r.ok ? r.json() : null))
+    .catch(() => null)
+    .then((d: any) => {
+      if (!d || d.stale) estimates.delete(key); // un fallo no se recuerda
+      return d && (d.years?.length || d.quarters?.length) ? (d as Estimates) : null;
+    });
+  estimates.set(key, { at: Date.now(), p });
+  return p;
+}

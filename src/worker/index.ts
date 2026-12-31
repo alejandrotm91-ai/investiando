@@ -26,6 +26,7 @@ import { runKpisCron } from "./sec/kpis";
 import { runForeignCron } from "./sec/foreign";
 import { startFetchBudget, endFetchBudget } from "./sec/client";
 import { dipRoutes, runDipCron, DIP_CRON } from "./dipFinder";
+import { estimatesRoutes, runEstimatesCron } from "./estimates";
 import { securityHeaders, sameOrigin, limitBody, limitByIp, sessionGate, edgeCache, checkTickerParam } from "./security/http";
 
 // API de investiando en Cloudflare Workers.
@@ -43,7 +44,7 @@ app.onError((e, c) => {
 app.use("/api/*", securityHeaders, sameOrigin, limitByIp, limitBody, sessionGate);
 
 // Rutas con el ticker en la dirección
-for (const p of ["/api/stock/:t", "/api/chart/:t", "/api/valuation/:t", "/api/etf/:t", "/api/sec/financials/:t", "/api/sec/segments/:t", "/api/sec/preview/:t", "/api/sec/kpis/:t", "/api/portfolio/financials/:t"]) app.use(p, checkTickerParam);
+for (const p of ["/api/stock/:t", "/api/chart/:t", "/api/valuation/:t", "/api/estimates/:t", "/api/etf/:t", "/api/sec/financials/:t", "/api/sec/segments/:t", "/api/sec/preview/:t", "/api/sec/kpis/:t", "/api/portfolio/financials/:t"]) app.use(p, checkTickerParam);
 
 // Funciones Pro también en el servidor (la interfaz ya las oculta)
 app.use("/api/sec/kpis/:t", requirePro);
@@ -56,6 +57,7 @@ app.use("/api/stock/:t", edgeCache(20));
 app.use("/api/chart/:t", edgeCache((c) => (c.req.query("range") === "1D" ? MINUTE : 5 * MINUTE)));
 app.use("/api/valuation/:t", edgeCache(15 * MINUTE));
 app.use("/api/portfolio/financials/:t", edgeCache(20 * MINUTE));
+app.use("/api/estimates/:t", edgeCache(60 * MINUTE));
 app.use("/api/etf/:t", edgeCache(30 * MINUTE));
 app.use("/api/dipfinder/etfs", requirePro, edgeCache(30 * MINUTE));
 app.use("/api/sec/financials/:t", edgeCache(10 * MINUTE));
@@ -111,6 +113,8 @@ app.route("/api/superinvestors", superinvestorRoutes);
 app.route("/api/earnings", earningsRoutes);
 // Dip Finder de Stock Explorer: acciones por debajo de su valoración habitual (dipFinder.ts)
 app.route("/api/dipfinder", dipRoutes);
+// Previsiones de los analistas (estimates.ts)
+app.route("/api/estimates", estimatesRoutes);
 
 // Fase 4: cada consulta a Claude cuesta dinero, así que las rutas de IA exigen sesión.
 const AI_ROUTES = [
@@ -167,7 +171,13 @@ export default {
   async scheduled(controller: ScheduledController, env: AppEnv["Bindings"], ctx: ExecutionContext) {
     // Segunda tarea programada (5 minutos después): solo la base del Dip Finder, con sus propias 50 conexiones
     if (controller.cron === DIP_CRON) {
-      ctx.waitUntil(runDipCron(env.DB).then((r) => console.log("Dip Finder", JSON.stringify(r)), (e) => console.error("Dip Finder error", e)));
+      ctx.waitUntil(
+        runDipCron(env.DB)
+          .then((r) => { console.log("Dip Finder", JSON.stringify(r)); return Number(r.checked) || 0; }, (e) => { console.error("Dip Finder error", e); return 30; })
+          // Previsiones de los analistas, con las conexiones que deja libres (como mucho 2 por empresa)
+          .then((used) => runEstimatesCron(env.DB, Math.min(10, Math.floor((44 - used) / 2))))
+          .then((r) => console.log("Previsiones", JSON.stringify(r)), (e) => console.error("Previsiones error", e)),
+      );
       return;
     }
     // Límite de Cloudflare por ejecución: 50 conexiones salientes. Se reservan 45 para la SEC y

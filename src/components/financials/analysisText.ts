@@ -256,3 +256,7 @@ const SERIES: Record<string, L2> = {
 };
 export const seriesName = (id: string, es: boolean, t?: Template) =>
   id === "revenue" && t && (isFin(t) || t === "reit") ? (es ? "Ingresos" : "Revenue") : LINE[id as LineId] && !["net", "op", "claims", "provision"].includes(id) ? pick(LINE[id as LineId][0], es) : SERIES[id] ? pick(SERIES[id], es) : id;
+
+/** Crecimiento que no se puede dar en %: cambio de signo. */
+export const turn = (now: number, before: number, es: boolean) =>
+  now >= 0 && before < 0 ? (es ? "Deja las pérdidas" : "Out of losses") : now < 0 && before >= 0 ? (es ? "Pasa a pérdidas" : "Into losses") : now < 0 ? (now > before ? (es ? "Pierde menos" : "Smaller loss") : es ? "Pierde más" : "Bigger loss") : "—";

@@ -8,17 +8,14 @@ import { analyzeStatements, type Lens, type Line, type Signal, type StatementAna
 import Popover from "../desktop/Popover";
 import { big, pc } from "../dcf/dcfText";
 import Chart from "./Chart";
-import { cents, headlineText, lensName, lineText, monthOf, outpaces, periodText, raceText, salesWord, seriesName, sg, signalName, signalText, signalValue, signalWhat, templateText, toneName, whyText } from "./analysisText";
+import Forecast from "./Forecast";
+import { cents, headlineText, lensName, lineText, monthOf, outpaces, periodText, raceText, salesWord, seriesName, sg, signalName, signalText, signalValue, signalWhat, templateText, toneName, turn, whyText } from "./analysisText";
 
 export const Tip = ({ name, text, es, width = 290 }: { name: string; text: string; es: boolean; width?: number }) => (
   <Popover label={`${name}: ${es ? "qué es" : "what it is"}`} trigger={<><b>{name}</b><Info size={15} aria-hidden="true" /></>} triggerClass="dv-info" width={width}>
     {() => <p>{text}</p>}
   </Popover>
 );
-
-/** Crecimiento que no se puede dar en %: cambio de signo. */
-export const turn = (now: number, before: number, es: boolean) =>
-  now >= 0 && before < 0 ? (es ? "Deja las pérdidas" : "Out of losses") : now < 0 && before >= 0 ? (es ? "Pasa a pérdidas" : "Into losses") : now < 0 ? (now > before ? (es ? "Pierde menos" : "Smaller loss") : es ? "Pierde más" : "Bigger loss") : "—";
 
 function Hero({ a, es, children }: { a: Analysis; es: boolean; children: ReactNode }) {
   const tpl = templateText(a.template, es), fin = a.template === "bank" || a.template === "insurer" || a.template === "manager" || a.template === "reit";
@@ -189,6 +186,7 @@ export default function StatementAnalysis({ ticker, financials, language, onStat
         <p className="dv-say">{es ? "El análisis compara las cuentas con las de un año antes. Pasa con las que acaban de salir a bolsa o de separarse de otra, y con los fondos, que no tienen cuentas propias." : "The analysis sets the accounts against those of a year earlier. This happens with recent listings and spin-offs, and with funds, which have no accounts of their own."}</p>
         <button type="button" className="dv-port-more" style={{ marginTop: 14 }} onClick={onStatements}>{es ? "Ver los estados financieros" : "See the statements"}</button>
       </section>
+      <Forecast ticker={ticker} financials={financials} es={es} />
     </div>
   );
   return (
@@ -199,6 +197,7 @@ export default function StatementAnalysis({ ticker, financials, language, onStat
         </div>
       )}</Hero>
       <div className="fa-two"><Race a={a} es={es} />{a.lines.length > 1 && <Hundred a={a} es={es} />}</div>
+      <Forecast ticker={ticker} financials={financials} es={es} />
       <Signals a={a} es={es} />
     </div>
   );

@@ -9,6 +9,7 @@ import { intrinsicValue, type EngineCustom, type IntrinsicValue } from "../../ut
 import { big, blockText, flagText, isNum, memoText, pc, scenarioName, usd } from "./dcfText";
 import { fxNote } from "../../utils/i18nLabels";
 import type { FxInfo } from "../../data/localCurrency";
+import AnalystGrowth from "./AnalystGrowth";
 import Methods from "./Methods";
 import { skipWhy } from "./methodText";
 import EnginesOfReturn, { EnginesDetails } from "../bogle/EnginesOfReturn";
@@ -71,6 +72,7 @@ export default function DcfValue({ ticker, fin, points, quote, scenario, custom,
                     <Bridge model={model} price={price} es={es} />
                     <CashYears model={model} es={es} />
                     {price > 0 && <Implied model={model} price={price} es={es} />}
+                    <AnalystGrowth ticker={ticker} model={model} es={es} />
                   </>
                 )}
               </div>

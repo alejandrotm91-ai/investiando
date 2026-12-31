@@ -53,7 +53,7 @@ export const limitBody: MiddlewareHandler<AppEnv> = (c, next) =>
 
 // Límite por IP con el contador de Cloudflare (enlace "ratelimits" de wrangler.jsonc): por centro de
 // datos, aproximado, sin gastar escrituras de D1. Los de registro, correos e IA siguen en D1 (exactos).
-const COSTLY = /^\/api\/(portfolio\/(financials|chart)|valuation|stock|chart|etf|sec|dipfinder|search|earnings)(\/|$)/;
+const COSTLY = /^\/api\/(portfolio\/(financials|chart)|valuation|estimates|stock|chart|etf|sec|dipfinder|search|earnings)(\/|$)/;
 export const limitByIp: MiddlewareHandler<AppEnv> = async (c, next) => {
   const ip = clientIp(c);
   const costly = COSTLY.test(c.req.path);
