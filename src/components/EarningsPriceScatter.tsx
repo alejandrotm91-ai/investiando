@@ -84,7 +84,8 @@ export default function EarningsPriceScatter({ points, language, theme, xLabel, 
   const narrow = w < 560;
   // Con muchas empresas el mapa crece y los logos encogen hasta que caben sin taparse; si ni así, sin su símbolo encima
   const many = points.length > (narrow ? 20 : 40);
-  const H = narrow ? (many ? 560 : 420) : many ? 680 : 540;
+  // En el teléfono crece hasta que caben los símbolos, sin pasar de una pantalla
+  const H = narrow ? (many ? Math.round(Math.min(800, Math.max(560, (points.length * 1600) / (0.3 * Math.max(200, w - 60)) + 72))) : 420) : many ? 680 : 540;
   const M = { l: narrow ? 46 : 64, r: narrow ? 14 : 28, t: 18, b: narrow ? 52 : 60 };
   const FW = Math.max(100, w - M.l - M.r); // ancho entero, con la columna de los que no tienen %
   const PH = H - M.t - M.b;

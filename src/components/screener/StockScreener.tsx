@@ -1,5 +1,5 @@
 import React, { useDeferredValue, useEffect, useMemo, useRef, useState } from "react";
-import { ArrowDown, ArrowUp, RotateCw, X } from "lucide-react";
+import { ArrowDown, ArrowUp, RotateCw, ScatterChart, Table2, X } from "lucide-react";
 import { useAppRefresh } from "../../lib/appRefresh";
 import { scrollAppTo } from "../../lib/appNav";
 import { usePhone } from "../../lib/useMediaQuery";
@@ -17,6 +17,8 @@ import { SortSelect } from "../mobile/Lists";
 import { noteFigures, noteLong, noteShort } from "../dip/growthText";
 import { niceName } from "../dip/sectors";
 import FilterDrop from "./FilterDrop";
+import ScreenMatrix from "./ScreenMatrix";
+import { X_METRICS, Y_WINS, type XMetric, type YWin } from "../dip/mapMetrics";
 import { chipText, filterName, pick, show, valueName } from "./screenText";
 
 // Stock Screener: filtra las empresas de la app por cualquiera de sus cifras. No calcula nada nuevo: junta la referencia
@@ -28,7 +30,7 @@ const SKIP = new Set(["GOOG", "BRK-A", "LEN-B", "LLYVA", "ZG", "GLD", "IBIT"]);
 const POPULAR = ["type", "profile", "sector", "cap", "revTtm", "rev3", "eps3", "op", "roic", "pe", "debt", "score"];
 type Tab = "popular" | GroupId | "all";
 type SortId = string; // una cifra, "name", "type"
-interface Saved { f: Filters; view: string; sort: { id: SortId; dir: 1 | -1 }; tab: Tab }
+interface Saved { f: Filters; view: string; sort: { id: SortId; dir: 1 | -1 }; tab: Tab; show: "table" | "matrix"; x: XMetric; y: YWin }
 
 const listsOf = (g: GroupId): string[] => (g === "company" ? ["type", "profile", "sector", "subsector"] : g === "scores" ? ["signals"] : []);
 const idsOf = (g: GroupId) => [...listsOf(g), ...METRICS.filter((x) => x.group === g).map((x) => x.id)];
@@ -42,6 +44,8 @@ function readSaved(): Saved {
     f: readFilters(s?.f), view: VIEWS.some((v) => v.id === s?.view) ? s.view : "summary",
     sort: okSort ? sort : { id: "cap", dir: -1 },
     tab: s?.tab === "all" || GROUPS.some((g) => g.id === s?.tab) ? s.tab : "popular",
+    show: s?.show === "matrix" ? "matrix" : "table",
+    x: X_METRICS.some((m) => m.id === s?.x) ? s.x : "epsTtm", y: Y_WINS.some((w) => w.id === s?.y) ? s.y : "y1",
   };
 }
 
@@ -61,7 +65,7 @@ export default function StockScreener({ language, theme, onOpenTicker }: { langu
   const [open, setOpen] = useState<string | null>(null);
   const [limit, setLimit] = useState(PAGE);
   const results = useRef<HTMLElement>(null);
-  const { f, view, sort, tab } = saved;
+  const { f, view, sort, tab, show: mode, x: xAxis, y: yAxis } = saved, matrix = mode === "matrix";
   const put = (x: Partial<Saved>) => setSaved((s) => {
     const next = { ...s, ...x };
     try { localStorage.setItem(KEY, JSON.stringify(next)); } catch { /* no se recuerda */ }
@@ -94,6 +98,7 @@ export default function StockScreener({ language, theme, onOpenTicker }: { langu
       return buildRow(t, b?.quote?.name || niceName(d?.name ?? null) || t, { sector: c?.sector ?? d?.sector ?? null, subsector: c?.subsector ?? null }, { score: scored.get(t) ?? null, bench: b, dip: d, next: data.next[t] ?? null });
     });
   }, [data, version]);
+  const dipOf = useMemo(() => new Map((data?.dips ?? []).map((d) => [d.t, d])), [data]);
   const typical = useMemo(() => new Map(METRICS.map((x) => [x.id, median(rows.map((r) => r.v[x.id]).filter((v): v is number => v !== null))])), [rows]);
   const presets = useMemo(() => PRESETS.map((p) => ({ ...p, n: rows.filter((r) => matches(r, p.f)).length })), [rows]);
 
@@ -164,8 +169,12 @@ export default function StockScreener({ language, theme, onOpenTicker }: { langu
         <header className="sc-head">
           <h2 aria-live="polite"><b>{found}</b> {active.length ? (es ? `de ${rows.length} empresas ${found === 1 ? "cumple" : "cumplen"}` : `of ${rows.length} companies match`) : es ? "empresas" : "companies"}</h2>
           <div className="sc-view">
-            <SortSelect value={view} onChange={(v) => put({ view: v })} label={es ? "Columnas" : "Columns"} options={VIEWS.map((v) => ({ id: v.id, label: `${es ? "Ver" : "Show"}: ${pick(v.name, es)}` }))} />
-            {phone && <SortSelect value={sort.id} onChange={(id) => sortBy(id)} label={es ? "Ordenar" : "Sort"} options={[...new Set(["cap", ...cols.map((c) => c.id), sort.id])].filter((id) => METRIC.has(id)).map((id) => ({ id, label: pick(METRIC.get(id)!.short, es) }))} />}
+            {!matrix && <SortSelect value={view} onChange={(v) => put({ view: v })} label={es ? "Columnas" : "Columns"} options={VIEWS.map((v) => ({ id: v.id, label: `${es ? "Ver" : "Show"}: ${pick(v.name, es)}` }))} />}
+            {phone && !matrix && <SortSelect value={sort.id} onChange={(id) => sortBy(id)} label={es ? "Ordenar" : "Sort"} options={[...new Set(["cap", ...cols.map((c) => c.id), sort.id])].filter((id) => METRIC.has(id)).map((id) => ({ id, label: pick(METRIC.get(id)!.short, es) }))} />}
+            <div className="dv-seg sc-mode" role="group" aria-label={es ? "Cómo ver los resultados" : "How to see the results"}>
+              <button type="button" aria-pressed={!matrix} onClick={() => put({ show: "table" })}><Table2 size={15} />{es ? "Tabla" : "Table"}</button>
+              <button type="button" aria-pressed={matrix} onClick={() => put({ show: "matrix" })}><ScatterChart size={15} />{es ? "Matriz" : "Matrix"}</button>
+            </div>
           </div>
         </header>
         {active.length > 0 && (
@@ -180,6 +189,8 @@ export default function StockScreener({ language, theme, onOpenTicker }: { langu
             {relax.length > 0 && <p>{es ? "Prueba a quitar uno:" : "Try removing one:"}</p>}
             <div>{relax.map((x) => <button key={x.id} type="button" className="sc-ghost" onClick={() => setF(without(f, x.id))}>{chipText(x.id, f, es)} <em>{es ? `saldrían ${x.n}` : `${x.n} would show`}</em></button>)}</div>
           </div>
+        ) : matrix ? (
+          <ScreenMatrix list={list} dipOf={dipOf} x={xAxis} y={yAxis} onX={(x) => put({ x })} onY={(y) => put({ y })} sort={sort} onSort={(id) => put({ sort: { id, dir: SORT_LOW_FIRST.has(id) ? 1 : -1 } })} language={language} theme={theme} phone={phone} onOpenTicker={onOpenTicker} />
         ) : phone ? (
           <ul className="sc-card sc-rows">
             {list.slice(0, limit).map((r) => (
@@ -215,7 +226,7 @@ export default function StockScreener({ language, theme, onOpenTicker }: { langu
             </table>
           </div>
         )}
-        {list.length > limit && <button type="button" className="sc-ghost sc-more" onClick={() => setLimit((n) => n + PAGE)}>{es ? `Ver ${Math.min(PAGE, list.length - limit)} más` : `Show ${Math.min(PAGE, list.length - limit)} more`}</button>}
+        {!matrix && list.length > limit && <button type="button" className="sc-ghost sc-more" onClick={() => setLimit((n) => n + PAGE)}>{es ? `Ver ${Math.min(PAGE, list.length - limit)} más` : `Show ${Math.min(PAGE, list.length - limit)} more`}</button>}
         <p className="sc-foot">{es
           ? `${rows.length} empresas: las 300 mayores del S&P 500 y otras consultadas en la app, con sus cuentas de la SEC. Si a una le falta el dato de un filtro, no sale. «Pierde menos», «Base muy baja»…: ahí un porcentaje engañaría.`
           : `${rows.length} companies: the 300 largest in the S&P 500 plus others looked up in the app, with their SEC accounts. A company missing a filter's figure won't show. “Smaller loss”, “Very low base”…: a percentage there would mislead.`}</p>

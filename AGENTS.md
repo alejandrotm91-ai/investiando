@@ -893,6 +893,8 @@ Filtra las empresas que la app puntúa por cualquiera de sus cifras. No calcula 
 - En la gráfica, los extremos (el 3 % de abajo y el 4 % de arriba) se juntan en la primera y la última barra; los tamaños van en escala logarítmica.
 - Búsquedas de partida (`PRESETS`): juegos de filtros corrientes, sin validación histórica. Son un punto de partida, no una recomendación. Si se cambian, comprobar que dan entre 5 y 40 empresas.
 
+**Matriz**: los mismos resultados con una cifra del negocio en horizontal y la variación del precio en vertical (1M, 3M, 6M o 1 año), con las reglas del mapa del Dip Finder (§14). Con más de 80 empresas (36 en el teléfono) se ven las primeras según el orden elegido, y se dice. Las que no tienen el dato se nombran debajo.
+
 **Rentabilidad por dividendo**: el dividendo anunciado (`dividendYieldPct`, `foreignUsd.ts`). La de 12 meses de Yahoo divide el dividendo en la moneda de las cuentas entre el precio en dólares (Coca-Cola FEMSA salía con un 70 % en lugar de 3,9 %).
 
 **Límites**: solo las empresas que la app ya tiene (unas 440: las 300 mayores del S&P 500 y las consultadas), no todo el mercado. Las extranjeras con cuentas en otra moneda no tienen cifras del Dip Finder.

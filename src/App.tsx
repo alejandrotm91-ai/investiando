@@ -7,6 +7,7 @@ import { loadFundScores } from "./utils/etf";
 import { DesktopNav, DesktopTopBar, PageHead, PortfolioTitle } from "./components/desktop/DesktopShell";
 import CommandPalette, { type Command } from "./components/desktop/CommandPalette";
 import { money, pct, toneOf } from "./components/mobile/Lists";
+import DipFinderLink from "./components/screener/DipFinderLink";
 import PullToRefresh from "./components/mobile/PullToRefresh";
 import { refreshApp, useAppRefresh } from "./lib/appRefresh";
 import { MobileHeader, MobileTabBar, MoreSheet, PortfolioSheet } from "./components/mobile/MobileShell";
@@ -1223,6 +1224,8 @@ export default function App() {
     };
     return {
       title: titles[sidebarTab]?.[es ? 0 : 1] ?? "investiando",
+      // El Dip Finder se abre desde el Stock Screener y vuelve a él
+      ...(sidebarTab === "dipfinder" && { onBack: () => setSidebarTab("screener"), backLabel: es ? "Volver al Stock Screener" : "Back to Stock Screener" }),
       status: sidebarTab === "market" ? { on: marketOpen, text: marketOpen ? (es ? "Mercado abierto" : "Market open") : es ? "Mercado cerrado" : "Market closed" } : null,
     };
   })();
@@ -1279,7 +1282,9 @@ export default function App() {
       account: ["Tu plan, tu seguridad y tus datos", "Your plan, your security and your data"],
     };
     const day = new Date().toLocaleDateString(es ? "es-ES" : "en-US", { weekday: "long", day: "numeric", month: "long" });
-    return <PageHead title={mobileHead.title} sub={sidebarTab === "market" ? day.charAt(0).toUpperCase() + day.slice(1) : subs[sidebarTab]?.[es ? 0 : 1]} />;
+    return <PageHead title={mobileHead.title} onBack={mobileHead.onBack} backLabel="Stock Screener" sub={sidebarTab === "market" ? day.charAt(0).toUpperCase() + day.slice(1) : subs[sidebarTab]?.[es ? 0 : 1]}>
+      {sidebarTab === "screener" && <DipFinderLink language={language} onClick={() => setSidebarTab("dipfinder")} />}
+    </PageHead>;
   })();
 
   const paletteCommands: Command[] = !paletteOpen ? [] : [
@@ -1366,6 +1371,7 @@ export default function App() {
             onAccount={() => handleSidebarTabChange("account")}
             userName={user.name || user.email || "Investor"}
             language={language}
+            action={sidebarTab === "screener" ? <DipFinderLink compact language={language} onClick={() => setSidebarTab("dipfinder")} /> : null}
           />
         )}
         {appShell && <PullToRefresh language={language} />}

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   Briefcase, CalendarDays, Check, ChevronDown, ChevronLeft, ChevronsUpDown, CircleHelp, Eye, FileText, LogOut, Moon, Pencil, Plus,
-  RefreshCw, Route, Search, Sun, Trash2, TrendingDown, SlidersHorizontal, TrendingUp, UserRound, Users, type LucideIcon,
+  RefreshCw, Route, Search, Sun, Trash2, SlidersHorizontal, TrendingUp, UserRound, Users, type LucideIcon,
 } from "lucide-react";
 import type { SidebarTabType, UserPortfolio } from "../../types";
 import { SidebarPlanCard } from "../ProUpgrade";
@@ -54,8 +54,7 @@ export function DesktopNav({
       title: es ? "Investigar" : "Research",
       items: [
         { label: es ? "Buscador de acciones" : "Stock explorer", icon: Search, on: tab === "stocks", go: () => onGo("stocks") },
-        { label: "Dip Finder", icon: TrendingDown, on: tab === "dipfinder", go: () => onGo("dipfinder") },
-        { label: "Stock Screener", icon: SlidersHorizontal, on: tab === "screener", go: () => onGo("screener") },
+        { label: "Stock Screener", icon: SlidersHorizontal, on: tab === "screener" || tab === "dipfinder", go: () => onGo("screener") },
         { label: es ? "Superinversores" : "Superinvestors", icon: Users, on: tab === "portfolios" && portfolioId !== "user", go: onInvestors },
         { label: es ? "Resultados" : "Earnings", icon: CalendarDays, on: tab === "earnings", go: () => onGo("earnings") },
       ],

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   Briefcase, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Crown, Eye, LogOut, Menu, Moon, Pencil,
-  Plus, RefreshCw, Route, Search, Sun, Trash2, TrendingDown, SlidersHorizontal, TrendingUp, UserRound, Users, Check, FileText, type LucideIcon,
+  Plus, RefreshCw, Route, Search, Sun, Trash2, SlidersHorizontal, TrendingUp, UserRound, Users, Check, FileText, type LucideIcon,
 } from "lucide-react";
 import type { SidebarTabType, UserPortfolio } from "../../types";
 import { openUpgrade, usePlan } from "../../lib/billing";
@@ -19,7 +19,7 @@ const initialsOf = (name: string) => name.split(/[\s@.]+/).map((n) => n[0]).filt
 // ---------------------------------------------------------------- cabecera
 
 export function MobileHeader({
-  title, status, onTitle, onBack, backLabel, onRefresh, refreshing, onAccount, userName, language, children,
+  title, status, onTitle, onBack, backLabel, onRefresh, refreshing, onAccount, userName, language, action, children,
 }: {
   title: string;
   status?: { text: string; on: boolean } | null;
@@ -31,6 +31,8 @@ export function MobileHeader({
   onAccount: () => void;
   userName: string;
   language: Lang;
+  /** Botón propio de la pantalla, a la derecha del título */
+  action?: React.ReactNode;
   children?: React.ReactNode;
 }) {
   const es = language === "ES";
@@ -65,6 +67,7 @@ export function MobileHeader({
             </p>
           )}
         </div>
+        {action}
         {onRefresh && (
           <button type="button" className="mh-icon" onClick={onRefresh} disabled={refreshing} aria-label={es ? "Actualizar precios" : "Refresh prices"}>
             <RefreshCw size={19} className={refreshing ? "animate-spin" : ""} />
@@ -97,7 +100,7 @@ export function MobileTabBar({
     { id: "market", label: es ? "Mercado" : "Market", icon: TrendingUp, on: tab === "market", go: () => onGo("market") },
     { id: "portfolio", label: es ? "Cartera" : "Portfolio", icon: Briefcase, on: tab === "portfolios" && portfolioId === "user", go: onPortfolio },
     { id: "stocks", label: es ? "Buscar" : "Search", icon: Search, on: tab === "stocks", go: () => onGo("stocks") },
-    { id: "dipfinder", label: "Dip Finder", icon: TrendingDown, on: tab === "dipfinder", go: () => onGo("dipfinder") },
+    { id: "screener", label: "Screener", icon: SlidersHorizontal, on: tab === "screener" || tab === "dipfinder", go: () => onGo("screener") },
   ];
   const inMore = moreOpen || !items.some((i) => i.on);
   return (
@@ -110,7 +113,7 @@ export function MobileTabBar({
           aria-current={i.on ? "page" : undefined}
           data-on={(i.on && !moreOpen) || undefined}
           // Tocar la pestaña en la que ya se está vuelve arriba, como en las apps del sistema
-          onClick={() => (i.on ? scrollAppTo(0, true) : i.go())}
+          onClick={() => (i.on && tab !== "dipfinder" ? scrollAppTo(0, true) : i.go())}
         >
           <span className="mt-ico"><i.icon size={22} strokeWidth={i.on && !moreOpen ? 2.3 : 1.9} /></span>
           <span className="mt-label">{i.label}</span>
@@ -192,7 +195,6 @@ export function MoreSheet({
         </button>
       )}
       <div className="ml-group">
-        <Row icon={SlidersHorizontal} tint="#0c6b47" label="Stock Screener" note={es ? "Filtra empresas por sus cifras" : "Filter companies by their figures"} on={tab === "screener"} onClick={go(() => onGo("screener"))} />
         <Row icon={Users} tint="#8a6a1f" label={es ? "Superinversores" : "Superinvestors"} note={es ? "Buffett, Ackman y 10 más" : "Buffett, Ackman and 10 more"} on={tab === "portfolios" && portfolioId !== "user"} onClick={go(onInvestors)} />
         <Row icon={Eye} tint="#2b5fa8" label={es ? "Lista de seguimiento" : "Watchlist"} on={tab === "watchlist"} onClick={go(() => onGo("watchlist"))} />
         <Row icon={CalendarDays} tint="#a3452f" label={es ? "Calendario de resultados" : "Earnings calendar"} on={tab === "earnings"} onClick={go(() => onGo("earnings"))} />

@@ -861,6 +861,37 @@ html .sc table [data-on] { background-color: color-mix(in srgb, var(--m-accent) 
 .sc-cta:active { transform: scale(0.98); }
 .sc-sheet-foot .sc-ghost { min-height: 48px; }
 
+/* matriz de resultados (ScreenMatrix.tsx) */
+.sc-view { align-items: center; }
+.sc-mode button { display: inline-flex; align-items: center; gap: 7px; }
+.sc-matrix { padding: 18px 20px 16px; }
+.sc-axes { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 12px 20px; margin-bottom: 18px; }
+.sc-axis { display: grid; gap: 5px; min-width: 0; }
+.sc-axis > span { font-size: 12.5px; color: var(--m-soft); }
+.sc-pick { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 12px; height: 40px; min-width: 0; padding: 0 12px 0 14px; border: 1px solid var(--m-line); border-radius: 12px; }
+.sc-pick:focus-within { border-color: var(--m-accent); }
+.sc-axis .sc-pick b { color: var(--m-ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; letter-spacing: -0.01em; }
+.sc-pick svg { flex: none; color: var(--m-soft); }
+.sc-pick select { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; font-size: 16px; cursor: pointer; }
+.sc-cut { display: flex; flex-wrap: wrap; align-items: center; gap: 0 5px; margin: -6px 0 12px !important; font-size: 13.5px; color: var(--m-soft); }
+.sc-miss { margin-top: 12px !important; font-size: 12.5px; line-height: 1.5; color: var(--m-soft); }
+
+/* Dip Finder desde la cabecera del Stock Screener (DipFinderLink.tsx) */
+.dip-link { flex: none; display: flex; align-items: center; gap: 12px; padding: 8px 16px 8px 8px; border: 1px solid color-mix(in srgb, var(--m-accent) 30%, var(--m-line)); border-radius: 17px; background: linear-gradient(100deg, color-mix(in srgb, var(--m-accent) 13%, var(--m-surface)), var(--m-surface) 78%); font-family: "Inter", sans-serif; text-align: left; color: var(--m-ink); cursor: pointer; transition: transform 140ms var(--m-press), border-color 160ms ease; }
+.dk-head:has(.dip-link) { align-items: flex-start; }
+.dip-link:active { transform: scale(0.97); }
+.dip-link:focus-visible { outline: 2px solid var(--m-accent); outline-offset: 2px; }
+.dip-link i { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 11px; background: var(--m-accent); color: var(--m-surface); }
+.dip-link b { display: block; font-size: 15px; font-weight: 650; line-height: 1.25; letter-spacing: -0.015em; }
+.dip-link small { display: block; margin-top: 1px; font-size: 12.5px; line-height: 1.3; color: var(--m-soft); }
+.dip-link > svg { margin-left: 4px; color: var(--m-accent); transition: transform 180ms var(--m-press); }
+.dip-link[data-compact] { position: relative; gap: 7px; height: 36px; margin-right: 4px; padding: 0 12px 0 5px; border-radius: 18px; }
+.dip-link[data-compact]::after { content: ""; position: absolute; inset: -4px; }
+.dip-link[data-compact] i { width: 26px; height: 26px; border-radius: 13px; }
+.dip-link[data-compact] b { font-size: 13.5px; white-space: nowrap; }
+@media (hover: hover) and (pointer: fine) { .dip-link:hover { border-color: var(--m-accent); } .dip-link:hover > svg { transform: translateX(3px); } }
+@media (prefers-reduced-motion: reduce) { .dip-link, .dip-link > svg { transition: none; } }
+
 .sc-wait i { display: block; height: 128px; border-radius: 20px; background: var(--m-fill); animation: sc-wait 1.1s ease-in-out infinite alternate; }
 .sc-wait i:nth-child(2) { height: 260px; }
 .sc-wait i:nth-child(3) { height: 420px; }
@@ -886,5 +917,12 @@ html .sc table [data-on] { background-color: color-mix(in srgb, var(--m-accent) 
   .sc-tile-name { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; line-height: 1.3; }
   .sc-tile > svg { right: 8px; }
   .sc-tile-val small { display: none; }
+  .sc-matrix { padding: 14px 12px 12px; }
+  .sc-view { flex-wrap: wrap; justify-content: space-between; gap: 4px 16px; width: 100%; }
+  .sc-mode { order: -1; width: 100%; margin: 8px 0 4px; }
+  .sc-mode button { flex: 1; justify-content: center; }
+  .sc-axis { width: 100%; }
+  .sc-pick { height: 44px; }
+  .sc-axis .dv-seg button { flex: 1; }
 }
 @media (prefers-reduced-motion: reduce) { .sc-pop, .sc button { transition-property: opacity, background-color; } .sc-wait i { animation: none; } }
