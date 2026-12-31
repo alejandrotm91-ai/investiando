@@ -216,3 +216,15 @@ export function forwardPeUsd(price: unknown, forwardEps: unknown, trailingPe: un
   const fits = (x: number) => x > 0 && (t === null || t <= 0 || (x > t / 3 && x < t * 3));
   return p && e && e > 0 && fits(p / e) ? p / e : y !== null && fits(y) ? y : null;
 }
+
+/**
+ * Rentabilidad por dividendo en %, con el dividendo anunciado. La de los 12 últimos meses de Yahoo divide el dividendo
+ * en la moneda de las cuentas entre el precio en dólares (Coca-Cola FEMSA: 70 % en lugar de 3,9 %), así que solo vale
+ * de repuesto en las que llevan sus cuentas en dólares.
+ */
+export function dividendYieldPct(q: any): number | null {
+  if (typeof q?.dividendYield === "number") return Number(q.dividendYield.toFixed(2));
+  const paid = q?.trailingAnnualDividendYield;
+  if (typeof paid !== "number" || (paid > 0 && q.financialCurrency && q.financialCurrency !== "USD")) return null;
+  return Number((paid * 100).toFixed(2));
+}

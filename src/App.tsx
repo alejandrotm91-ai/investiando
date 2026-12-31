@@ -34,7 +34,7 @@ import {
   HelpCircle,
   Sliders,
   TrendingUp,
-  TrendingDown,
+  TrendingDown, SlidersHorizontal,
   Eye,
   CalendarDays,
   Users,
@@ -92,6 +92,7 @@ const AccountSettings = lazy(() => import("./components/AccountSettings"));
 const SuperinvestorsCardsPage = lazy(() => import("./components/SuperinvestorsCardsPage"));
 const StockSearchExplorer = lazy(() => import("./components/StockSearchExplorer"));
 const DipFinder = lazy(() => import("./components/DipFinder"));
+const StockScreener = lazy(() => import("./components/screener/StockScreener"));
 const BogleAnalysisDashboard = lazy(() => import("./components/BogleAnalysisDashboard"));
 
 function ViewLoading({ language }: { language: "EN" | "ES" }) {
@@ -1217,7 +1218,7 @@ export default function App() {
       return { title: userPortfolios.length ? activeUserPortfolio.name : es ? "Cartera" : "Portfolio", onTitle: userPortfolios.length ? () => setMobileSheet("portfolios") : undefined };
     }
     const titles: Partial<Record<SidebarTabType, [string, string]>> = {
-      market: ["Mercado", "Market"], stocks: ["Buscar", "Search"], dipfinder: ["Dip Finder", "Dip Finder"], watchlist: ["Seguimiento", "Watchlist"],
+      market: ["Mercado", "Market"], stocks: ["Buscar", "Search"], dipfinder: ["Dip Finder", "Dip Finder"], screener: ["Stock Screener", "Stock Screener"], watchlist: ["Seguimiento", "Watchlist"],
       earnings: ["Resultados", "Earnings"], support: ["Ayuda", "Help"], account: ["Mi cuenta", "Account"],
     };
     return {
@@ -1271,6 +1272,7 @@ export default function App() {
       );
     }
     const subs: Partial<Record<SidebarTabType, [string, string]>> = {
+      screener: ["Encuentra empresas por tipo, crecimiento, precio o cualquier otra cifra", "Find companies by type, growth, price or any other figure"],
       watchlist: ["Empresas que sigues, con su precio, valoración y salud", "Companies you follow, with price, valuation and health"],
       earnings: ["Quién publica cada día y cómo sale frente a lo esperado", "Who reports each day and how it lands versus estimates"],
       support: ["Escríbenos o consulta las dudas frecuentes", "Write to us or check the common questions"],
@@ -1289,6 +1291,7 @@ export default function App() {
     ...(userPortfolios.length ? [{ id: "edit", label: es ? "Editar posiciones" : "Edit positions", icon: Edit2, keywords: "comprar vender añadir buy sell add", run: () => { openOwnPortfolio(); setShowEditModal(true); } }] : []),
     { id: "stocks", label: es ? "Buscador de acciones" : "Stock explorer", icon: Search, keywords: "fundamental finanzas valoracion valuation", run: () => handleSidebarTabChange("stocks") },
     { id: "dip", label: "Dip Finder", icon: TrendingDown, keywords: "barato oportunidades cheap value", run: () => handleSidebarTabChange("dipfinder") },
+    { id: "screener", label: "Stock Screener", icon: SlidersHorizontal, keywords: "filtrar filtros buscar criterios filter criteria screen", run: () => handleSidebarTabChange("screener") },
     { id: "watch", label: es ? "Seguimiento" : "Watchlist", icon: Eye, keywords: "lista favoritos watchlist", run: () => handleSidebarTabChange("watchlist") },
     { id: "earn", label: es ? "Resultados" : "Earnings", icon: CalendarDays, keywords: "calendario calendar earnings", run: () => handleSidebarTabChange("earnings") },
     { id: "inv", label: es ? "Superinversores" : "Superinvestors", icon: Users, keywords: "13f gurus", run: openInvestors },
@@ -1743,6 +1746,15 @@ export default function App() {
                         setSidebarTab("stocks");
                       }}
                     />
+                  </ProGate>
+                </section>
+              )}
+
+              {/* 3c. STOCK SCREENER: filtros sobre todas las cifras de la app */}
+              {sidebarTab === "screener" && (
+                <section aria-label="Stock Screener">
+                  <ProGate language={language} theme={theme} feature="screener" title={language === "EN" ? "Stock Screener: find companies by any figure in the app" : "Stock Screener: encuentra empresas por cualquier cifra de la app"}>
+                    <StockScreener language={language} theme={theme} onOpenTicker={openTicker} />
                   </ProGate>
                 </section>
               )}

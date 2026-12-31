@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { forwardPeUsd } from "./foreignUsd";
+import { dividendYieldPct, forwardPeUsd } from "./foreignUsd";
 import type { AppEnv } from "./env";
 import { getYahoo } from "./yahoo";
 import { rememberPayload, recallPayload } from "./quoteCache";
@@ -346,8 +346,8 @@ async function extraQuotes(fund: string, list: { ticker: string | null; pct: num
       if (!q?.symbol) continue;
       const pe = num(q.trailingPE);
       const fpe = q.financialCurrency && q.financialCurrency !== "USD" ? forwardPeUsd(q.regularMarketPrice, q.epsForward, q.trailingPE, q.forwardPE) : num(q.forwardPE);
-      const dy = num(q.trailingAnnualDividendYield) ?? (num(q.dividendYield) !== null ? (q.dividendYield as number) / 100 : null);
-      out.set(String(q.symbol).toUpperCase(), { pe: pe && pe > 0 ? pe : null, forwardPe: fpe && fpe > 0 ? fpe : null, divYield: dy !== null ? dy * 100 : null });
+      const dy = dividendYieldPct(q);
+      out.set(String(q.symbol).toUpperCase(), { pe: pe && pe > 0 ? pe : null, forwardPe: fpe && fpe > 0 ? fpe : null, divYield: dy });
     }
     const p = rememberPayload(`ETFQ:${fund}`, [...out.entries()], 6 * 60 * 60 * 1000).catch(() => {});
     if (waitUntil) waitUntil(p);

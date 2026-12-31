@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import {
   Briefcase, CalendarDays, ChevronDown, ChevronLeft, ChevronRight, CircleHelp, Crown, Eye, LogOut, Menu, Moon, Pencil,
-  Plus, RefreshCw, Route, Search, Sun, Trash2, TrendingDown, TrendingUp, UserRound, Users, Check, FileText, type LucideIcon,
+  Plus, RefreshCw, Route, Search, Sun, Trash2, TrendingDown, SlidersHorizontal, TrendingUp, UserRound, Users, Check, FileText, type LucideIcon,
 } from "lucide-react";
 import type { SidebarTabType, UserPortfolio } from "../../types";
 import { openUpgrade, usePlan } from "../../lib/billing";
@@ -192,6 +192,7 @@ export function MoreSheet({
         </button>
       )}
       <div className="ml-group">
+        <Row icon={SlidersHorizontal} tint="#0c6b47" label="Stock Screener" note={es ? "Filtra empresas por sus cifras" : "Filter companies by their figures"} on={tab === "screener"} onClick={go(() => onGo("screener"))} />
         <Row icon={Users} tint="#8a6a1f" label={es ? "Superinversores" : "Superinvestors"} note={es ? "Buffett, Ackman y 10 más" : "Buffett, Ackman and 10 more"} on={tab === "portfolios" && portfolioId !== "user"} onClick={go(onInvestors)} />
         <Row icon={Eye} tint="#2b5fa8" label={es ? "Lista de seguimiento" : "Watchlist"} on={tab === "watchlist"} onClick={go(() => onGo("watchlist"))} />
         <Row icon={CalendarDays} tint="#a3452f" label={es ? "Calendario de resultados" : "Earnings calendar"} on={tab === "earnings"} onClick={go(() => onGo("earnings"))} />

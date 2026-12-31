@@ -12,7 +12,7 @@ export interface AppPlace {
   ticker: string;
 }
 
-const SIMPLE: SidebarTabType[] = ["market", "dipfinder", "watchlist", "earnings", "support", "account"];
+const SIMPLE: SidebarTabType[] = ["market", "dipfinder", "screener", "watchlist", "earnings", "support", "account"];
 const VIEWS: TabType[] = ["summary", "holdings", "whatif", "analysis", "aireport"];
 
 export function placeToHash(p: AppPlace): string {

@@ -862,6 +862,7 @@ Busca en los estados guardados cifras que no pueden ser. Se pasa cada vez que se
 | `partial` | la empresa publica una cifra mucho mayor de la misma partida |
 | `balance` / `gross` / `eps` / `cash` | activo ≠ pasivo + patrimonio; ventas − coste ≠ beneficio bruto; BPA × acciones ≠ beneficio; los tres flujos no explican la caja |
 | `hole` / `missing` / `quarter` / `stale` | falta en medio, falta en el último trimestre, falta un trimestre entero, último trimestre con más de 150 días |
+| `debt` | la deuda es mayor que todo el pasivo, o salta de un trimestre a otro sin que el pasivo se mueva (falta o sobra una parte). No se mira en bancos |
 | `yahoo` | las ventas de hace un año no son las que da Yahoo en sus previsiones (`analyst_estimates`) |
 
 **Gravedad**: 3 = no puede ser y es de los dos últimos años (cambia los modelos); 2 = no puede ser, más antigua; 1 = rara pero posible, o demasiado pequeña para importar.
@@ -872,6 +873,26 @@ Busca en los estados guardados cifras que no pueden ser. Se pasa cada vez que se
 - Etiqueta coherente entre año y trimestres (`coherentTag`) en coste, I+D, intereses y acciones a empleados: la del año cuyos 9 meses dejan un T4 posible (I+D de Johnson & Johnson).
 - SG&A = comercial + administración si los 10-Q los separan (`withFullSga`, Applied Materials); capex con las mismas partidas en el año y en los trimestres (`alignCapex`); BPA del T4 con pérdidas (`fillFourthEps`); coste de ventas parcial rehecho con el beneficio bruto (Centene); activo total = pasivo + patrimonio si no coinciden.
 
+- Deuda (regla `debt`): Oracle y Fermi publican la deuda a largo en `LongTermNotesAndLoans` (Oracle salía con una pequeña parte de sus 134.851 M$), y solo se usa si no hay `LongTermDebtNoncurrent` y es mayor que el total publicado: en Equinix es una partida pequeña. Pagarés a corto en `NotesPayableCurrent`. La misma cifra publicada a la vez como parte corriente y como deuda a corto se cuenta una vez (Lumentum), y una deuda a corto igual al total no se suma.
+
 **Límites**: no ve una cifra equivocada pero coherente con todas las demás; para eso está el contraste con Yahoo, que solo cubre las ventas. Si una empresa hace una compra grande o publica una partida de otra forma, puede avisar sin que haya error: se marca "No es un error" y vuelve si sale un periodo nuevo.
 
 **Pruebas** (`npm test`, `tests/accounts.test.ts`): cada error corregido queda con su cifra buena sobre las cuentas originales de la SEC guardadas en `tests/fixtures`. Al corregir otro, añadir su caso.
+
+## 19. Stock Screener (`src/utils/screener.ts`)
+
+Filtra las empresas que la app puntúa por cualquiera de sus cifras. No calcula nada nuevo: cada cifra es la que ya se ve en el resto de la app.
+
+**De dónde sale cada cifra** (`buildRow`): referencia del score (§13: salud, factores, tipo, ROIC, márgenes, deuda, dilución, dividendo, PER), Dip Finder (§14: crecimientos, múltiplos, descuento frente a los habituales, crecimiento que descuenta el precio, precio y RSI, perfil según las cuentas, Dip Score y señales de trampa) y previsiones (§11.11: ventas y BPA del ejercicio siguiente).
+
+**Reglas**:
+- Filtros distintos se suman (hay que cumplirlos todos). Dentro de una lista (tipo, perfil, sector, subsector) vale cualquiera de los marcados; en Señales hacen falta todas.
+- Una empresa sin el dato de un filtro no sale. La ventana de cada filtro dice cuántas lo tienen. Sin dividendo es un 0 %, no un dato que falta; con pérdidas no hay PER.
+- Un crecimiento que no se puede leer (hace un año perdía dinero o casi no ganaba, `growth.ts`) no tiene cifra: en la tabla sale el motivo y el filtro no lo cuenta. El que lleva asterisco sí cuenta.
+- El número de cada opción es cuántas empresas quedarían con ella y los demás filtros puestos (`matches` con `skip`).
+- En la gráfica, los extremos (el 3 % de abajo y el 4 % de arriba) se juntan en la primera y la última barra; los tamaños van en escala logarítmica.
+- Búsquedas de partida (`PRESETS`): juegos de filtros corrientes, sin validación histórica. Son un punto de partida, no una recomendación. Si se cambian, comprobar que dan entre 5 y 40 empresas.
+
+**Rentabilidad por dividendo**: el dividendo anunciado (`dividendYieldPct`, `foreignUsd.ts`). La de 12 meses de Yahoo divide el dividendo en la moneda de las cuentas entre el precio en dólares (Coca-Cola FEMSA salía con un 70 % en lugar de 3,9 %).
+
+**Límites**: solo las empresas que la app ya tiene (unas 440: las 300 mayores del S&P 500 y las consultadas), no todo el mercado. Las extranjeras con cuentas en otra moneda no tienen cifras del Dip Finder.

@@ -1,3 +1,4 @@
+import { dividendYieldPct } from "./foreignUsd";
 import { Hono } from "hono";
 import { env as cfEnv } from "cloudflare:workers";
 import type { AppEnv } from "./env";
@@ -15,7 +16,7 @@ import type { ScoreAccounts } from "./sec/scoreAccounts";
 // frente al SPY. El navegador compara cada empresa con las de su sector (engine.ts).
 
 const TTL = 6 * 60 * 60 * 1000;
-const KEY = "SCOREBENCH3"; // cambiarla al cambiar las métricas: la guardada tendría las antiguas
+const KEY = "SCOREBENCH4"; // cambiarla al cambiar las métricas: la guardada tendría las antiguas
 const UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36";
 const SKIP = new Set(["GOOG", "BRK-A"]); // misma empresa que GOOGL / BRK-B
 
@@ -167,7 +168,7 @@ async function build(db: D1Database): Promise<void> {
     };
     const { metrics, flags } = computeScoreMetrics(rowsOf(r.a), rowsOf(r.q), market);
     if (r.accounts) flags.accounts = r.accounts;
-    const divYield = typeof q?.trailingAnnualDividendYield === "number" ? Number((q.trailingAnnualDividendYield * 100).toFixed(2)) : null;
+    const divYield = q ? dividendYieldPct(q) : null;
     return {
       symbol: r.ticker,
       sector: gicsSector(cls?.sector) ?? null,

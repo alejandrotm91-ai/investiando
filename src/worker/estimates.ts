@@ -4,8 +4,8 @@
 //   cuentas de la SEC; el ajustado (sin partidas puntuales) es el que citan las noticias. Hace falta la sesión de Yahoo
 //   ("crumb"), que a veces niega a Cloudflare: entonces se lee la página de análisis, que trae los mismos datos.
 // - Cada foto se guarda con su fecha (tabla analyst_estimates, migración 0016) y dura 7 días, o hasta que la empresa
-//   presenta un informe. La tarea programada (runEstimatesCron, con la del Dip Finder) la renueva en todo el universo; el
-//   resto, al pedirlo. Las fotos antiguas no se borran: sirven para medir cuánto aciertan (AGENTS.md §11.11).
+//   presenta un informe. La tarea programada (runEstimatesCron, con la del Dip Finder) la renueva en todas las
+//   empresas con cuentas en la SEC; el resto, al pedirlo. Las fotos antiguas no se borran: sirven para medir cuánto aciertan (AGENTS.md §11.11).
 // - GET /api/estimates/:ticker: en dólares por ADR (Yahoo indica la moneda de cada cifra). Ningún cálculo las usa.
 import { Hono } from "hono";
 import type { AppEnv } from "./env";
@@ -107,10 +107,10 @@ export async function runEstimatesCron(db: D1Database, max: number): Promise<Rec
       `SELECT c.ticker FROM sec_companies c
        LEFT JOIN analyst_estimates_state s ON s.ticker = c.ticker
        LEFT JOIN (SELECT ticker, MAX(taken_on) AS d FROM analyst_estimates GROUP BY ticker) e ON e.ticker = c.ticker
-       WHERE c.in_universe = 1 AND (s.ticker IS NULL
+       WHERE c.quarterly IS NOT NULL AND (s.ticker IS NULL
          OR (s.error IS NOT NULL AND s.checked_at < ?)
          OR (s.error IS NULL AND (s.checked_at < ? OR (c.last_filed >= e.d AND s.checked_at < ?))))
-       ORDER BY COALESCE(s.checked_at, 0) LIMIT ?`,
+       ORDER BY COALESCE(s.checked_at, 0), c.in_universe DESC LIMIT ?`,
     )
     .bind(now - 6 * 3600000, now - 7 * DAY, now - DAY, max)
     .all<{ ticker: string }>();
@@ -143,6 +143,25 @@ async function toUsd(s: Snapshot): Promise<{ years: EstimatePeriod[]; quarters: 
 }
 
 export const estimatesRoutes = new Hono<AppEnv>();
+
+// Lo que esperan crecer el próximo ejercicio frente al que está en curso (Stock Screener): { T: [ventas %, BPA %] }.
+// De previsión a previsión y en la misma moneda: ni escisiones ni cambio. BPA ajustado, sin % si parte de pérdidas.
+estimatesRoutes.get("/", async (c) => {
+  const f = (y: number, k: string) => `json_extract(e.data, '$.y[${y}].${k}.v[0]')`;
+  const n = (y: number, k: string) => `json_extract(e.data, '$.y[${y}].${k}.v[3]')`;
+  const rows = await c.env.DB.prepare(
+    `SELECT e.ticker AS t, ${f(0, "rev")} AS r0, ${f(1, "rev")} AS r1, ${n(1, "rev")} AS rn, ${f(0, "adj")} AS e0, ${f(1, "adj")} AS e1, ${n(1, "adj")} AS en
+     FROM analyst_estimates e JOIN (SELECT ticker, MAX(taken_on) AS d FROM analyst_estimates GROUP BY ticker) l ON l.ticker = e.ticker AND l.d = e.taken_on`,
+  ).all<Record<string, number | null> & { t: string }>();
+  // Con menos de 3 analistas la media es la opinión de uno o dos
+  const g = (a: number | null, b: number | null, k: number | null) => (a && b && a > 0 && b > 0 && (k ?? 0) >= 3 ? Math.round((b / a - 1) * 1000) / 10 : null);
+  const out: Record<string, [number | null, number | null]> = {};
+  for (const r of rows.results) {
+    const v: [number | null, number | null] = [g(r.r0, r.r1, r.rn), g(r.e0, r.e1, r.en)];
+    if (v[0] !== null || v[1] !== null) out[r.t] = v;
+  }
+  return c.json(out);
+});
 
 estimatesRoutes.get("/:ticker", async (c) => {
   const t = normTicker(c.req.param("ticker")), db = c.env.DB, now = Date.now();

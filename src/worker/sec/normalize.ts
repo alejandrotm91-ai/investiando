@@ -162,6 +162,9 @@ const CONCEPTS: ConceptDef[] = [
   { key: "debtCurrent", kind: "instant", tags: ["DebtCurrent"] },
   { key: "shortTermBorrowings", kind: "instant", tags: ["ShortTermBorrowings", "CommercialPaper"] },
   { key: "longTermDebtNoncurrent", kind: "instant", tags: ["LongTermDebtNoncurrent", "LongTermDebtAndCapitalLeaseObligations", "LongTermNotesPayable"] },
+  // Oracle: las dos líneas de deuda de sus 10-Q
+  { key: "notesAndLoans", kind: "instant", tags: ["LongTermNotesAndLoans"] },
+  { key: "notesCurrent", kind: "instant", tags: ["NotesPayableCurrent"] },
   { key: "longTermDebtTotal", kind: "instant", tags: ["LongTermDebt", "DebtInstrumentCarryingAmount"] },
   // Deuda de quien no usa las etiquetas anteriores (Realty Income, D.R. Horton, Travelers, DoorDash…):
   // un total o sus líneas, que finish() suma en debtOther
@@ -1402,15 +1405,20 @@ function finish(p: SecPeriod): SecPeriod {
   // Lo habitual son dos líneas (vencimientos a corto de la deuda + préstamos a corto). DebtCurrent
   // (que ya suma ambas) solo si la empresa no publica ninguna de las dos (Lilly).
   const hasLines = n("longTermDebtCurrent") !== undefined || n("shortTermBorrowings") !== undefined;
-  const cur = hasLines ? (n("longTermDebtCurrent") ?? 0) + (n("shortTermBorrowings") ?? 0) : n("debtCurrent") ?? 0;
-  const hasCur = n("debtCurrent") !== undefined || n("longTermDebtCurrent") !== undefined || n("shortTermBorrowings") !== undefined;
+  // Lumentum pone la misma cifra en las dos líneas
+  const twice = n("longTermDebtCurrent") !== undefined && n("longTermDebtCurrent") === n("shortTermBorrowings");
+  const cur = hasLines ? (n("longTermDebtCurrent") ?? 0) + (twice ? 0 : n("shortTermBorrowings") ?? 0) : n("debtCurrent") ?? n("notesCurrent") ?? 0;
+  const hasCur = hasLines || n("debtCurrent") !== undefined || (n("notesCurrent") !== undefined && (n("longTermDebtNoncurrent") ?? n("notesAndLoans")) !== undefined);
   if (hasCur) p.currentDebt = cur;
+  // En Equinix es un préstamo suelto: solo si pasa de la deuda total que publica (en los 10-Q de Oracle, la de una emisión)
+  if (n("longTermDebtNoncurrent") === undefined && n("notesAndLoans")! > (n("longTermDebtTotal") ?? 0)) p.longTermDebtNoncurrent = n("notesAndLoans");
   if (n("longTermDebtNoncurrent") !== undefined) {
     p.longTermDebt = n("longTermDebtNoncurrent");
     p.totalDebt = (p.longTermDebt as number) + cur;
   } else if (n("longTermDebtTotal") !== undefined) {
-    // LongTermDebt incluye su parte corriente; se suman los préstamos a corto
-    p.totalDebt = n("longTermDebtTotal")! + (n("shortTermBorrowings") ?? (n("debtCurrent") !== undefined ? Math.max(0, n("debtCurrent")! - (n("longTermDebtCurrent") ?? 0)) : 0));
+    // LongTermDebt incluye su parte corriente; se suman los préstamos a corto. Si toda vence a corto, las dos cifras son la misma (Fermi)
+    const total = n("longTermDebtTotal")!, short = n("shortTermBorrowings") ?? (n("debtCurrent") !== undefined ? Math.max(0, n("debtCurrent")! - (n("longTermDebtCurrent") ?? 0)) : 0);
+    p.totalDebt = Math.abs(short - total) <= total * 0.01 ? total : total + short;
     p.longTermDebt = Math.max(0, n("longTermDebtTotal")! - (n("longTermDebtCurrent") ?? 0));
   }
   if (p.totalDebt !== undefined) p.derived.push("totalDebt");
@@ -1421,7 +1429,7 @@ function finish(p: SecPeriod): SecPeriod {
     const other = n("debtCombined") ?? (lines.length && OTHER_DEBT.some((k) => k !== "debtSecured" && n(k) !== undefined) ? lines.reduce((a, b) => a + b, 0) + (n("shortTermBorrowings") ?? 0) : undefined);
     if (other !== undefined) p.debtOther = other;
   }
-  for (const k of ["debtCombined", ...OTHER_DEBT]) delete p[k];
+  for (const k of ["debtCombined", "notesCurrent", "notesAndLoans", ...OTHER_DEBT]) delete p[k];
   // Pasivo total si la empresa no lo publica: pasivo + patrimonio − patrimonio (con minoritarios)
   if (p.totalLiabilitiesNetMinorityInterest === undefined && n("liabilitiesAndEquity") !== undefined) {
     const eq = n("totalEquityWithMinority") ?? ((n("stockholdersEquity") ?? NaN) + (n("minorityInterest") ?? 0));

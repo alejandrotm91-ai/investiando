@@ -28,6 +28,8 @@ const CASH: Partial<Record<GrowthKind, Pair>> = {
   more_loss: ["Más negativo que hace un año", "More negative than a year ago"],
   to_loss: ["De positivo a negativo", "From positive to negative"],
 };
+/** Dos o tres palabras, para una celda. */
+export const noteShort = (g: GrowthNote, es: boolean) => SHORT[g.k][es ? 0 : 1];
 /** `cash`: es flujo de caja, no beneficio. */
 export const noteLong = (g: GrowthNote, es: boolean, cash = false) => ((cash && CASH[g.k]) || LONG[g.k])[es ? 0 : 1];
 

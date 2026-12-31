@@ -58,13 +58,14 @@ app.use("/api/chart/:t", edgeCache((c) => (c.req.query("range") === "1D" ? MINUT
 app.use("/api/valuation/:t", edgeCache(15 * MINUTE));
 app.use("/api/portfolio/financials/:t", edgeCache(20 * MINUTE));
 app.use("/api/estimates/:t", edgeCache(60 * MINUTE));
+app.use("/api/estimates", requirePro, edgeCache(60 * MINUTE)); // la usa el Stock Screener
 app.use("/api/etf/:t", edgeCache(30 * MINUTE));
 app.use("/api/dipfinder/etfs", requirePro, edgeCache(30 * MINUTE));
 app.use("/api/sec/financials/:t", edgeCache(10 * MINUTE));
 app.use("/api/sec/segments/:t", edgeCache(10 * MINUTE));
 app.use("/api/sec/kpis/:t", edgeCache(10 * MINUTE));
 app.use("/api/sec/preview/:t", edgeCache(10 * MINUTE));
-app.use("/api/dipfinder", edgeCache((c) => (c.req.query("extra") || c.req.query("only") ? 0 : 2 * MINUTE)));
+app.use("/api/dipfinder", edgeCache((c) => (c.req.query("extra") || c.req.query("only") ? 0 : c.req.query("rest") ? 10 * MINUTE : 2 * MINUTE)));
 app.use("/api/scores/benchmarks", edgeCache(30 * MINUTE));
 app.use("/api/market/*", edgeCache(30));
 app.use("/api/superinvestors/holdings", edgeCache(5 * MINUTE));

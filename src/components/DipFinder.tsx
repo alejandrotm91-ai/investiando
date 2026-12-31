@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { useAppRefresh } from "../lib/appRefresh";
-import { Loader2, Search, Info, ChevronDown, ChevronUp, X, Plus, ArrowUpRight, TrendingDown, ShieldAlert, Sparkles, Users, Cpu, Radio, ShoppingBag, ShoppingCart, HeartPulse, Landmark, Factory, Flame, Pickaxe, Zap, Building2, Code2, HandCoins, LineChart, Rocket, Castle, Sprout, type LucideIcon } from "lucide-react";
+import { Loader2, Search, Info, ChevronDown, ChevronUp, X, Plus, ArrowUpRight, TrendingDown, ShieldAlert, Sparkles, Users, Cpu, Flame, Code2, HandCoins, LineChart, Rocket, Castle, Sprout, type LucideIcon } from "lucide-react";
 import { fetchEtf } from "../utils/etf";
 import EarningsPriceScatter, { type ScatterPoint } from "./EarningsPriceScatter";
 import { CompanyLogo } from "./HoldingsTable";
@@ -14,6 +14,7 @@ import ProfileList from "./dip/ProfileList";
 import { PROFILES, profileOf, profileSentence } from "./dip/profileText";
 import { noPercent, type GrowthNote, type GrowthNotes } from "../utils/growth";
 import { Growth, noteFigures, noteLong, noteSentence } from "./dip/growthText";
+import { SECTORS, SECTOR_BY_KEY, niceName } from "./dip/sectors";
 
 // Dip Finder (Stock Explorer): acciones del S&P 500 que cotizan por debajo de su propia valoración
 // habitual sin que el negocio se haya roto. Datos: GET /api/dipfinder (src/worker/dipFinder.ts, cálculo en
@@ -85,31 +86,9 @@ const save = (k: string, v: string[]) => {
   }
 };
 
-// "NVIDIA CORP" → "Nvidia Corp" (la SEC da muchos nombres en mayúsculas)
-const niceName = (raw: string | null) => {
-  // La SEC añade el estado de constitución: "COSTCO WHOLESALE CORP /NEW", "US BANCORP \\DE\\"
-  const n = raw?.replace(/\s*[/\\]\s*([A-Z]{2,3}\s*[/\\]?)?\s*$/i, "").replace(/\s+/g, " ") ?? null;
-  return !n || n !== n.toUpperCase() ? n : n.toLowerCase().replace(/\b([a-z])/g, (m) => m.toUpperCase()).replace(/\b(Inc|Corp|Co|Ltd|Plc|Nv|Sa|Ag)\b/g, (m) => (m === "Nv" || m === "Sa" || m === "Ag" ? m.toUpperCase() : m));
-};
 const pct = (v: number | null | undefined, d = 0) => (v === null || v === undefined || !Number.isFinite(v) ? "—" : `${v > 0 ? "+" : ""}${(v * 100).toFixed(d)}%`);
 const fx = (v: number | null | undefined, d = 1) => (v === null || v === undefined || !Number.isFinite(v) ? "—" : v.toFixed(d));
 
-// Grupos rápidos del mapa: los 11 sectores GICS en orden de peso en el S&P 500, con nombre corto,
-// icono y color propio por tema (en estilos en línea: las reglas de modo claro de index.css no les llegan).
-const SECTORS: { key: string; es: string; en: string; icon: LucideIcon; dark: string; light: string }[] = [
-  { key: "Technology", es: "Tecnología", en: "Tech", icon: Cpu, dark: "#60a5fa", light: "#2563eb" },
-  { key: "Financials", es: "Finanzas", en: "Financials", icon: Landmark, dark: "#34d399", light: "#047857" },
-  { key: "Consumer Discretionary", es: "Consumo discr.", en: "Discretionary", icon: ShoppingBag, dark: "#fbbf24", light: "#b45309" },
-  { key: "Communication Services", es: "Comunicación", en: "Communication", icon: Radio, dark: "#a78bfa", light: "#7c3aed" },
-  { key: "Healthcare", es: "Salud", en: "Health Care", icon: HeartPulse, dark: "#f472b6", light: "#be185d" },
-  { key: "Industrials", es: "Industria", en: "Industrials", icon: Factory, dark: "#a1a1aa", light: "#52525b" },
-  { key: "Consumer Staples", es: "Consumo básico", en: "Staples", icon: ShoppingCart, dark: "#a3e635", light: "#4d7c0f" },
-  { key: "Energy", es: "Energía", en: "Energy", icon: Flame, dark: "#fb923c", light: "#c2410c" },
-  { key: "Utilities", es: "Eléctricas", en: "Utilities", icon: Zap, dark: "#38bdf8", light: "#0369a1" },
-  { key: "Real Estate", es: "Inmobiliario", en: "Real Estate", icon: Building2, dark: "#f87171", light: "#b91c1c" },
-  { key: "Materials", es: "Materiales", en: "Materials", icon: Pickaxe, dark: "#2dd4bf", light: "#0f766e" },
-];
-const SECTOR_BY_KEY = new Map(SECTORS.map((s) => [s.key, s]));
 const MAG7 = ["AAPL", "MSFT", "GOOGL", "AMZN", "NVDA", "META", "TSLA"];
 // ETF temáticos: sus 15 mayores posiciones por peso que estén en el Dip Finder, de la cartera real del
 // fondo (último N-PORT de la SEC vía /api/etf; si no, las 10 mayores de Yahoo). Las que no son del

@@ -11,6 +11,7 @@ export const RULES: Record<string, { name: Two; what: Two }> = {
   parts: { name: ["Smaller than its parts", "Menor que sus partes"], what: ["The company reports the parts separately and they add up to more.", "La empresa publica las partes por separado y suman más."] },
   partial: { name: ["Only part of it", "Solo una parte"], what: ["The company reports a much larger figure for the same item.", "La empresa publica una cifra mucho mayor de la misma partida."] },
   balance: { name: ["Balance doesn't match", "El balance no cuadra"], what: ["Assets don't equal liabilities plus equity.", "El activo no es igual a pasivo más patrimonio."] },
+  debt: { name: ["Debt", "Deuda"], what: ["Debt is larger than all liabilities, or jumps while liabilities don't.", "La deuda es mayor que todo el pasivo o da un salto que el pasivo no da."] },
   gross: { name: ["Gross profit", "Beneficio bruto"], what: ["Sales minus cost of sales isn't the gross profit.", "Ventas menos coste no da el beneficio bruto."] },
   eps: { name: ["EPS", "BPA"], what: ["EPS times shares isn't the profit.", "El BPA por las acciones no da el beneficio."] },
   cash: { name: ["Cash flow", "Flujo de caja"], what: ["The three cash flows don't explain the change in cash.", "Los tres flujos no explican la variación de caja."] },

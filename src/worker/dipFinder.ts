@@ -3,11 +3,12 @@
 //
 // - Base por empresa (tabla dip_base, migración 0013): estados de la SEC (capa 1) + cierres mensuales de
 //   10 años, splits y dividendos de Yahoo (1 conexión por empresa). La calcula una tarea programada propia
-//   (DIP_CRON en wrangler.jsonc, con sus 50 conexiones) para el universo de la capa SEC: la primera vez
+//   (DIP_CRON en wrangler.jsonc, con sus 50 conexiones) para todas las empresas de la capa SEC: la primera vez
 //   y después cada 20 h o cuando la empresa presenta un 10-Q/10-K.
 // - GET /api/dipfinder: precio actual (spark de Yahoo, 20 valores por llamada) sobre esa base, puntuación,
 //   mediana del sector a 3 meses y compras de los superinversores del último 13F. ?extra=T1,T2 añade valores
-//   fuera del universo (se calcula su base al momento si la capa 1 ya está cargada; como mucho 5).
+//   fuera del universo (se calcula su base al momento si la capa 1 ya está cargada; como mucho 5). ?rest=1 da
+//   el resto de empresas con cuentas en la SEC (consultadas alguna vez), para el Stock Screener.
 
 import { Hono } from "hono";
 import type { AppEnv } from "./env";
@@ -82,13 +83,13 @@ export async function buildDipBase(db: D1Database, ticker: string): Promise<{ ba
   return { base, error };
 }
 
-/** Tarea programada: bases nuevas o caducadas del universo (1 conexión a Yahoo por empresa). */
+/** Tarea programada: bases nuevas o caducadas (1 conexión a Yahoo por empresa). */
 export async function runDipCron(db: D1Database, max = 30): Promise<Record<string, unknown>> {
   const now = Date.now();
   const rows = await db
     .prepare(
       `SELECT c.ticker FROM sec_companies c LEFT JOIN dip_base d ON d.ticker = c.ticker
-       WHERE c.in_universe = 1 AND c.synced_at > 0 AND c.quarterly IS NOT NULL
+       WHERE c.synced_at > 0 AND c.quarterly IS NOT NULL
          AND (d.ticker IS NULL
            OR (d.error IS NULL AND d.computed_at < ?)
            OR (d.error IS NOT NULL AND d.computed_at < ?)
@@ -115,24 +116,30 @@ export async function runDipCron(db: D1Database, max = 30): Promise<Record<strin
 
 // ---------- Lectura ---------------------------------------------------------------------------
 
-let memo: { at: number; bases: Map<string, { base: DipBase; universe: boolean; at: number }> } | null = null;
+type Bases = Map<string, { base: DipBase; at: number }>;
+let memo: { at: number; bases: Bases } | null = null;
 
-async function loadBases(db: D1Database) {
-  if (memo && Date.now() - memo.at < 10 * 60 * 1000) return memo.bases;
+async function readBases(db: D1Database, where: string, ...args: string[]): Promise<Bases> {
   const r = await db
-    .prepare(`SELECT d.ticker, d.data, d.computed_at, COALESCE(c.in_universe, 0) AS u FROM dip_base d LEFT JOIN sec_companies c ON c.ticker = d.ticker WHERE d.data IS NOT NULL`)
-    .all<{ ticker: string; data: string; computed_at: number; u: number }>();
-  const bases = new Map<string, { base: DipBase; universe: boolean; at: number }>();
+    .prepare(`SELECT d.ticker, d.data, d.computed_at FROM dip_base d LEFT JOIN sec_companies c ON c.ticker = d.ticker WHERE d.data IS NOT NULL AND ${where}`)
+    .bind(...args)
+    .all<{ ticker: string; data: string; computed_at: number }>();
+  const bases: Bases = new Map();
   for (const row of r.results || []) {
     try {
-      bases.set(row.ticker, { base: JSON.parse(row.data), universe: row.u === 1, at: row.computed_at });
+      bases.set(row.ticker, { base: JSON.parse(row.data), at: row.computed_at });
     } catch {
       // fila dañada: se recalcula en la próxima ejecución
     }
   }
-  memo = { at: Date.now(), bases };
   return bases;
 }
+/** Bases del universo (300 empresas), 10 minutos en memoria. */
+async function loadBases(db: D1Database) {
+  if (!memo || Date.now() - memo.at > 10 * 60 * 1000) memo = { at: Date.now(), bases: await readBases(db, "c.in_universe = 1") };
+  return memo.bases;
+}
+const basesOf = (db: D1Database, tickers: string[]) => readBases(db, `d.ticker IN (${tickers.map(() => "?").join(",")})`, ...tickers);
 
 // Precio actual (spark) por valor, 10 minutos
 const live = new Map<string, { at: number; q: SparkQuote }>();
@@ -264,12 +271,22 @@ dipRoutes.get("/", async (c) => {
   const only = parse(c.req.query("only"));
   const extra = [...new Set([...parse(c.req.query("extra")), ...only])];
   const later = (p: Promise<unknown>) => c.executionCtx.waitUntil(p);
+  if (c.req.query("rest") && !only.length) {
+    // Petición aparte de la del universo: el plan gratuito da pocos milisegundos de CPU por petición
+    try {
+      const bases = await readBases(db, "COALESCE(c.in_universe, 0) = 0");
+      const { rows } = await computeRows(db, [...bases.keys()], bases, later, resultMemo?.meta.sectorMed);
+      return c.json({ asOf: new Date().toISOString(), rows: rows.map(({ peSpark, sparkStart, epsQ, ...r }) => r) });
+    } catch (e: any) {
+      console.error("dipfinder rest", e);
+      return c.json({ error: "Dip Finder unavailable", code: "NO_DATA" }, 503);
+    }
+  }
   try {
-    let bases = await loadBases(db);
+    const bases = await loadBases(db);
     // Universo: cálculo completo, 5 minutos en memoria
     if (!resultMemo || Date.now() - resultMemo.at > 5 * 60 * 1000) {
-      const uni = [...bases.entries()].filter(([, v]) => v.universe).map(([k]) => k);
-      const { rows, sectorMed, recompute } = await computeRows(db, uni, bases, later);
+      const { rows, sectorMed, recompute } = await computeRows(db, [...bases.keys()], bases, later);
       if (recompute.length) {
         const list = recompute.slice(0, 90); // D1: como mucho 100 parámetros; el resto, en la próxima
         c.executionCtx.waitUntil(db.prepare(`UPDATE dip_base SET computed_at = 0 WHERE ticker IN (${list.map(() => "?").join(",")})`).bind(...list).run().catch(() => null));
@@ -285,8 +302,9 @@ dipRoutes.get("/", async (c) => {
     const want = extra.filter((t) => !have.has(t)).slice(0, 12);
     if (want.length) {
       let built = 0;
+      const saved = await basesOf(db, want);
       for (const t of want) {
-        const hit = bases.get(t);
+        const hit = saved.get(t);
         if (hit && Date.now() - hit.at < 24 * HOUR) continue;
         if (built >= 5) { pending.push(t); continue; }
         built++;
@@ -301,10 +319,10 @@ dipRoutes.get("/", async (c) => {
           } else missing.push(t);
         }
       }
-      bases = await loadBases(db);
-      const ready = want.filter((t) => bases.has(t));
+      const all = built ? await basesOf(db, want) : saved;
+      const ready = want.filter((t) => all.has(t));
       if (ready.length) {
-        const { rows: extraRows } = await computeRows(db, ready, bases, later, resultMemo.meta.sectorMed);
+        const { rows: extraRows } = await computeRows(db, ready, all, later, resultMemo.meta.sectorMed);
         rows.push(...extraRows.map((r) => ({ ...r, extra: true })));
       }
     }

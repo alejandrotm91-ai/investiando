@@ -15,6 +15,7 @@ export type AuditRule =
   | "parts" // la cifra es menor que las partes que la empresa publica por separado
   | "partial" // se usa una etiqueta que es solo una parte: otra del mismo concepto da mucho más
   | "balance" // activo ≠ pasivo + patrimonio
+  | "debt" // la deuda pasa del pasivo total o da un salto que el pasivo no da
   | "gross" // ventas − coste ≠ beneficio bruto
   | "eps" // BPA × acciones ≠ beneficio
   | "cash" // los tres flujos de caja no dan la variación de caja
@@ -148,6 +149,14 @@ export function auditStatements({ annual, quarterly, facts, outside, today }: Au
     if (v("capitalExpenditure") !== null && v("capitalExpenditure")! > small) add("sign", p, "capitalExpenditure", v("capitalExpenditure"), -v("capitalExpenditure")!);
     const le = v("liabilitiesAndEquity");
     if (assets && le !== null && Math.abs(assets - le) > 0.01 * assets) add("balance", p, "totalAssets", assets, le);
+    // Deuda: es parte del pasivo, así que no puede ser mayor ni caer a la mitad sin que el pasivo se mueva (Oracle, noviembre de
+    // 2026: 10.000 M$ de una emisión en lugar de 134.900). En bancos el pasivo son los depósitos y no dice nada
+    const debt = v("totalDebt"), owed = v("totalLiabilitiesNetMinorityInterest"), before = i > 0 ? list[i - 1] : null;
+    if (debt !== null && owed && debt > owed * 1.02) add("debt", p, "totalDebt", debt, owed);
+    else if (debt !== null && owed && assets && before && v("deposits") === null) {
+      const was = num(before.totalDebt), wasOwed = num(before.totalLiabilitiesNetMinorityInterest), jump = was === null ? 0 : Math.abs(debt - was);
+      if (was !== null && wasOwed !== null && jump > 0.05 * assets && Math.min(debt, was) < 0.6 * Math.max(debt, was) && Math.abs(owed - wasOwed) < 0.5 * jump) add("debt", p, "totalDebt", debt, was, jump > 0.1 * assets);
+    }
     const gross = v("grossProfit"), cost = v("costOfRevenue");
     // Impuestos especiales (tabaco) y amortizaciones van entre medias en algunas cuentas: solo si el bruto no es creíble
     if (rev && rev > 0 && gross !== null && cost !== null && Math.abs(rev - cost - gross) > 0.03 * rev) add("gross", p, "grossProfit", gross, rev - cost, cost < 0 || gross > rev || Math.abs(rev - cost - gross) > 0.3 * rev);

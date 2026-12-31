@@ -42,6 +42,9 @@ const FIGURES: [ticker: string, field: string, period: string, value: number, wh
   ["MCD", "dilutedAverageShares", "Q 2025-12", 714, "acciones publicadas en miles"],
   ["BE", "dilutedEPS", "Q 2024-09", -0.06, "BPA publicado como −60"],
   ["FIX", "totalRevenue", "A 2025-12", 9102, "un 10-Q con las fechas del año entero"],
+  ["ORCL", "totalDebt", "Q 2026-11", 134851, "se tomaba el importe de una sola emisión de bonos"],
+  ["ORCL", "totalDebt", "A 2026-05", 129541, "deuda del ejercicio, igual que la que publica"],
+  ["LITE", "totalDebt", "Q 2026-09", 1400, "la parte a corto, contada dos veces"],
   ["KO", "totalRevenue", "A 2025-12", 47941, "control"],
   ["MSFT", "totalRevenue", "A 2026-06", 331839, "control"],
 ];
@@ -54,7 +57,7 @@ for (const [t, field, period, value, why] of FIGURES) test(`${t} ${field} ${peri
 });
 
 // Empresas que el auditor debe dejar pasar: un aviso aquí es un error nuevo en normalize.ts o una regla demasiado estricta
-for (const t of ["JNJ", "DIS", "ABBV", "DHR", "MSFT", "ITW", "CNC", "IBM", "CRM", "KO", "AAPL", "NVDA", "GD", "TMUS", "GOOGL", "MET", "NFLX", "JPM", "HON", "SPGI"]) test(`${t}: el auditor no encuentra nada imposible`, () => {
+for (const t of ["JNJ", "DIS", "ABBV", "DHR", "MSFT", "ITW", "CNC", "IBM", "CRM", "KO", "AAPL", "NVDA", "GD", "TMUS", "GOOGL", "MET", "NFLX", "JPM", "HON", "SPGI", "ORCL", "LITE"]) test(`${t}: el auditor no encuentra nada imposible`, () => {
   const issues = auditStatements({ ...statements(t), facts: load(t).facts, today: TODAY }).filter((i) => i.level === 3);
   assert.deepEqual(issues, []);
 });
@@ -65,6 +68,7 @@ const spoil: [name: string, rule: string, change: (s: any) => void][] = [
   ["un T4 disparado", "q4", (s) => { const q = s.quarterly.find((x: any) => x.date.slice(5, 7) === "12"); q.reconciledDepreciation *= 6; }],
   ["trimestres que no suman el año", "sum", (s) => { s.annual[0].totalRevenue *= 1.4; }],
   ["un balance que no cuadra", "balance", (s) => { s.quarterly[0].totalAssets *= 1.3; }],
+  ["una deuda que es solo una parte", "debt", (s) => { s.quarterly[0].totalDebt *= 0.1; }],
   ["un BPA diez veces mayor", "eps", (s) => { s.annual[0].dilutedEPS *= 10; }],
   ["un hueco", "hole", (s) => { delete s.quarterly[1].totalAssets; }],
   ["una partida que falta al final", "missing", (s) => { delete s.quarterly[0].reconciledDepreciation; }],
