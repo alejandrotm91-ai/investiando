@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from "react";
+import AuditPanel from "./admin/AuditPanel";
 import { Check, Mail, Send, RefreshCw, CheckCircle2, AlertTriangle, Users, Megaphone, Trash2, UserX, UserCheck, Search, ShieldAlert, Lock, Unlock, Clock, Ban, X, Copy, CheckCheck } from "lucide-react";
 
 // Panel de administración de Mi Cuenta (solo users.role = 'admin'; lo decide el servidor en cada petición).
@@ -244,6 +245,8 @@ export default function AdminPanel({ language }: { language: "EN" | "ES" }) {
             {testError && <p className="mt-3 text-xs font-medium text-rose-400">{testError}</p>}
             {testSuccess && <p className="mt-3 text-xs font-medium text-emerald-400">{testSuccess}</p>}
           </div>
+
+      <AuditPanel language={language} />
 
       {/* Admin User Management & Access Control Table */}
       <div className="bg-[#0f111a]/80 backdrop-blur-md border border-slate-900/60 p-6 rounded-2xl mt-6">

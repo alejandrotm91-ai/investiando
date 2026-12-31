@@ -2,6 +2,7 @@ import { Hono, type MiddlewareHandler } from "hono";
 import type { AppEnv } from "../env";
 import { readSession, forgetAccountState } from "../auth/session";
 import { deleteAccount } from "../auth/account";
+import { listAudit, setAuditOk } from "../sec/auditStore";
 import { sendEmail, deliverEmail, emailProvider, emailSender } from "../email";
 
 // Panel de administración (Fase 5). Mismo contrato que server.ts, con dos cambios de seguridad:
@@ -58,6 +59,19 @@ adminRoutes.get("/users", async (c) => {
       portfoliosCount: portfolios ? portfolios.length : 1,
     };
   }));
+});
+
+// Auditor de las cuentas (sec/audit.ts): avisos por empresa y marca de "revisado, no es un error"
+adminRoutes.get("/audit", async (c) => c.json(await listAudit(c.env.DB)));
+
+adminRoutes.post("/audit/ok", async (c) => {
+  const b = await c.req.json().catch(() => ({} as any));
+  const text = (v: unknown, max: number) => (typeof v === "string" && v.length > 0 && v.length <= max ? v : null);
+  const ticker = text(b.ticker, 12), rule = text(b.rule, 20), field = text(b.field, 60);
+  const periods = Array.isArray(b.periods) && b.periods.length <= 60 && b.periods.every((p: unknown) => text(p, 10)) ? (b.periods as string[]) : null;
+  if (!ticker || !rule || !field || !periods) return c.json({ error: "Aviso no válido." }, 400);
+  await setAuditOk(c.env.DB, { ticker, rule, field, periods, note: text(b.note, 300) ?? undefined, undo: b.undo === true });
+  return c.json({ success: true });
 });
 
 adminRoutes.post("/delete-user", async (c) => {

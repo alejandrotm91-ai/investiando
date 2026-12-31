@@ -670,3 +670,39 @@ html.dark .fa-sig[data-tone="watch"] .fa-tone { color: #fbbf24; }
   html:not(.light) :is(.pf-seg, .pf-tabs) button { border-radius: 8px; color: var(--m-soft); }
   html:not(.light) :is(.pf-seg, .pf-tabs) button[aria-pressed="true"] { background: color-mix(in srgb, var(--m-ink) 15%, transparent); color: var(--m-ink); }
 }
+
+/* Auditor de las cuentas (Mi Cuenta → administración): src/components/admin/AuditPanel.tsx */
+.au { margin-top: 24px; padding: 20px; border: 1px solid var(--m-line); border-radius: 16px; background: var(--m-surface); color: var(--m-ink); font-size: 14px; line-height: 1.45; }
+.au h3 { font-size: 17px; font-weight: 650; }
+.au-head { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-start; justify-content: space-between; }
+.au-head p, .au-hint, .au-why, .au-when, .au-none, .au-errors { color: var(--m-soft); font-size: 13px; }
+.au-head input { width: 220px; max-width: 100%; padding: 8px 12px; border: 1px solid var(--m-line); border-radius: 10px; background: var(--m-ground); color: var(--m-ink); font-size: 14px; }
+.au-views { display: inline-flex; flex-wrap: wrap; gap: 2px; margin: 16px 0 8px; padding: 3px; border-radius: 12px; background: var(--m-fill); }
+.au-views button { padding: 7px 12px; border-radius: 9px; font-size: 13px; font-weight: 550; color: var(--m-soft); cursor: pointer; }
+.au-views button[aria-pressed="true"] { background: var(--m-surface); color: var(--m-ink); }
+.au-views span { font-variant-numeric: tabular-nums; opacity: 0.75; }
+.au-none { padding: 20px 0; }
+.au-list > li { padding: 14px 0; border-top: 1px solid var(--m-line); }
+.au-list { margin-top: 12px; }
+.au-list > li > a { color: var(--m-ink); font-size: 14px; }
+.au-list > li > a span { color: var(--m-soft); }
+.au-row { display: grid; grid-template-columns: minmax(0, 1fr) 210px auto; gap: 4px 20px; align-items: center; padding: 8px 0 2px; }
+.au-fig { display: grid; gap: 2px; font-size: 13px; color: var(--m-soft); font-variant-numeric: tabular-nums; }
+.au-fig span { display: flex; justify-content: space-between; gap: 12px; }
+.au-fig b { color: var(--m-ink); font-weight: 600; }
+.au-row > button, .au-more, .au-fail button { padding: 7px 12px; border: 1px solid var(--m-line); border-radius: 10px; font-size: 13px; font-weight: 550; color: var(--m-ink); cursor: pointer; transition: transform 140ms var(--m-press); }
+.au-row > button:active, .au-more:active { transform: scale(0.97); }
+.au-row > button:disabled { opacity: 0.5; }
+.au-more { margin-top: 8px; }
+.au-fail { margin-top: 12px; color: var(--m-down); font-size: 13px; }
+.au-errors { margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--m-line); }
+.au-errors summary { cursor: pointer; }
+.au-errors li { padding: 4px 0; overflow-wrap: anywhere; }
+@media (max-width: 767px) {
+  .au { padding: 16px; }
+  .au-head input { width: 100%; font-size: 16px; }
+  .au-views { display: flex; flex-wrap: nowrap; }
+  .au-views button { flex: 1 1 auto; padding: 8px 5px; font-size: 12px; white-space: nowrap; }
+  .au-row { grid-template-columns: minmax(0, 1fr); }
+  .au-row > button { justify-self: start; min-height: 40px; margin-top: 4px; }
+}

@@ -123,7 +123,7 @@ const CONCEPTS: ConceptDef[] = [
   { key: "basicEPS", kind: "perShare", tags: ["EarningsPerShareBasic", "EarningsPerShareBasicAndDiluted"] },
   { key: "dilutedAverageShares", kind: "shares", tags: ["WeightedAverageNumberOfDilutedSharesOutstanding"] },
   { key: "basicAverageShares", kind: "shares", tags: ["WeightedAverageNumberOfSharesOutstandingBasic"] },
-  { key: "reconciledDepreciation", kind: "duration", tags: ["DepreciationDepletionAndAmortization", "DepreciationAmortizationAndAccretionNet", "DepreciationAndAmortization", "Depreciation"] },
+  { key: "reconciledDepreciation", kind: "duration", tags: ["FullDepreciationAndAmortization"] }, // la forma withFullAmortization,
   { key: "stockBasedCompensation", kind: "duration", tags: ["ShareBasedCompensation", "AllocatedShareBasedCompensationExpense"] },
 
   // Flujo de caja
@@ -181,6 +181,9 @@ const CONCEPTS: ConceptDef[] = [
   { key: "temporaryEquity", kind: "instant", tags: ["RedeemableNoncontrollingInterestEquityCarryingAmount", "TemporaryEquityCarryingAmountIncludingPortionAttributableToNoncontrollingInterests", "TemporaryEquityCarryingAmountAttributableToParent"] },
   { key: "ordinarySharesNumber", kind: "instant", tags: ["CommonStockSharesOutstanding"] },
 ];
+
+/** Etiquetas de un campo (audit.ts). */
+export const conceptTags = (key: string): string[] => CONCEPTS.find((c) => c.key === key)?.tags ?? [];
 
 const DAY = 86400000;
 // Las mismas ~300 fechas se leen miles de veces por empresa: se guardan (CPU de Cloudflare)
@@ -343,44 +346,140 @@ function withTransitionYear(cf: CompanyFacts): CompanyFacts {
 }
 
 /**
- * Amortizaciones partidas en dos: muchas empresas (S&P Global, Danaher, Salesforce, Nasdaq) dan el total en el 10-K y en
- * los 10-Q solo la depreciación y, aparte, la de los intangibles. Los trimestres salían con una parte y el T4 cargaba con
- * todo el resto. Donde el 10-K demuestra que total = depreciación + intangibles (±2 %), se suman también en los 10-Q.
+ * Gastos comerciales y de administración que el 10-K da juntos y los 10-Q por separado (Applied Materials en 2023 y 2024):
+ * donde la suma de las dos partes da el total del año, también es la de sus trimestres.
  */
+function withFullSga(cf: CompanyFacts): CompanyFacts {
+  const gaap = cf.facts["us-gaap"], TOTAL = "SellingGeneralAndAdministrativeExpense";
+  const total = gaap?.[TOTAL]?.units?.USD, admin = gaap?.GeneralAndAdministrativeExpense?.units?.USD;
+  const sales = (gaap?.SellingAndMarketingExpense ?? gaap?.SellingExpense)?.units?.USD;
+  if (!total || !admin || !sales) return cf;
+  const map = (list: SecFact[]) => new Map(list.filter((f) => f.start && ALLOWED.has(f.form)).map((f) => [`${f.start}|${f.end}`, f] as const));
+  const t0 = map(total), a = map(admin), b = map(sales);
+  const years = [...t0].filter(([k, f]) => days(f.start!, f.end) >= 340 && a.has(k) && b.has(k) && Math.abs(a.get(k)!.val + b.get(k)!.val - f.val) <= 0.02 * f.val).map(([, f]) => f);
+  const add = [...a].filter(([k, f]) => !t0.has(k) && b.has(k) && years.some((y) => f.start! >= y.start! && f.end <= y.end)).map(([k, f]) => ({ ...f, val: f.val + b.get(k)!.val }));
+  return add.length ? { ...cf, facts: { ...cf.facts, "us-gaap": { ...gaap, [TOTAL]: { units: { USD: [...total, ...add] } } } } } : cf;
+}
+
+/**
+ * Depreciación y amortización completas. Las empresas la publican de tres formas: un total (flujo de caja), la depreciación
+ * y la amortización de intangibles por separado (AbbVie, IBM, Abbott, Oracle…: sin sumar los intangibles, el EBITDA de
+ * AbbVie salía en 15.837 M$ en vez de 23.214), o el total en el 10-K y las partes en los 10-Q (S&P Global, Danaher). Aquí
+ * se decide por ejercicio cuál es el total y con qué etiquetas se forma, y los trimestres usan la misma receta. El
+ * resultado va en una etiqueta propia (FULL_DA), que manda sobre las demás.
+ *  - Un "total" que es solo una de las partes no lo es (MSCI, Marsh: igual que la depreciación; CME: menor que los intangibles).
+ *  - Entre varios totales, el que va también en los 10-Q, que es el del flujo de caja (Salesforce), y de esos el mayor.
+ *  - OtherDepreciationAndAmortization mayor que la depreciación la sustituye (AMD, Marvell: equipos y otras amortizaciones).
+ *  - Trimestre sin las cifras de la receta ni de otra que dé lo mismo en el año: sin dato, no una parte.
+ */
+export const FULL_DA = "FullDepreciationAndAmortization";
 const TOTAL_DA = ["DepreciationDepletionAndAmortization", "DepreciationAmortizationAndAccretionNet", "DepreciationAndAmortization"];
-const INTANGIBLES_DA = ["AmortizationOfIntangibleAssets", "AdjustmentForAmortization", "AmortizationOfAcquiredIntangibleAssets"];
+const BASE_DA = ["Depreciation", "OtherDepreciationAndAmortization"];
+const INTANGIBLES_DA = ["AdjustmentForAmortization", "AmortizationOfIntangibleAssets", "AmortizationOfAcquiredIntangibleAssets"];
 function withFullAmortization(cf: CompanyFacts): CompanyFacts {
-  const gaap = cf.facts["us-gaap"], list = (tag: string) => (gaap?.[tag]?.units?.USD ?? []).filter((f) => f.start && ALLOWED.has(f.form));
-  const key = (f: SecFact) => `${f.start}|${f.end}`, isYear = (f: SecFact) => days(f.start!, f.end) >= 340;
-  const latest = (tag: string) => { const m = new Map<string, SecFact>(); for (const f of list(tag)) if (!m.has(key(f)) || m.get(key(f))!.filed <= f.filed) m.set(key(f), f); return m; };
-  const dep = latest("Depreciation"); if (!dep.size) return cf;
-  const totals = TOTAL_DA.map((tag) => ({ tag, m: latest(tag) })).filter((x) => x.m.size);
-  const covered = (k: string) => totals.some((x) => x.m.has(k));
-  for (const tag of INTANGIBLES_DA) {
-    const amort = latest(tag); if (!amort.size) continue;
-    // Ejercicios en los que se puede comprobar: con qué etiqueta va el total y si cuadra
-    const years = [...dep.values()].filter((f) => isYear(f) && amort.has(key(f)) && covered(key(f))).map((f) => {
-      const x = totals.find((v) => v.m.has(key(f)))!, total = x.m.get(key(f))!.val;
-      return { start: f.start!, end: f.end, tag: x.tag, ok: total > 0 && Math.abs(f.val + amort.get(key(f))!.val - total) <= 0.02 * total };
-    }).sort((a, b) => b.end.localeCompare(a.end));
-    if (!years.some((y) => y.ok)) continue;
-    const add = new Map<string, SecFact[]>();
-    // Por informe: así quedan las dos versiones de un periodo rehecho tras una separación (samePerimeter las compara)
-    const twin = new Map(list(tag).map((f) => [`${key(f)}|${f.accn}`, f]));
-    const pairs = list("Depreciation").map((f) => [f, twin.get(`${key(f)}|${f.accn}`)] as const).filter((x) => x[1]);
-    const paired = new Set(pairs.map(([f]) => key(f)));
-    for (const [k, f] of dep) if (!paired.has(k) && amort.has(k)) pairs.push([f, amort.get(k)]);
-    for (const [f, a] of pairs) {
-      if (!a || covered(key(f)) || isYear(f)) continue;
-      const y = years.find((v) => f.start! >= v.start && f.end <= v.end) ?? (f.start! > years[0].end ? years[0] : undefined);
-      if (y?.ok) add.set(y.tag, [...(add.get(y.tag) ?? []), { ...(a.filed > f.filed ? a : f), val: f.val + a.val }]);
+  const gaap = cf.facts["us-gaap"];
+  if (!gaap) return cf;
+  const key = (f: SecFact) => `${f.start}|${f.end}`, isYear = (k: string) => { const [a, b] = k.split("|"); return days(a, b) >= 340 && days(a, b) <= 380; };
+  // Por etiqueta: periodo → cifras publicadas (una por informe). Lo negativo es otra cosa (primas de bonos de Ameriprise y KKR)
+  const at = new Map<string, Map<string, SecFact[]>>();
+  for (const tag of [...TOTAL_DA, ...BASE_DA, ...INTANGIBLES_DA]) {
+    const list = gaap[tag]?.units?.USD, m = new Map<string, SecFact[]>();
+    const wrong = wrongPeriod(list);
+    for (const f of list ?? []) {
+      if (!f.start || !ALLOWED.has(f.form) || !(f.val > 0) || wrong?.has(f)) continue;
+      const l = m.get(key(f));
+      if (l) l.push(f); else m.set(key(f), [f]);
     }
-    if (!add.size) continue;
-    const out: Record<string, any> = { ...gaap };
-    for (const [t2, facts] of add) out[t2] = { ...gaap[t2], units: { ...gaap[t2].units, USD: [...gaap[t2].units.USD, ...facts] } };
-    return { ...cf, facts: { ...cf.facts, "us-gaap": out } };
+    at.set(tag, m);
   }
-  return cf;
+  const last = (tag: string, k: string): SecFact | undefined => at.get(tag)!.get(k)?.reduce((a, b) => (b.filed >= a.filed ? b : a));
+  const value = (recipe: string[], k: string): number | undefined => {
+    let sum = 0;
+    for (const tag of recipe) { const f = last(tag, k); if (!f) return undefined; sum += f.val; }
+    return sum;
+  };
+  const periods = [...new Set([...at.values()].flatMap((m) => [...m.keys()]))];
+  const close = (a: number, b: number, tol = 0.03) => Math.abs(a - b) <= tol * Math.max(a, b);
+
+  /** Receta del total en un periodo. `inside`: periodos del mismo ejercicio, para saber qué etiquetas van en los 10-Q. */
+  const choose = (k: string, inside: string[]): string[] | undefined => {
+    const totals = TOTAL_DA.filter((tag) => last(tag, k));
+    const quarterlyToo = totals.filter((tag) => inside.some((x) => last(tag, x)));
+    // Rehecho tras una separación (Exelon 2020-2021 sin Constellation): su flujo de caja sigue siendo el de antes
+    const first = totals[0], pubs = first ? at.get(first)!.get(k)!.map((f) => f.val) : [];
+    const redone = pubs.length > 1 && !close(Math.max(...pubs), Math.min(...pubs), 0.05);
+    const total = redone ? first : (quarterlyToo.length ? quarterlyToo : totals).reduce<string | undefined>((m, tag) => (m && last(m, k)!.val >= last(tag, k)!.val ? m : tag), undefined);
+    const dep = last("Depreciation", k)?.val ?? 0, other = last("OtherDepreciationAndAmortization", k)?.val ?? 0, whole = total ? last(total, k)!.val : 0;
+    const amortTags = INTANGIBLES_DA.filter((tag) => last(tag, k));
+    const amortTag = amortTags.find((tag) => inside.some((x) => last(tag, x))) ?? amortTags[0], amort = amortTag ? last(amortTag, k)!.val : 0;
+    if (total && !(amort && whole < (Math.max(dep, 0) + amort) * 0.87 && (close(whole, dep, 0.02) || close(whole, amort, 0.02) || whole < amort || whole < dep))) return [total];
+    // Sin total de verdad: la parte que no son intangibles (la mayor de las que haya) más los intangibles
+    if (other && dep + amort > 0 && close(other, dep + amort)) return ["OtherDepreciationAndAmortization"];
+    const base = other > dep && other > whole ? "OtherDepreciationAndAmortization" : total && whole > dep * 1.02 && !close(whole, amort, 0.02) ? total : dep ? "Depreciation" : undefined;
+    if (!base) return undefined; // solo los intangibles: una parte
+    return amortTag ? [base, amortTag] : [base];
+  };
+
+  const recipes: string[][] = [...TOTAL_DA.map((x) => [x]), ["OtherDepreciationAndAmortization"], ...BASE_DA.flatMap((x) => INTANGIBLES_DA.map((y) => [x, y])), ["Depreciation"]];
+  const years = periods.filter(isYear).sort((a, b) => b.split("|")[1].localeCompare(a.split("|")[1]));
+  const made: SecFact[] = [];
+  /** Cifras de una receta en un periodo, una por informe (samePerimeter compara las versiones de un periodo rehecho). */
+  const emit = (k: string, recipe: string[]) => {
+    const lists = recipe.map((tag) => at.get(tag)!.get(k)!);
+    let any = false;
+    for (const f of lists[0]) {
+      const rest = lists.slice(1).map((l) => l.find((x) => x.accn === f.accn));
+      if (rest.some((x) => !x)) continue;
+      made.push({ ...f, val: rest.reduce((s, x) => s + x!.val, f.val) });
+      any = true;
+    }
+    if (any) return;
+    const parts = recipe.map((tag) => last(tag, k)!), newest = parts.reduce((a, b) => (b.filed > a.filed ? b : a));
+    made.push({ ...newest, val: parts.reduce((s, x) => s + x.val, 0) });
+  };
+  const length = (k: string) => { const [a, b] = k.split("|"); return days(a, b); };
+  /**
+   * Trimestres y acumulados de un ejercicio con la receta del total o con otra que dé lo mismo en el año. Si no hay (la
+   * empresa cambia de etiqueta entre el 10-Q y el 10-K: Energy Transfer, Western Digital), la que más se acerque a la
+   * parte del año que le toca, siempre la misma en todo el ejercicio.
+   */
+  const fill = (inside: string[], recipe: string[], y: string, whole: number, open = false) => {
+    const same = [recipe, ...recipes.filter((r) => { const v = value(r, y); return v !== undefined && close(v, whole, 0.05); })];
+    // Tope: el año tal como se publicó antes de una separación (Crown Castle 2023: 1.754 M$, hoy 787 sin su fibra)
+    const top = recipe.reduce((s, tag) => s + Math.max(...(at.get(tag)!.get(y) ?? []).map((f) => f.val)), 0);
+    const left = inside.filter((k) => {
+      const r = same.find((x) => { const v = value(x, k); 
+        // Año en curso: una compra grande lo multiplica (Waters con la división de Becton: de 53 a 300 M$ por trimestre)
+        return v !== undefined && ((open && x === recipe) || v <= Math.max(whole, top) * Math.max(1.03, (1.6 * length(k)) / 365));
+      });
+      if (r) emit(k, r);
+      return !r;
+    });
+    if (!left.length) return;
+    const other = recipes.filter((r) => value(r, y) === undefined).map((r) => {
+      const off = left.map((k) => value(r, k)).flatMap((v, i) => (v === undefined ? [] : [Math.abs(v / ((whole * length(left[i])) / 365) - 1)]));
+      return { r, n: off.length, off: off.length ? Math.max(...off) : 9 };
+    }).filter((x) => x.off <= 0.3).sort((a, b) => b.n - a.n || a.off - b.off)[0];
+    if (other) for (const k of left) if (value(other.r, k) !== undefined) emit(k, other.r);
+  };
+  let latest: { k: string; recipe: string[]; whole: number } | undefined;
+  for (const y of years) {
+    const [from, to] = y.split("|");
+    const inside = periods.filter((k) => { const [a, b] = k.split("|"); return k !== y && a >= from && b <= to && length(k) < 340; });
+    const recipe = choose(y, inside);
+    if (!recipe) continue;
+    const whole = value(recipe, y)!;
+    latest ??= { k: y, recipe, whole };
+    emit(y, recipe);
+    fill(inside, recipe, y, whole);
+  }
+  // Ejercicio en curso: la receta del último cerrado. Empresa aún sin 10-K: la de cada periodo
+  // (y los periodos a caballo de dos ejercicios, de quien ha cambiado de calendario: Ferguson)
+  const open = periods.filter((k) => !isYear(k) && (!latest || k.split("|")[1] > latest.k.split("|")[1] || !years.some((y) => { const [a, b] = y.split("|"), [c, d] = k.split("|"); return c >= a && d <= b; })) && (!latest || k.split("|")[0] >= latest.k.split("|")[0]));
+  if (latest) fill(open, latest.recipe, latest.k, latest.whole, true);
+  else for (const k of open) { const r = choose(k, []); if (r) emit(k, r); }
+  if (!made.length) return cf;
+  return { ...cf, facts: { ...cf.facts, "us-gaap": { ...gaap, [FULL_DA]: { units: { USD: made } } } } };
 }
 
 /** Ejercicios fiscales (duración ~1 año en 10-K) y cierres de trimestre (10-Q) de cada uno. */
@@ -548,12 +647,19 @@ const NET_REVENUE_CIKS = new Set([1141391, 107263]);
  */
 const CONTRACT_REVENUE_CIKS = new Set([1060391]);
 
+/** Conceptos en los que otra etiqueta es un sustituto razonable: mejor esa cifra que ninguna. */
+const LOOSE = new Set(["netIncome", "netIncomeCommonStockholders", "capitalExpenditure", "changesInCash"]);
+/** Gastos cuya etiqueta se elige mirando que el año y sus trimestres cuadren (coherentTag). */
+const COHERENT = new Set(["costOfRevenue", "researchAndDevelopment", "interestExpense", "stockBasedCompensation"]);
+/** Gastos que algunas empresas publican en negativo (Disney, los intereses del año; las extranjeras, el coste de ventas). */
+const EXPENSES = new Set(["costOfRevenue", "researchAndDevelopment", "sellingGeneralAndAdministration", "interestExpense", "interestExpenseOther", "sellingAndMarketingExpense", "generalAndAdministrativeExpense", "nonInterestExpense"]);
+
 const COST = CONCEPTS.find((c) => c.key === "costOfRevenue")!;
 
 export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions = {}): { annual: SecPeriod[]; quarterly: SecPeriod[] } {
   const netRevenue = NET_REVENUE_CIKS.has(Number((cf as any).cik));
   const contractRevenue = CONTRACT_REVENUE_CIKS.has(Number((cf as any).cik));
-  cf = withFullAmortization(withTransitionYear(cf));
+  cf = withTransitionYear(withFullSga(withFullAmortization(cf)));
   const fys = detectFiscalYears(cf);
   const annualYears = opts.annualYears ?? 11;
   // ~11 años de trimestres (los modelos reciben 14, MODEL_QUARTERS en legacy/routes.ts; la pestaña
@@ -565,7 +671,9 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
   for (const c of CONCEPTS) {
     for (const tag of c.tags) {
       const key = `${c.kind}:${tag}`;
-      if (!idx.has(key)) idx.set(key, indexTag(unitFacts(cf, tag, c.kind), c.kind === "instant", tag));
+      if (idx.has(key)) continue;
+      const list = unitFacts(cf, tag, c.kind);
+      idx.set(key, indexTag(EXPENSES.has(c.key) && list?.some((f) => f.val < 0) ? list.map((f) => (f.val < 0 ? { ...f, val: -f.val } : f)) : list, c.kind === "instant", tag));
     }
   }
   // `preferTag`: en los conceptos con pick "max" (ingresos), la etiqueta que usó el ejercicio. Los
@@ -616,17 +724,6 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
    * Etiqueta de capex de un ejercicio: la primera de la lista, salvo que sea una parte pequeña y otra etiqueta traiga la
    * inversión de verdad (AEP: 399 M$ en la primera y 7.631 M$ en obras en curso; EOG: 479 M$ frente a 6.115 M$ en pozos).
    */
-  // Amortizaciones con dos "totales": el del flujo de caja va también en los 10-Q; el otro es parcial y a menudo solo
-  // está en el 10-K (Salesforce: 1.200 M$ en una nota y 3.631 en el flujo de caja). Manda el mayor de los que tienen trimestres
-  const DA = CONCEPTS.find((c) => c.key === "reconciledDepreciation")!;
-  const daTag = (start: string, end: string, ends: string[]): string | undefined => {
-    const at = (tag: string, e: string) => idx.get(`duration:${tag}`)?.get(`${start}|${e}`)?.val ?? 0;
-    const full = TOTAL_DA.filter((tag) => at(tag, end) > 0 && ends.some((e) => e !== end && at(tag, e) > 0)).sort((x, y) => at(y, end) - at(x, end))[0];
-    const picked = getDur(DA, start, end), usual = picked?.tag;
-    // Rehecho tras una separación (Exelon 2020-2021 sin Constellation): su flujo de caja sigue siendo el de antes
-    if (picked?.alts?.some((v) => Math.abs(v - picked.val) > Math.abs(picked.val) * 0.05)) return usual;
-    return full && usual && at(full, end) > at(usual, end) * 1.02 ? full : usual;
-  };
   const capexTag = (c: ConceptDef, start: string, end: string): string | undefined => {
     const k = `${start}|${end}`;
     const all = published.get(c.key)!.filter(({ tag }) => tag !== NET_CAPEX_TAG && !capexParts.has(tag)).map(({ tag, at }) => ({ tag, v: Math.abs(at.get(k)?.val ?? 0) })).filter((x) => x.v > 0);
@@ -693,6 +790,37 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
       return cp ? cum.val - cp.val : undefined;
     });
   };
+  /**
+   * Etiqueta de un gasto en un ejercicio: la primera de la lista cuyos trimestres salen del mismo sitio que el año (hay 9
+   * meses y el T4 es creíble). La primera a secas daba a veces una partida suelta del 10-K: 109 M$ de I+D de Johnson &
+   * Johnson en 2025 (solo proyectos comprados; su I+D son 14.665 M$) o 724 M$ de intereses de MetLife (1.061). En el
+   * coste de ventas, la mayor: la otra es la de la nota de segmentos (Illinois Tool Works, sin los gastos generales).
+   */
+  const coherentTag = (c: ConceptDef, fy: FiscalYear, ends: string[]): string | undefined => {
+    const all = published.get(c.key)!.flatMap(({ tag, at }) => { const y = at.get(`${fy.start}|${fy.end}`); return y && y.val > 0 ? [{ tag, at, y: y.val }] : []; });
+    if (all.length < 2) return all[0]?.tag; // con una sola, también: la otra puede venir a cero (Johnson & Johnson 2022)
+    const sales = getDur(CONCEPTS[0], fy.start, fy.end)?.val;
+    const good = all.filter(({ at, y }) => {
+      const nine = ends.length === 4 ? at.get(`${fy.start}|${ends[2]}`)?.val : undefined;
+      if (!nine || nine <= 0) return false;
+      const q4 = y - nine, mean = nine / 3;
+      // Acciones a empleados: la segunda etiqueta es más estrecha y un T4 alto puede ser de verdad (CleanSpark 2025)
+      if (c.key === "stockBasedCompensation") return q4 > 0;
+      return q4 > mean * 0.3 && q4 < mean * 2.5;
+    });
+    if (!good.length) return undefined;
+    if (c.key !== "costOfRevenue") return good[0].tag;
+    const top = good.reduce((a, b) => (b.y > a.y * 1.02 && (!sales || b.y < sales) ? b : a));
+    return top.tag;
+  };
+  /** ¿Dan dos etiquetas de un concepto cifras distintas en el mismo ejercicio (o en el anterior, si el año sigue abierto)? */
+  const otherMeaning = (c: ConceptDef, tag: string, pref: string, fy: FiscalYear): boolean => {
+    for (const y of [fy, fys[fys.indexOf(fy) - 1]]) {
+      const a = y && idx.get(`${c.kind}:${tag}`)?.get(`${y.start}|${y.end}`), b = y && idx.get(`${c.kind}:${pref}`)?.get(`${y.start}|${y.end}`);
+      if (a && b) return Math.abs(Math.abs(a.val) - Math.abs(b.val)) > 0.1 * Math.max(Math.abs(a.val), Math.abs(b.val));
+    }
+    return false;
+  };
   // Conceptos "max" (ingresos): si el máximo da algún trimestre imposible (≤ 0 o menos de un tercio de
   // la media de los demás), los trimestres usan la etiqueta del ejercicio (o la del último completo)
   let lastFyTag = new Map<string, string>();
@@ -719,7 +847,7 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
               }
             }
           }
-          const tag = (c.key === "capitalExpenditure" ? ends.map((e) => capexTag(c, fy.start, e)).filter(Boolean).pop() : c.key === "reconciledDepreciation" ? daTag(fy.start, fy.end, ends) : getDur(c, fy.start, fy.end)?.tag)
+          const tag = (c.key === "capitalExpenditure" ? ends.map((e) => capexTag(c, fy.start, e)).filter(Boolean).pop() : (COHERENT.has(c.key) ? coherentTag(c, fy, ends) : undefined) ?? getDur(c, fy.start, fy.end)?.tag)
             ?? (c.key === "netIncomeCommonStockholders" ? undefined : lastFyTag.get(c.key)); // dividendos preferentes nuevos: Keurig Dr Pepper 2026
           if (tag) { lastFyTag.set(c.key, tag); fyTag.set(c.key, tag); }
           continue;
@@ -839,6 +967,14 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
         // Valor directo de 3 meses
         const pref = fyTag.get(c.key);
         let direct = c.kind !== "perShare" || !isQ4 ? getDur(c, qStart, qEnd, pref) : undefined;
+        // La cifra de tres meses va con otra etiqueta y los acumulados con la del ejercicio: manda la diferencia (Bristol
+        // Myers, amortizaciones; Johnson & Johnson, intereses). Y si esa otra etiqueta da en el año algo distinto, es otra
+        // partida: mejor sin dato (Applied Materials: los gastos de administración como todo el SG&A)
+        if (direct && pref && direct.tag !== pref && c.kind === "duration" && c.pick !== "max" && !LOOSE.has(c.key)) {
+          const has = (e: string | null) => e === null || getDur(c, fy.start, e, pref)?.tag === pref;
+          if (has(qEnd) && has(prevEnd)) direct = undefined;
+          else if (c.key !== "pretaxIncome" && otherMeaning(c, direct.tag!, pref, fy)) continue;
+        }
         if (direct && c.kind === "duration" && direct.alts && direct.alts.length > 1) direct = additiveCheck(c, direct, qi, qEnd, pref);
         // T4 con otra etiqueta que el ejercicio y que no lo completa (Teva 2025: 1.500 M$ en Revenues, solo una parte)
         if (direct && isQ4 && c.pick === "max" && qi === 3) {
@@ -991,6 +1127,8 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
         } else if (af !== undefined && af > 0 && Math.abs(af - p.totalRevenue) > Math.abs(p.totalRevenue) * 0.003) p.totalRevenueAsFiled = af;
       }
       qVals.push({ ...p });
+      // Coste de ventas parcial en el año (finish lo saca del bruto): también en el T4, que es año − 9 meses
+      if (isQ4 && annual.find((a) => a.date === fy.end)?.derived.includes("costOfRevenue") && typeof p.totalRevenue === "number" && typeof p.grossProfit === "number" && typeof p.costOfRevenue === "number" && p.totalRevenue - p.grossProfit > 3 * p.costOfRevenue) p.costOfRevenue = p.totalRevenue - p.grossProfit;
       if (p.totalRevenue !== undefined || p.netIncome !== undefined) quarterly.push(finish(p));
       prevEnd = qEnd;
     });
@@ -1011,6 +1149,8 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
   quarterly.sort((a, b) => b.date.localeCompare(a.date));
   fixShareScale(quarterly, annual);
   addBackInterest([...annual, ...quarterly]);
+  alignCapex(annual, quarterly);
+  fillFourthEps(annual, quarterly);
   return { annual: annual.slice(0, annualYears), quarterly: quarterly.slice(0, nQuarters) };
 }
 
@@ -1029,6 +1169,63 @@ function dropOverlaps(...lists: SecPeriod[][]) {
       list.splice(same ? i + 1 : i, 1);
     }
   }
+}
+
+/**
+ * Software e intangibles que se suman al capex: en el año, lo mismo que en sus trimestres. El 10-K trae a veces una
+ * cifra que los 10-Q no dan porque ya está dentro (Intuit) o es una adquisición (Philip Morris, 1.775 M$ a Altria por
+ * IQOS), y una compra grande de un solo trimestre se diluía en el año (T-Mobile 2021: 8.900 M$ de espectro en el T1).
+ */
+function alignCapex(annual: SecPeriod[], quarterly: SecPeriod[]) {
+  for (const y of annual) {
+    const qs = quarterly.filter((q) => q.startDate >= y.startDate && q.date <= y.date && typeof q.capitalExpenditure === "number");
+    if (typeof y.capexExtra !== "number" || qs.length !== 4) continue;
+    const extra = qs.reduce((s, q) => s + (q.capexExtra ?? 0), 0), base = y.capitalExpenditure - y.capexExtra;
+    if (!base || Math.abs(extra - y.capexExtra) <= Math.abs(y.capitalExpenditure) * 0.01) continue;
+    // El 10-Q lo da todo junto y el 10-K separado: al T4 (año − 9 meses) le falta esa parte (Intuit: 27 M$ frente a 49 de media)
+    const q4 = qs.find((q) => q.date === y.date), rest = qs.filter((q) => q !== q4), mean = rest.reduce((s, q) => s + q.capitalExpenditure, 0) / 3;
+    const whole = y.capitalExpenditure - mean * 3;
+    if (q4 && mean < 0 && q4.capitalExpenditure > mean * 0.75 && whole < q4.capitalExpenditure && whole >= mean * 2) {
+      q4.capitalExpenditure = whole;
+      if (typeof q4.operatingCashFlow === "number") q4.freeCashFlow = q4.operatingCashFlow + whole;
+      continue;
+    }
+    y.capitalExpenditure = base + extra;
+    if (typeof y.operatingCashFlow === "number") y.freeCashFlow = y.operatingCashFlow + y.capitalExpenditure;
+  }
+  for (const p of [...annual, ...quarterly]) delete p.capexExtra;
+}
+
+/**
+ * BPA del T4 que faltaba porque la empresa no publica las acciones diluidas del año o de algún trimestre (Arthur J.
+ * Gallagher, Take-Two, Alphabet en 2023): beneficio del trimestre ÷ acciones. Con pérdidas, las básicas (las diluidas son
+ * las mismas); si no, las del trimestre anterior (publicadas o beneficio ÷ BPA), que deben parecerse a las del siguiente.
+ */
+function fillFourthEps(annual: SecPeriod[], quarterly: SecPeriod[]) {
+  const income = (p: SecPeriod): number | undefined => p.netIncomeCommonStockholders ?? p.netIncome;
+  const shares = (p: SecPeriod | undefined): { n: number; filed?: string } | undefined => {
+    if (!p) return undefined;
+    if (p.dilutedAverageShares > 0) return { n: p.dilutedAverageShares, filed: p.keyFiled?.dilutedAverageShares };
+    const ni = income(p);
+    if (typeof ni !== "number" || typeof p.dilutedEPS !== "number") return undefined;
+    if (ni < 0 && p.basicAverageShares > 0) return { n: p.basicAverageShares, filed: p.keyFiled?.basicAverageShares };
+    return Math.abs(p.dilutedEPS) >= 0.25 && ni / p.dilutedEPS > 0 ? { n: ni / p.dilutedEPS, filed: p.keyFiled?.dilutedEPS } : undefined;
+  };
+  quarterly.forEach((q, i) => {
+    const ni = income(q);
+    if (q.dilutedEPS !== undefined || typeof ni !== "number" || q.fiscalQuarter !== 4 || !annual.some((y) => y.date === q.date)) return;
+    let from: { n: number; filed?: string } | undefined = ni < 0 && q.basicAverageShares > 0 ? { n: q.basicAverageShares as number, filed: q.keyFiled?.basicAverageShares } : undefined;
+    if (!from) {
+      const before = quarterly[i + 1], after = quarterly[i - 1]; // de más reciente a más antiguo
+      if (!before || days(before.date, q.date) > 105) return;
+      const a = shares(before), b = shares(after);
+      if (!a || (b && Math.abs(a.n / b.n - 1) > 0.2)) return;
+      from = b && a.filed === b.filed ? { n: (a.n + b.n) / 2, filed: a.filed } : a;
+    }
+    q.dilutedEPS = round4(ni / from.n);
+    q.derived.push("dilutedEPS");
+    if (from.filed) setFiled(q, "dilutedEPS", from.filed);
+  });
 }
 
 /**
@@ -1185,11 +1382,20 @@ const OTHER_DEBT = ["debtNotes", "debtUnsecured", "debtLoans", "debtCredit", "de
 
 function finish(p: SecPeriod): SecPeriod {
   fixPerShareScale(p);
+  // Un gasto calculado por diferencia (T4 = año − 9 meses) que sale negativo mezcla dos versiones del año: no es un dato
+  for (const k of [...EXPENSES, "reconciledDepreciation"]) if (typeof p[k] === "number" && (p[k] as number) < 0 && p.derived.includes(k)) delete p[k];
   const n = (k: string) => (typeof p[k] === "number" ? (p[k] as number) : undefined);
   if (p.grossProfit === undefined && n("totalRevenue") !== undefined && n("costOfRevenue") !== undefined) {
     p.grossProfit = n("totalRevenue")! - n("costOfRevenue")!;
     p.derived.push("grossProfit");
   }
+  // Coste de ventas que es solo una parte (Centene: el de sus servicios, 702 M$, sin los 38.303 de siniestros): sale del bruto
+  if (n("totalRevenue")! > 0 && n("costOfRevenue")! > 0 && n("grossProfit")! > 0 && !p.derived.includes("grossProfit") && !p.derived.includes("costOfRevenue")) {
+    const rest = n("totalRevenue")! - n("grossProfit")!;
+    if (rest > 3 * n("costOfRevenue")!) { p.costOfRevenue = rest; p.derived.push("costOfRevenue"); }
+  }
+  // Activo de otra fecha (General Dynamics y Duke etiquetan el de cierre de año con la del trimestre): el balance cuadra
+  if (n("totalAssets") && n("liabilitiesAndEquity") && Math.abs(n("totalAssets")! / n("liabilitiesAndEquity")! - 1) > 0.002) p.totalAssets = n("liabilitiesAndEquity");
   // Un beneficio bruto mayor que las ventas mezcla dos definiciones de ventas (DHT: navieras, ventas netas de costes de viaje)
   if (n("totalRevenue")! > 0 && n("grossProfit")! > n("totalRevenue")! * 1.001) delete p.grossProfit;
   // Deuda: corriente (vencimientos a corto + préstamos a corto) y no corriente
@@ -1237,6 +1443,7 @@ function finish(p: SecPeriod): SecPeriod {
     // nombre (Synopsys 2025: Ansys, 16.681 M$; Estée Lauder 2023: Tom Ford; Verizon 2021: espectro 5G)
     const own = n("capitalExpenditure")! + (n("capitalizedSoftware") ?? 0), bought = n("intangiblePurchases") ?? 0; // en negativo
     const acquired = Math.abs(bought) > 2 * Math.abs(own) && Math.abs(bought) > 0.1 * (n("totalRevenue") ?? Infinity);
+    p.capexExtra = (n("capitalizedSoftware") ?? 0) + (acquired ? 0 : bought); // lo revisa alignCapex
     p.capitalExpenditure = own + (acquired ? 0 : bought);
     p.derived.push("capitalExpenditure");
   }

@@ -848,3 +848,30 @@ Lectura del gráfico de precio de Stock Explorer. **No es una señal y no entra 
 | Dos subidas sin divergencia | 7.644 | −0,0 % | −0,2 % (t −1,5) | −0,6 % (t −2,6) | 72 % |
 
 Exigir menos volumen no la mejora, ni usar mínimos y máximos del día u otras ventanas (3 u 8 sesiones, 40 o 90 de separación, 8 puntos de RSI). Límite: son las empresas de hoy (sesgo de supervivencia, que favorece a las alcistas). La vista muestra estas cifras (`HISTORY` en `DivergenceNote.tsx`): si cambian las reglas, rehacer la prueba con el mismo módulo.
+
+## 18. Auditor de las cuentas (`src/worker/sec/audit.ts`)
+
+Busca en los estados guardados cifras que no pueden ser. Se pasa cada vez que se recarga una empresa y no cambia ninguna cifra: lo que encuentra se ve en Mi Cuenta → Auditor de las cuentas (solo admin). Mira los últimos ejercicios y trimestres guardados (`YEARS`, `QUARTERS`).
+
+| Regla | Qué es un aviso |
+|---|---|
+| `sign` | un gasto, las amortizaciones o un saldo en negativo (o el capex en positivo) |
+| `sum` | los cuatro trimestres no suman el ejercicio (más de un 5 %) |
+| `q4` | el T4, que se calcula por diferencia, lejos de los otros tres |
+| `parts` | amortizaciones menores que depreciación + intangibles, publicados aparte |
+| `partial` | la empresa publica una cifra mucho mayor de la misma partida |
+| `balance` / `gross` / `eps` / `cash` | activo ≠ pasivo + patrimonio; ventas − coste ≠ beneficio bruto; BPA × acciones ≠ beneficio; los tres flujos no explican la caja |
+| `hole` / `missing` / `quarter` / `stale` | falta en medio, falta en el último trimestre, falta un trimestre entero, último trimestre con más de 150 días |
+| `yahoo` | las ventas de hace un año no son las que da Yahoo en sus previsiones (`analyst_estimates`) |
+
+**Gravedad**: 3 = no puede ser y es de los dos últimos años (cambia los modelos); 2 = no puede ser, más antigua; 1 = rara pero posible, o demasiado pequeña para importar.
+
+**Correcciones de `normalize.ts` que salieron de la primera pasada** (diciembre de 2026, 439 empresas; con aviso de gravedad 3, de 140 a menos de 50, casi todas por informes que `companyfacts` no trae):
+- Amortizaciones (`withFullAmortization`): por ejercicio se elige el total o depreciación + intangibles, y los trimestres usan la misma receta. Faltaban los intangibles comprados en AbbVie, Broadcom, IBM, Abbott, Merck, Thermo, AMD… y su DCF salía bajo (AbbVie, un 45 % más con la cifra completa).
+- Gastos publicados en negativo: valor absoluto (`EXPENSES`; intereses de Disney).
+- Etiqueta coherente entre año y trimestres (`coherentTag`) en coste, I+D, intereses y acciones a empleados: la del año cuyos 9 meses dejan un T4 posible (I+D de Johnson & Johnson).
+- SG&A = comercial + administración si los 10-Q los separan (`withFullSga`, Applied Materials); capex con las mismas partidas en el año y en los trimestres (`alignCapex`); BPA del T4 con pérdidas (`fillFourthEps`); coste de ventas parcial rehecho con el beneficio bruto (Centene); activo total = pasivo + patrimonio si no coinciden.
+
+**Límites**: no ve una cifra equivocada pero coherente con todas las demás; para eso está el contraste con Yahoo, que solo cubre las ventas. Si una empresa hace una compra grande o publica una partida de otra forma, puede avisar sin que haya error: se marca "No es un error" y vuelve si sale un periodo nuevo.
+
+**Pruebas** (`npm test`, `tests/accounts.test.ts`): cada error corregido queda con su cifra buena sobre las cuentas originales de la SEC guardadas en `tests/fixtures`. Al corregir otro, añadir su caso.

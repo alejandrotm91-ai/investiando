@@ -6,6 +6,7 @@
   "scripts": {
     "dev": "npm run cf:dev",
     "build": "vite build",
+    "test": "esbuild tests/accounts.test.ts --bundle --platform=node --format=esm --outfile=build/accounts.test.mjs --log-level=error && node --test --test-reporter=dot build/accounts.test.mjs",
     "lint": "tsc --noEmit && tsc --noEmit -p tsconfig.worker.json",
     "cf:dev": "vite build && wrangler dev",
     "cf:deploy": "vite build && wrangler deploy",
