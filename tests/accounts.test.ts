@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { normalizeCompanyFacts, type CompanyFacts } from "../src/worker/sec/normalize";
 import { auditStatements, outsideRevenue } from "../src/worker/sec/audit";
+import { factsFrom6K, validateExtraction } from "../src/worker/sec/foreignCore";
 
 const TODAY = "2026-12-31"; // fecha de las cuentas guardadas
 const load = (t: string): CompanyFacts => JSON.parse(gunzipSync(readFileSync(`tests/fixtures/${t}.json.gz`)).toString());
@@ -45,6 +46,11 @@ const FIGURES: [ticker: string, field: string, period: string, value: number, wh
   ["ORCL", "totalDebt", "Q 2026-11", 134851, "se tomaba el importe de una sola emisión de bonos"],
   ["ORCL", "totalDebt", "A 2026-05", 129541, "deuda del ejercicio, igual que la que publica"],
   ["LITE", "totalDebt", "Q 2026-09", 1400, "la parte a corto, contada dos veces"],
+  ["ONDS", "dilutedEPS", "Q 2025-12", -0.2719, "acciones del 10-K en miles, en una empresa que multiplica las suyas (salía −455)"],
+  ["ONDS", "dilutedAverageShares", "A 2025-12", 221.769, "acciones del 10-K en miles"],
+  ["LBTYA", "dilutedEPS", "Q 2026-06", -1.07, "con pérdidas solo publica el BPA básico"],
+  ["EBAY", "reconciledDepreciation", "Q 2025-12", 115, "nueve meses rehechos después del 10-K"],
+  ["LEN", "totalAssets", "Q 2026-08", 33378, "activo sin etiquetar: pasivo + patrimonio"],
   ["KO", "totalRevenue", "A 2025-12", 47941, "control"],
   ["MSFT", "totalRevenue", "A 2026-06", 331839, "control"],
 ];
@@ -57,7 +63,7 @@ for (const [t, field, period, value, why] of FIGURES) test(`${t} ${field} ${peri
 });
 
 // Empresas que el auditor debe dejar pasar: un aviso aquí es un error nuevo en normalize.ts o una regla demasiado estricta
-for (const t of ["JNJ", "DIS", "ABBV", "DHR", "MSFT", "ITW", "CNC", "IBM", "CRM", "KO", "AAPL", "NVDA", "GD", "TMUS", "GOOGL", "MET", "NFLX", "JPM", "HON", "SPGI", "ORCL", "LITE"]) test(`${t}: el auditor no encuentra nada imposible`, () => {
+for (const t of ["JNJ", "DIS", "ABBV", "DHR", "MSFT", "ITW", "CNC", "IBM", "CRM", "KO", "AAPL", "NVDA", "GD", "TMUS", "GOOGL", "MET", "NFLX", "JPM", "HON", "SPGI", "ORCL", "LITE", "LBTYA", "EBAY"]) test(`${t}: el auditor no encuentra nada imposible`, () => {
   const issues = auditStatements({ ...statements(t), facts: load(t).facts, today: TODAY }).filter((i) => i.level === 3);
   assert.deepEqual(issues, []);
 });
@@ -86,4 +92,26 @@ test("contraste con las ventas de hace un año de Yahoo", () => {
   assert.equal(run(year.totalRevenue).length, 0);
   assert.equal(run(year.totalRevenue * 1.5).length, 1);
   assert.deepEqual(outsideRevenue("{mal"), []);
+});
+
+// Sea: los 6-K del T2 y del T3 solo dan el acumulado del año; el trimestre sale de restar
+test("un 6-K que solo da el acumulado vale, y su trimestre sale de restar", () => {
+  const col = (start: string, end: string, revenue: number, net: number, shares: number) => ({ start, end, values: [
+    { field: "revenue", value: revenue }, { field: "net_income_parent", value: net }, { field: "eps_diluted", value: Math.round((net / shares) * 100) / 100 }, { field: "shares_diluted", value: shares },
+  ] });
+  const reports = [
+    { filed: "2026-05-12", end: "2026-03-31", col: col("2026-01-01", "2026-03-31", 7097489000, 427937000, 636172778) },
+    { filed: "2026-08-11", end: "2026-06-30", col: col("2026-01-01", "2026-06-30", 14885268000, 868725000, 634487453) },
+    { filed: "2026-11-10", end: "2026-09-30", col: col("2026-01-01", "2026-09-30", 23467552000, 1359516000, 633066000) },
+  ];
+  const gaap: any = {};
+  for (const r of reports) {
+    const text = r.col.values.map((v) => (v.value / 1000).toLocaleString("en-US")).join(" ");
+    const v = validateExtraction({ is_financial_statements: true, currency: "USD", periods: [r.col] } as any, text, r.end);
+    assert.equal(v.ok, true, v.reason);
+    for (const [tag, node] of Object.entries(factsFrom6K(v.periods, { accn: r.filed, filed: r.filed }))) for (const [u, l] of Object.entries(node.units)) ((gaap[tag] ??= { units: {} }).units[u] ??= []).push(...l);
+  }
+  const q = normalizeCompanyFacts({ cik: 1, entityName: "", facts: { "us-gaap": gaap } } as any).quarterly;
+  assert.deepEqual(q.map((p) => [p.date, p.totalRevenue, p.netIncome ?? p.netIncomeCommonStockholders]), [["2026-09-30", 8582284000, 490791000], ["2026-06-30", 7787779000, 440788000], ["2026-03-31", 7097489000, 427937000]]);
+  assert.ok(Math.abs(q[0].dilutedEPS - 0.7785) < 0.001 && Math.abs(q[1].dilutedEPS - 0.6966) < 0.001, `${q[0].dilutedEPS} ${q[1].dilutedEPS}`);
 });

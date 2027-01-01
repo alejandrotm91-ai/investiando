@@ -339,7 +339,7 @@ const isoOk = (s: unknown) => typeof s === "string" && /^\d{4}-\d{2}-\d{2}$/.tes
  *  - periodos con fechas válidas y duraciones de 3, 6, 9 o 12 meses;
  *  - cifras en importe (no BPA ni acciones) escritas en el texto (en unidades, miles o millones);
  *  - BPA × acciones medias ≈ beneficio atribuible (±3 %): si no, fuera BPA y acciones de ese periodo;
- *  - al menos una columna de tres (o doce) meses que termine en `quarterEnd` (±20 días) con beneficio.
+ *  - al menos una columna que termine en `quarterEnd` (±20 días) con beneficio.
  */
 export function validateExtraction(x: Extraction, text: string, quarterEnd: string): { ok: boolean; reason?: string; periods: ExtractedPeriod[]; dropped: string[] } {
   const dropped: string[] = [];
@@ -382,13 +382,13 @@ export function validateExtraction(x: Extraction, text: string, quarterEnd: stri
   }
   // Trimestre del informe (cierres de 52-53 semanas: hasta 20 días de diferencia con el natural). El 6-K
   // del cuarto trimestre puede traer solo las cuentas anuales (NU): vale la columna de 12 meses y el T4
-  // sale de año − nueve meses en normalize
+  // sale de año − nueve meses en normalize; lo mismo con los de Sea, que en el T2 y el T3 solo dan el acumulado
   const main = out.find((p) => {
     if (!p.start || Math.abs(ts(p.end) - ts(quarterEnd)) > 20 * DAY) return false;
     const d = Math.round((ts(p.end) - ts(p.start)) / DAY) + 1;
-    return (d <= 100 || d >= 350) && (p.net_income_parent !== undefined || p.net_income !== undefined);
+    return d >= 80 && (p.net_income_parent !== undefined || p.net_income !== undefined);
   });
-  if (!main) return { ok: false, reason: `sin cuenta de resultados de tres meses a ${quarterEnd}`, periods: out, dropped };
+  if (!main) return { ok: false, reason: `sin cuenta de resultados a ${quarterEnd}`, periods: out, dropped };
   return { ok: true, periods: out, dropped };
 }
 

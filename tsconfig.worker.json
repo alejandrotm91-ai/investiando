@@ -11,7 +11,8 @@
     "jsx": "preserve"
   },
   "include": [
-    "src/worker"
+    "src/worker",
+    "tests"
   ],
   "exclude": [
     "node_modules"

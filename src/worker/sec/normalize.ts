@@ -621,6 +621,10 @@ function samePerimeter(
         const known = parts.map((x) => ({ a: x!.pubs!.reduce<Pub | undefined>((m, k) => (k.filed > fy.filed && k.filed < c3.filed && (!m || k.filed >= m.filed) ? k : m), undefined)?.val, b: lastBefore(x, fy.filed)?.val })).filter((x) => x.a !== undefined && x.b);
         let kA = known.length ? known.reduce((m, x) => m + x.a!, 0) / known.reduce((m, x) => m + x.b!, 0) : 1;
         if (!(kA > 0.05 && kA < 4) || !differs(kA, 1)) kA = 1;
+        // ¿Lo rehízo ya el 10-K o solo los 10-Q de después? La que dé un T4 más parecido a los otros tres (eBay 2025,
+        // amortizaciones: 115 M$; restando los nueve meses rehechos después del 10-K salían 205)
+        const odd = (x: number) => { const r = (fy.val - x) / (x / 3); return r > 0 ? Math.abs(Math.log(r)) : 99; };
+        if (kA !== 1 && odd(upTo.val) < odd(upTo.val * kA)) kA = 1;
         const nine = upTo.val * kA;
         // Solo se escala si cambió el negocio (ventas rehechas); una simple reclasificación no toca el T4
         const own = direct ? direct.val : fy.val - nine, k = c3.val / nine;
@@ -999,6 +1003,19 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
         if (c.kind === "perShare") continue; // el BPA del T4 se calcula en finishQuarter
         if (c.kind === "shares") {
           // Acciones medias del T4: 4 × anual − (T1 + T2 + T3), si están los tres.
+          if (!isQ4 && (qi === 1 || qi === 2) && !gap && qVals.length === qi) {
+            // Informe que solo da el acumulado (6-K de Sea): la media del semestre o de los nueve meses menos la de antes
+            const cum = getDur(c, fy.start, qEnd), prev = qVals.map((q) => q[c.key]);
+            if (cum && prev.every((x) => typeof x === "number" && x > cum.val * 0.67 && x < cum.val * 1.5)) {
+              const own = (qi + 1) * cum.val - prev.reduce((s, x) => s + x, 0);
+              if (own > cum.val * 0.67 && own < cum.val * 1.5) {
+                p[c.key] = own;
+                p.derived.push(c.key);
+                setFiled(p, c.key, cum.filed);
+                if (cum.filed > (p.perShareFiled ?? "")) p.perShareFiled = cum.filed;
+              }
+            }
+          }
           if (isQ4 && qi === 3) {
             const fyV = getDur(c, fy.start, fy.end);
             const prev = qVals.map((q) => q[c.key]);
@@ -1145,6 +1162,17 @@ export function normalizeCompanyFacts(cf: CompanyFacts, opts: NormalizeOptions =
     p.lastFiled = p.filed;
     const o = origin.get(p.date);
     if (o) Object.assign(p, o);
+  }
+
+  // Con pérdidas, el BPA diluido es el básico: si solo publica ese (Liberty Global, T2 2026), vale para los dos
+  for (const p of [...annual, ...quarterly]) {
+    if (p.dilutedEPS !== undefined || !(p.basicEPS < 0) || p.derived.includes("basicEPS")) continue;
+    for (const [to, from] of [["dilutedEPS", "basicEPS"], ["dilutedAverageShares", "basicAverageShares"]] as const) {
+      if (p[to] !== undefined || p[from] === undefined) continue;
+      p[to] = p[from];
+      p.derived.push(to);
+      if (p.keyFiled?.[from]) setFiled(p, to, p.keyFiled[from]);
+    }
   }
 
   dropOverlaps(annual, quarterly);
@@ -1351,6 +1379,13 @@ function fixShareScale(quarterly: SecPeriod[], annual: SecPeriod[]): void {
         const eps = p[epsKey] as number, implied = niOf(p)! / eps;
         ok = Math.abs(fixed / implied - 1) <= 0.006 / Math.abs(eps) + 0.01;
       }
+      // Muchas acciones nuevas en poco tiempo: entre las del periodo coherente anterior y las del siguiente
+      // (Ondas 2025: 221,8 M, de 69,9 en 2024 a 503,6 en el T2 2026)
+      if (!ok) {
+        const around = refs.filter((x) => Math.abs(x.t - t(p.date)) < 400 * DAY);
+        const a = around.filter((x) => x.t < t(p.date)).sort((x, y) => y.t - x.t)[0], b = around.filter((x) => x.t > t(p.date)).sort((x, y) => x.t - y.t)[0];
+        ok = !!a && !!b && b.sh > a.sh && fixed > a.sh && fixed < b.sh;
+      }
       if (ok) fixes.push([p, 10 ** pow]);
     }
     for (const [p, f] of fixes) { p[shKey] = Math.round((p[shKey] as number) / f); p.derived.push(shKey); }
@@ -1375,6 +1410,12 @@ function fixShareScale(quarterly: SecPeriod[], annual: SecPeriod[]): void {
       const q4 = quarterly.find((q) => q.date === a.date && q.derived.includes(shKey) && typeof q[shKey] === "number");
       if (!q4 || fixes.some(([p]) => p === q4)) continue;
       q4[shKey] = Math.round((q4[shKey] as number) / f);
+      // Con el año ya en su escala: 4 × año − T1-T3, si las acciones crecen y cuadra con el T3 (Ondas: 367 M y no los 222 del año)
+      const three = quarterly.filter((q) => q.startDate >= a.startDate && q.date < a.date).sort((x, y) => x.date.localeCompare(y.date)).map((q) => q[shKey]);
+      if (three.length === 3 && three.every((x) => typeof x === "number" && x > 0)) {
+        const rest = 4 * (a[shKey] as number) - three.reduce((x, y) => x + y, 0);
+        if (three[2] >= three[0] * 1.1 && rest > three[2] * 0.67 && rest < three[2] * 1.5) q4[shKey] = rest;
+      }
       const ni = niOf(q4);
       if (q4.derived.includes(epsKey) && ni !== undefined && q4[shKey] > 0) q4[epsKey] = round4(ni / q4[shKey]);
     }
@@ -1398,6 +1439,8 @@ function finish(p: SecPeriod): SecPeriod {
     if (rest > 3 * n("costOfRevenue")!) { p.costOfRevenue = rest; p.derived.push("costOfRevenue"); }
   }
   // Activo de otra fecha (General Dynamics y Duke etiquetan el de cierre de año con la del trimestre): el balance cuadra
+  // o sin etiquetar (Lennar, agosto de 2026)
+  if (n("liabilitiesAndEquity") && n("totalAssets") === undefined) { p.totalAssets = n("liabilitiesAndEquity"); p.derived.push("totalAssets"); }
   if (n("totalAssets") && n("liabilitiesAndEquity") && Math.abs(n("totalAssets")! / n("liabilitiesAndEquity")! - 1) > 0.002) p.totalAssets = n("liabilitiesAndEquity");
   // Un beneficio bruto mayor que las ventas mezcla dos definiciones de ventas (DHT: navieras, ventas netas de costes de viaje)
   if (n("totalRevenue")! > 0 && n("grossProfit")! > n("totalRevenue")! * 1.001) delete p.grossProfit;
