@@ -453,6 +453,9 @@ export function alignPeriods(rows: ExtractedPeriod[][]): void {
 
 /** Partidas del flujo de caja que faltan en un ejercicio y están en sus cuatro trimestres (inversión de STMicro en 2025): la suma. */
 export function fillYears(annual: SecPeriod[], quarterly: SecPeriod[]): void {
+  // Coste de ventas en dos líneas que la IA no suma (Alcon, T3 2026): ventas − beneficio bruto
+  for (const p of [...annual, ...quarterly])
+    if (p.costOfRevenue === undefined && typeof p.totalRevenue === "number" && typeof p.grossProfit === "number" && p.grossProfit < p.totalRevenue) { p.costOfRevenue = p.totalRevenue - p.grossProfit; p.derived.push("costOfRevenue"); }
   for (const y of annual) {
     const q = quarterly.filter((x) => x.date <= y.date && x.startDate >= y.startDate);
     if (q.length !== 4) continue;

@@ -208,7 +208,7 @@ export function auditStatements({ annual, quarterly, facts, netCapex, outside, t
       if (Math.abs(s - d) > Math.max((rev ?? 0) * 0.05, (assets ?? 0) * 0.02)) add("cash", p, "changesInCash", d, s, false);
     }
     // Antes de su primer informe, una empresa recién llegada a la bolsa solo tiene lo que dio de comparativo
-    if (i > 0 && i < list.length - 1 && p.date > firstFiled) for (const f of HOLES) if (v(f) === null && num(list[i - 1][f]) !== null && num(list[i + 1][f]) !== null && Math.max(Math.abs(num(list[i - 1][f])!), Math.abs(num(list[i + 1][f])!)) > (f === "dilutedEPS" ? 0 : small * 0.5)) add("hole", p, f, null, num(list[i - 1][f]), f !== "totalDebt" && !unpublished(f, p) && !lateOnly(p) && !(f === "dilutedAverageShares" && v("dilutedEPS") !== null));
+    if (i > 0 && i < list.length - 1 && p.date > firstFiled) for (const f of HOLES) if (v(f) === null && num(list[i - 1][f]) !== null && num(list[i + 1][f]) !== null && Math.max(Math.abs(num(list[i - 1][f])!), Math.abs(num(list[i + 1][f])!)) > (f === "dilutedEPS" ? 0 : small * 0.5)) add("hole", p, f, null, num(list[i - 1][f]), f !== "totalDebt" && !unpublished(f, p) && !lateOnly(p) && !(f === "capitalExpenditure" && v("deposits") !== null) && !(f === "dilutedAverageShares" && v("dilutedEPS") !== null));
 
     // ---- frente a lo que publicó la empresa
     if (!gaap) return;

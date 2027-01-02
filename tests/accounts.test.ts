@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { normalizeCompanyFacts, type CompanyFacts } from "../src/worker/sec/normalize";
 import { auditStatements, outsideRevenue } from "../src/worker/sec/audit";
-import { alignPeriods, annualFactsFromForeign, factsFrom6K, gaapSwitch, replacedBySwitch, statementsExcerpt, validateExtraction } from "../src/worker/sec/foreignCore";
+import { alignPeriods, annualFactsFromForeign, factsFrom6K, fillYears, gaapSwitch, replacedBySwitch, statementsExcerpt, validateExtraction } from "../src/worker/sec/foreignCore";
 
 const TODAY = "2026-12-31"; // fecha de las cuentas guardadas
 const load = (t: string): CompanyFacts => JSON.parse(gunzipSync(readFileSync(`tests/fixtures/${t}.json.gz`)).toString());
@@ -174,4 +174,10 @@ test("el recorte de un 6-K empieza en los estados de verdad", () => {
   const text = `Income statement\n${table(Array(12).fill("Sales"))}\n${filler}\nConsolidated Income Statement\n${table([...Array(10).fill("Sales"), "Weighted average number of shares"])}\nConsolidated Balance Sheet\n${table(Array(20).fill("Assets"))}\nConsolidated Statement of Cash Flows\n${table(Array(20).fill("Net cash"))}`;
   const cut = statementsExcerpt(text);
   assert.ok(text.indexOf(cut) > 50000 && /Weighted average/.test(cut) && /Cash Flows/.test(cut));
+});
+
+test("coste de ventas en dos líneas: ventas menos beneficio bruto (Alcon, T3 2026)", () => {
+  const q: any = { totalRevenue: 2737e6, grossProfit: 1622e6, derived: [] };
+  fillYears([], [q]);
+  assert.equal(q.costOfRevenue, 1115e6);
 });
