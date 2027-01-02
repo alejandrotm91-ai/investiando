@@ -308,8 +308,8 @@ export default function StockSearchExplorer({
 
   // Active sub-tab in Stock View
   const [activeSubTab, setActiveSubTab] = useState<"overview" | "financials" | "kpis" | "valuation">(initialSubTab);
-  // Dentro de Valuation: múltiplos (y valor razonable), modelo de 3 estados y DCF, o motores de retorno
-  const [valuationView, setValuationView] = useState<"multiples" | "threestatements">("multiples");
+  // Dentro de Valuation: valor intrínseco (por defecto) o múltiplos y valor razonable
+  const [valuationView, setValuationView] = useState<"multiples" | "threestatements">("threestatements");
   // Dentro de Financials: estados financieros o segmentos (con los KPIs)
 
   // Chart timeframe state
@@ -2311,14 +2311,14 @@ export default function StockSearchExplorer({
             </ProGate>
           )}
 
-          {/* 8. VALUATION: múltiplos (y valor razonable), modelo de 3 estados y DCF, o motores de retorno */}
+          {/* 8. VALUATION: valor intrínseco (por defecto) o múltiplos y valor razonable */}
           {activeSubTab === "valuation" && stockData && (
-            <ProGate language={language} theme={theme} feature="valuation" title={language === "EN" ? `Valuation of ${stockData.symbol}: multiples, intrinsic value and Bogle engines` : `Valoración de ${stockData.symbol}: múltiplos, valor intrínseco y motores de Bogle`}>
+            <ProGate language={language} theme={theme} feature="valuation" title={language === "EN" ? `Valuation of ${stockData.symbol}: intrinsic value, Bogle engines and multiples` : `Valoración de ${stockData.symbol}: valor intrínseco, motores de Bogle y múltiplos`}>
             <div className="space-y-6">
               <div className="dv-seg dv-tabs" id="valuation-view" role="group" aria-label={language === "EN" ? "Valuation view" : "Vista de valoración"}>
                 {([
-                  { id: "multiples", label: language === "EN" ? "Multiples" : "Múltiplos" },
                   { id: "threestatements", label: language === "EN" ? "Intrinsic value" : "Valor intrínseco" },
+                  { id: "multiples", label: language === "EN" ? "Multiples" : "Múltiplos" },
                 ] as const).map((v) => (
                   <button key={v.id} type="button" aria-pressed={valuationView === v.id} onClick={() => setValuationView(v.id)}>{v.label}</button>
                 ))}
