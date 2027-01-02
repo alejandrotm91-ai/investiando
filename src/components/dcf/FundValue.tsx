@@ -6,6 +6,7 @@ import { loadFund, valueFund, type CompanySkip, type FundBlock, type FundData, t
 import type { DcfScenarioId } from "../../utils/threeStatementModel";
 import { CompanyLogo } from "../HoldingsTable";
 import { ValueHero } from "./DcfValue";
+import Loading from "./Loading";
 import { usd } from "./dcfText";
 
 interface Props {
@@ -53,15 +54,7 @@ export default function FundValue({ ticker, price, scenario, onScenario, peersVe
   const fv = useMemo(() => (data ? valueFund(data, price) : null), [data, price, peersVersion]);
 
   if (!fv || !data)
-    return (
-      <div className="dv-skel dv-fund-wait" aria-busy="true">
-        <p role="status">
-          {step ? (es ? `Valorando las ${step[1]} empresas que mueven ${ticker}: ${step[0]} de ${step[1]}` : `Valuing the ${step[1]} companies that move ${ticker}: ${step[0]} of ${step[1]}`) : es ? `Mirando qué lleva ${ticker} dentro` : `Looking at what ${ticker} holds`}
-          <span className="dv-track" aria-hidden="true"><i style={{ left: 0, width: `${step ? Math.max(3, (step[0] / step[1]) * 100) : 3}%` }} /></span>
-        </p>
-        <i /><i />
-      </div>
-    );
+    return <Loading es={es} detail={step ? (es ? `${step[0]} de ${step[1]} empresas de ${ticker}` : `${step[0]} of ${step[1]} ${ticker} companies`) : undefined} />;
 
   const out = fv.rows.filter((r) => !r.adds);
   if (fv.block || !fv.value) {

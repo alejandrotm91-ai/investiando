@@ -154,9 +154,10 @@ html.dark .dv-scen button[aria-pressed="true"] { background: #2a344b; }
 .dv-both i[data-tone="down"] { background: var(--m-down); }
 .dv-outs li { font-size: 13.5px; line-height: 1.45; color: var(--m-soft); }
 .dv-outs b { font-weight: 600; color: var(--m-ink); }
-.dv-fund-wait > p { font-size: 15px; color: var(--m-soft); }
-.dv-fund-wait .dv-track { display: block; height: 6px; margin-top: 10px; }
-.dv-fund-wait .dv-track i { height: auto; border-radius: 3px; background: var(--m-accent); animation: none; }
+.dv-loading { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; min-height: 300px; text-align: center; color: var(--m-soft); }
+.dv-loading svg { margin-bottom: 6px; color: var(--m-accent); }
+.dv-loading strong { font-size: 16px; font-weight: 600; color: var(--m-ink); }
+.dv-loading span { font-size: 14px; font-variant-numeric: tabular-nums; }
 
 /* ---------- valor de toda la cartera (PortfolioValue.tsx) ---------- */
 .dv-port { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; margin-bottom: 20px; }

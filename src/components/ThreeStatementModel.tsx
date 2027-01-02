@@ -12,6 +12,7 @@ import type { Position } from "../types";
 import { CompanyLogo } from "./HoldingsTable";
 import DcfValue from "./dcf/DcfValue";
 import FundValue from "./dcf/FundValue";
+import Loading from "./dcf/Loading";
 import PortfolioValue from "./dcf/PortfolioValue";
 import Statements from "./dcf/Statements";
 import { scenarioName } from "./dcf/dcfText";
@@ -117,7 +118,7 @@ export default function ThreeStatementModel({ portfolioTickers = [], positions, 
       ) : ready?.isFund ? (
         <FundValue key={ticker} ticker={ticker} price={Number(ready.quote.price) || 0} scenario={scenario} onScenario={setScenario} peersVersion={peersVersion} onSelect={onSelectTicker ?? setTicker} es={es} />
       ) : !iv || !model || !ready ? (
-        <div className="dv-skel" aria-busy="true" aria-label={es ? "Cargando" : "Loading"}><i /><i /><i /></div>
+        <Loading es={es} />
       ) : view === "value" ? (
         <DcfValue
           key={ticker} ticker={ticker} fin={ready.fin} points={ready.points} quote={ready.quote} scenario={scenario} custom={custom} iv={iv} peersVersion={peersVersion} source={source} es={es}
