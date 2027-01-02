@@ -16,7 +16,7 @@ import { fillExtensionCapex } from "./capex";
 import { fillClassEps } from "./classEps";
 import { SEC_UNIVERSE } from "./universe";
 import { foreignCompanyFacts, isForeignFiler } from "./foreign";
-import { LOCAL_CURRENCY_SCORE } from "./foreignCore";
+import { fillYears, LOCAL_CURRENCY_SCORE } from "./foreignCore";
 import { hit } from "../security/rateLimit";
 
 export interface SecFinancials {
@@ -162,13 +162,13 @@ export async function eightKsBetween(cik: number, from: string, to: string, ua?:
 }
 
 /** 6-K, 20-F y 40-F (empresas extranjeras) desde `since`, con el tamaño del envío. */
-export async function foreignFilingsList(cik: number, since: string, ua?: string): Promise<(Filing & { size: number })[]> {
+export async function foreignFilingsList(cik: number, since: string, ua?: string): Promise<(Filing & { size: number; xbrl: boolean })[]> {
   const rec = await submissionsRecent(cik, ua);
   if (!rec?.form) return [];
-  const out: (Filing & { size: number })[] = [];
+  const out: (Filing & { size: number; xbrl: boolean })[] = [];
   for (let i = 0; i < rec.form.length; i++) {
     if (!/^(6-K|20-F|40-F)(\/A)?$/.test(rec.form[i]) || rec.filingDate[i] < since) continue;
-    out.push({ accn: rec.accessionNumber[i], form: rec.form[i], filed: rec.filingDate[i], period: rec.reportDate[i], doc: rec.primaryDocument[i], size: Number(rec.size?.[i] ?? 0) });
+    out.push({ accn: rec.accessionNumber[i], form: rec.form[i], filed: rec.filingDate[i], period: rec.reportDate[i], doc: rec.primaryDocument[i], size: Number(rec.size?.[i] ?? 0), xbrl: rec.isXBRL?.[i] === 1 });
   }
   return out;
 }
@@ -249,6 +249,7 @@ export async function syncCompany(db: D1Database, ticker: string, ua?: string): 
       for (const p of [...annual, ...quarterly]) p.form = foreignForms.get(p.accn) ?? p.form;
       // Ejercicios sin 6-K leídos: normalize da el año (o los nueve meses) como si fuera un trimestre
       quarterly = quarterly.filter((p) => (Date.parse(p.date) - Date.parse(p.startDate)) / DAY <= 100);
+      fillYears(annual, quarterly);
     } else {
       // Capex con etiqueta propia de la empresa en los periodos sin él (capex.ts)
       const withCapex = await fillExtensionCapex(db, t, merged, { annual, quarterly }, (f) => fetchFilingText(id.cik, f, "instance", ua)).catch((e) => {

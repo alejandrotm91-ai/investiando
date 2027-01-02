@@ -7,6 +7,7 @@
 //   - Hershey (HSY, desde 2015): acción común con la Clase B convertida en el diluido.
 //   - Baker Hughes (BKR, desde 2025) y KKR: Clase A / acción común. KKR calcula el BPA sobre el
 //     beneficio disponible para comunes (después de dividendos preferentes), que también vale.
+//   - Carvana (CVNA): Clase A en los 10-Q hasta el T1 2026; los ejercicios y los trimestres siguientes, en total.
 //   - Ares (ARES): no etiqueta el BPA total, solo el dividendo declarado y el BPA no distribuido de
 //     la Clase A + sin voto (método de dos clases: BPA = dividendo + no distribuido; 0,21 $ en el T3
 //     2026 = 1,35 − 1,14) y las "unidades" medias. Se valida contra el beneficio para comunes, que
@@ -34,6 +35,7 @@ export const CLASS_EPS: Record<string, ClassDef> = {
   HSY: { member: "CommonStockMember", diluted: true },
   BKR: { member: "CommonClassAMember", diluted: true },
   KKR: { member: "CommonStockMember", diluted: true },
+  CVNA: { member: "CommonClassAMember", diluted: true },
   ARES: { member: "ClassACommonStockAndNonVotingCommonStockMember", diluted: true, twoClass: true },
 };
 

@@ -57,6 +57,8 @@ export interface AuditInput {
   annual: SecPeriod[];
   quarterly: SecPeriod[];
   facts?: CompanyFacts["facts"];
+  /** La inversión que publica es compras − ventas (Hertz): en positivo es un trimestre en que vendió más. */
+  netCapex?: boolean;
   outside?: OutsideRevenue[];
   today: string;
 }
@@ -72,10 +74,12 @@ const POSITIVE = ["costOfRevenue", "researchAndDevelopment", "sellingGeneralAndA
 const FLOWS = ["totalRevenue", "costOfRevenue", "operatingIncome", "netIncome", "operatingCashFlow", "capitalExpenditure", "reconciledDepreciation", "stockBasedCompensation", "researchAndDevelopment", "sellingGeneralAndAdministration", "interestExpense", "taxProvision"];
 // Partidas que no dan saltos: ventas y gastos corrientes
 const STEADY = ["totalRevenue", "costOfRevenue", "reconciledDepreciation", "stockBasedCompensation", "researchAndDevelopment", "sellingGeneralAndAdministration", "interestExpense"];
+// Gastos e inversiones: su acumulado solo puede crecer durante el ejercicio
+const GROWING = new Set(["costOfRevenue", "capitalExpenditure", "reconciledDepreciation", "stockBasedCompensation", "researchAndDevelopment", "sellingGeneralAndAdministration", "interestExpense"]);
 const HOLES = ["totalRevenue", "netIncome", "operatingCashFlow", "capitalExpenditure", "reconciledDepreciation", "dilutedEPS", "dilutedAverageShares", "totalAssets", "stockholdersEquity", "totalDebt", "cashAndCashEquivalents", "operatingIncome"];
 const BASIC = ["reconciledDepreciation", "costOfRevenue", "netIncome", "operatingCashFlow", "dilutedEPS", "totalAssets", "stockholdersEquity"];
 
-export function auditStatements({ annual, quarterly, facts, outside, today }: AuditInput): AuditIssue[] {
+export function auditStatements({ annual, quarterly, facts, netCapex, outside, today }: AuditInput): AuditIssue[] {
   const byDate = (a: SecPeriod, b: SecPeriod) => (a.date < b.date ? -1 : 1);
   const A = [...annual].sort(byDate), Q = [...quarterly].sort(byDate);
   const found = new Map<string, AuditIssue & { when: string }>();
@@ -108,6 +112,33 @@ export function auditStatements({ annual, quarterly, facts, outside, today }: Au
   const restated = (p: SecPeriod, field: string) =>
     conceptTags(field).some((tag) => { const v = published(tag, p); return v.length > 1 && Math.max(...v) - Math.min(...v) > 0.03 * Math.max(...v.map(Math.abs)); });
 
+  // ---- rarezas que están así en los informes de la empresa (revisadas una a una en enero de 2027)
+  const filings = (field: string) => conceptTags(field).flatMap((tag) => (gaap?.[tag]?.units?.USD ?? []).filter((f) => f.start && f.form.startsWith("10-")).map((f) => ({ ...f, tag })));
+  /** El acumulado de la propia empresa baja de un trimestre al siguiente (Roivant: inversión de 11,9 M$ en seis meses y 7 en nueve). */
+  const backwards = (field: string, a: SecPeriod) => {
+    const byTag = new Map<string, Map<string, { val: number; filed: string }>>();
+    for (const f of filings(field)) if (f.start === a.startDate && f.end < a.date) {
+      const m = byTag.get(f.tag) ?? new Map(); byTag.set(f.tag, m);
+      if (!m.has(f.end) || m.get(f.end)!.filed <= f.filed) m.set(f.end, f);
+    }
+    return [...byTag.values()].some((m) => { const v = [...m].sort((x, y) => (x[0] < y[0] ? -1 : 1)).map((x) => Math.abs(x[1].val)); return v.some((x, i) => i > 0 && x < 0.95 * v[i - 1]); });
+  };
+  /** Cuarto trimestre negativo de verdad: nueve meses que la empresa repitió igual un año después y que pasan del ejercicio (MPT). */
+  const confirmed = (field: string, a: SecPeriod, before: SecPeriod, q4: number) => {
+    const all = filings(field).filter((f) => f.start === a.startDate), year = all.filter((f) => f.end === a.date);
+    return all.some((f) => f.end === before.date && year.some((y) => y.tag === f.tag && f.filed > y.filed && Math.abs(y.val - f.val - q4) <= 0.02 * Math.abs(q4))
+      && all.some((g) => g.tag === f.tag && g.end === f.end && g.accn !== f.accn && g.val === f.val));
+  };
+  /** Solo lo publica en un acumulado de más de un trimestre que no se puede partir (FedEx: junio a septiembre de 2026), o el año lleva un cambio de ejercicio (Ferguson: el 10-KT no da el flujo de caja de agosto a diciembre de 2024). */
+  const unpublished = (field: string, p: SecPeriod) => {
+    const all = filings(field);
+    return !all.some((f) => f.end === p.date && at(f.end) - at(f.start!) < 105) && (all.some((f) => f.end === p.date && at(f.end) - at(f.start!) < 130) || all.some((f) => f.form === "10-KT" && at(f.end) >= at(p.date) - 5 && at(f.end) - at(p.date) < 370));
+  };
+  /** Extranjera que no dio ese trimestre en su momento: solo se conoce como comparativo de un año después (Bitdeer, 2025). */
+  const lateOnly = (p: SecPeriod) => p.form.startsWith("6-K") && !filings("netIncome").some((f) => f.end === p.date && at(f.filed) - at(p.date) < 130);
+  /** Papel comercial emitido o devuelto entre los dos balances (ADP, 4.770 M$ a cierre de junio de 2025). */
+  const paper = (p: SecPeriod) => { let best: { val: number; filed: string } | undefined; for (const f of gaap?.CommercialPaper?.units?.USD ?? []) if (f.end === p.date && (!best || f.filed >= best.filed)) best = f; return best?.val ?? null; };
+
   // ---- ejercicio frente a sus cuatro trimestres
   A.forEach((a) => {
     const q = Q.filter((x) => at(x.date) <= at(a.date) + 6 && at(x.date) > at(a.date) - 330);
@@ -118,7 +149,7 @@ export function auditStatements({ annual, quarterly, facts, outside, today }: Au
       const y = num(a[f]), v = q.map((x) => num(x[f]));
       if (y === null || v.some((x) => x === null)) continue;
       const total = (v as number[]).reduce((s, x) => s + x, 0);
-      if (Math.abs(total - y) > 0.05 * Math.max(Math.abs(y), rev * 0.01) && !moved(f)) add("sum", a, f, total, y, Math.abs(total - y) > rev * 0.002); // 2 M$ de amortizaciones en Palantir no cambian nada
+      if (Math.abs(total - y) > 0.05 * Math.max(Math.abs(y), rev * 0.01) && !moved(f)) add("sum", a, f, total, y, Math.abs(total - y) > rev * 0.002 && !(GROWING.has(f) && backwards(f, a))); // 2 M$ de amortizaciones en Palantir no cambian nada
     }
     const last = q[3], op = q.map((x) => num(x.operatingIncome) ?? num(x.pretaxIncome));
     for (const f of STEADY) {
@@ -126,7 +157,7 @@ export function auditStatements({ annual, quarterly, facts, outside, today }: Au
       if (v.some((x) => x === null)) continue;
       const n = v as number[], mid = median(n.slice(0, 3).map(Math.abs)), q4 = n[3];
       if (!(mid > 0) || Math.max(mid, Math.abs(q4)) < rev * 0.01) continue;
-      if (q4 <= 0) { if (f === "totalRevenue" || mid > rev * 0.0025) add("q4", last, f, q4, mid); continue; }
+      if (q4 <= 0) { if (confirmed(f, a, q[2], q4)) continue; if (f === "totalRevenue" || mid > rev * 0.0025) add("q4", last, f, q4, mid); continue; }
       if (q4 < 2.5 * mid) continue;
       // Un salto de verdad: sigue alto después o ya venía subiendo; o un gasto puntual, que se lleva el resultado operativo
       const sbc = q.map((x) => num(x.stockBasedCompensation));
@@ -146,7 +177,7 @@ export function auditStatements({ annual, quarterly, facts, outside, today }: Au
     const rev = v("totalRevenue"), assets = v("totalAssets");
     const small = (rev ?? assets ?? 0) * 0.002; // por debajo no cambia nada
     for (const f of POSITIVE) if (v(f) !== null && v(f)! < 0 && Math.abs(v(f)!) > small) add("sign", p, f, v(f), Math.abs(v(f)!));
-    if (v("capitalExpenditure") !== null && v("capitalExpenditure")! > small) add("sign", p, "capitalExpenditure", v("capitalExpenditure"), -v("capitalExpenditure")!);
+    if (!netCapex && v("capitalExpenditure") !== null && v("capitalExpenditure")! > small) add("sign", p, "capitalExpenditure", v("capitalExpenditure"), -v("capitalExpenditure")!);
     const le = v("liabilitiesAndEquity");
     if (assets && le !== null && Math.abs(assets - le) > 0.01 * assets) add("balance", p, "totalAssets", assets, le);
     // Deuda: es parte del pasivo, así que no puede ser mayor ni caer a la mitad sin que el pasivo se mueva (Oracle, noviembre de
@@ -155,7 +186,7 @@ export function auditStatements({ annual, quarterly, facts, outside, today }: Au
     if (debt !== null && owed && debt > owed * 1.02) add("debt", p, "totalDebt", debt, owed);
     else if (debt !== null && owed && assets && before && v("deposits") === null) {
       const was = num(before.totalDebt), wasOwed = num(before.totalLiabilitiesNetMinorityInterest), jump = was === null ? 0 : Math.abs(debt - was);
-      if (was !== null && wasOwed !== null && jump > 0.05 * assets && Math.min(debt, was) < 0.6 * Math.max(debt, was) && Math.abs(owed - wasOwed) < 0.5 * jump) add("debt", p, "totalDebt", debt, was, jump > 0.1 * assets);
+      if (was !== null && wasOwed !== null && jump > 0.05 * assets && Math.min(debt, was) < 0.6 * Math.max(debt, was) && Math.abs(owed - wasOwed) < 0.5 * jump && !(Math.abs((paper(p) ?? 0) - (paper(before) ?? 0)) > 0.7 * jump)) add("debt", p, "totalDebt", debt, was, jump > 0.1 * assets);
     }
     const gross = v("grossProfit"), cost = v("costOfRevenue");
     // Impuestos especiales (tabaco) y amortizaciones van entre medias en algunas cuentas: solo si el bruto no es creíble
@@ -166,7 +197,10 @@ export function auditStatements({ annual, quarterly, facts, outside, today }: Au
       // Con participaciones canjeables (Restaurant Brands) el BPA diluido va sobre el beneficio con minoritarios
       const all = latest("ProfitLoss", p), diluted = latest("NetIncomeLossAvailableToCommonStockholdersDiluted", p);
       const fits = (x: number | null) => x !== null && Math.abs(made - x) <= Math.max(Math.abs(x) * 0.05, sh * 0.01);
-      if (gap > Math.max(Math.abs(ni) * 0.12, sh * 0.02, (rev ?? 0) * 0.005) && !fits(all) && !fits(diluted) && !fits(v("netIncome"))) add("eps", p, "dilutedEPS", eps, ni / sh, Math.abs(made) > 2 * Math.abs(ni) || Math.abs(ni) > 2 * Math.abs(made));
+      // Convertibles que solo diluyen el beneficio (Okta, ejercicio 2025: 0,16 básico y 0,06 diluido): el básico cuadra
+      const basic = v("basicEPS"), bsh = v("basicAverageShares");
+      const convertible = basic !== null && bsh !== null && basic > 0 && eps > 0 && eps < basic && eps > 0.25 * basic && Math.abs(basic * bsh - ni) <= Math.max(Math.abs(ni) * 0.05, bsh * 0.006);
+      if (!convertible && gap > Math.max(Math.abs(ni) * 0.12, sh * 0.02, (rev ?? 0) * 0.005) && !fits(all) && !fits(diluted) && !fits(v("netIncome"))) add("eps", p, "dilutedEPS", eps, ni / sh, Math.abs(made) > 2 * Math.abs(ni) || Math.abs(ni) > 2 * Math.abs(made));
     }
     const [o, inv, fin, d] = ["operatingCashFlow", "investingCashFlow", "financingCashFlow", "changesInCash"].map(v);
     if (o !== null && inv !== null && fin !== null && d !== null) {
@@ -174,7 +208,7 @@ export function auditStatements({ annual, quarterly, facts, outside, today }: Au
       if (Math.abs(s - d) > Math.max((rev ?? 0) * 0.05, (assets ?? 0) * 0.02)) add("cash", p, "changesInCash", d, s, false);
     }
     // Antes de su primer informe, una empresa recién llegada a la bolsa solo tiene lo que dio de comparativo
-    if (i > 0 && i < list.length - 1 && p.date > firstFiled) for (const f of HOLES) if (v(f) === null && num(list[i - 1][f]) !== null && num(list[i + 1][f]) !== null) add("hole", p, f, null, num(list[i - 1][f]), f !== "totalDebt" && !(f === "dilutedAverageShares" && v("dilutedEPS") !== null));
+    if (i > 0 && i < list.length - 1 && p.date > firstFiled) for (const f of HOLES) if (v(f) === null && num(list[i - 1][f]) !== null && num(list[i + 1][f]) !== null && Math.max(Math.abs(num(list[i - 1][f])!), Math.abs(num(list[i + 1][f])!)) > (f === "dilutedEPS" ? 0 : small * 0.5)) add("hole", p, f, null, num(list[i - 1][f]), f !== "totalDebt" && !unpublished(f, p) && !lateOnly(p) && !(f === "dilutedAverageShares" && v("dilutedEPS") !== null));
 
     // ---- frente a lo que publicó la empresa
     if (!gaap) return;
@@ -191,7 +225,7 @@ export function auditStatements({ annual, quarterly, facts, outside, today }: Au
   // ---- serie completa
   const last = Q[Q.length - 1];
   if (last) {
-    for (const f of BASIC) if (num(last[f]) === null && Q.length > 1 && num(Q[Q.length - 2][f]) !== null) add("missing", last, f, null, num(Q[Q.length - 2][f]));
+    for (const f of BASIC) if (num(last[f]) === null && Q.length > 1 && num(Q[Q.length - 2][f]) !== null) add("missing", last, f, null, num(Q[Q.length - 2][f]), !unpublished(f, last));
     for (let i = Math.max(1, Q.length - 12); i < Q.length; i++) {
       const gap = at(Q[i].date) - at(Q[i - 1].date);
       if (gap > 130 && at(Q[i].date) - 60 > at(firstFiled)) add("quarter", Q[i], "period", gap, 91, i >= Q.length - 6);

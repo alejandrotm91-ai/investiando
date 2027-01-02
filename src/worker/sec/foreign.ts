@@ -16,7 +16,7 @@ import { htmlToText } from "./earnings";
 import { fetchFilingText, foreignFilingsList, isBudgetError } from "./sync";
 import {
   annualFactsFromForeign, isForeignFiler, reportsInUsd, quarterEndFor, docPriority, statementsScore, statementsExcerpt,
-  EXTRACT_SCHEMA, EXTRACT_SYSTEM, validateExtraction, factsFrom6K, addUntagged, factKeys, LOCAL_CURRENCY_SCORE, reportingCurrency, type Extraction, type ExtractedPeriod,
+  EXTRACT_SCHEMA, EXTRACT_SYSTEM, validateExtraction, factsFrom6K, alignPeriods, gaapSwitch, replacedBySwitch, addUntagged, factKeys, LOCAL_CURRENCY_SCORE, reportingCurrency, type Extraction, type ExtractedPeriod,
 } from "./foreignCore";
 import { localGaap, scoreAccounts, SCORE_ACCOUNTS_VERSION } from "./scoreAccounts";
 import { fillExtensionCapex } from "./capex";
@@ -92,7 +92,9 @@ export async function foreignCompanyFacts(
   const latest = annuals[0]?.accn ?? "";
   const upToDate = onlyScore && !!latest && (await scoreAccountsUpToDate(db, ticker, latest));
   let unread = false;
-  for (const f of upToDate ? [] : annuals.filter((f) => !have.has(f.accn)).slice(0, 2)) {
+  // Y los 6-K recientes con cifras etiquetadas que tampoco trae: Bitdeer rehízo en dos sus cuentas de 2023-2026 en us-gaap
+  const tagged6K = onlyScore ? [] : filings.filter((f) => f.form.startsWith("6-K") && f.xbrl && !have.has(f.accn));
+  for (const f of [...(upToDate ? [] : annuals.filter((f) => !have.has(f.accn)).slice(0, 2)), ...tagged6K.slice(0, 3)]) {
     const xml = await fetchFilingText(cik, f, "instance", ua).catch((e) => {
       if (isBudgetError(e)) throw e;
       return null;
@@ -114,13 +116,17 @@ export async function foreignCompanyFacts(
   const rows = (
     await db.prepare("SELECT accn, filed, data FROM sec_foreign WHERE ticker = ? AND status = 'done'").bind(ticker).all<{ accn: string; filed: string; data: string }>()
   ).results;
-  for (const r of rows) {
-    let periods: ExtractedPeriod[] = [];
+  const read = rows.flatMap((r) => {
     try {
-      periods = JSON.parse(r.data);
+      return [{ r, periods: JSON.parse(r.data) as ExtractedPeriod[] }];
     } catch {
-      continue;
+      return [];
     }
+  });
+  alignPeriods(read.map((x) => x.periods));
+  const sw = gaapSwitch(merged);
+  for (const { r, periods: all6K } of read) {
+    const periods = all6K.filter((p) => !replacedBySwitch(sw, p, r.filed));
     forms.set(r.accn, "6-K");
     addUntagged(gaap, factsFrom6K(periods, { accn: r.accn, filed: r.filed }), tagged);
   }

@@ -1,6 +1,7 @@
 // Auditor de las cuentas (AGENTS.md §18): lo pasa syncCompany al recargar cada empresa y el panel de administración
 // enseña sus avisos. Las reglas son cálculo puro y están en audit.ts.
 
+import { isNetCapex } from "./capex";
 import type { CompanyFacts, SecPeriod } from "./normalize";
 import { auditStatements, outsideRevenue, type AuditIssue } from "./audit";
 import { SEC_UNIVERSE } from "./universe";
@@ -8,7 +9,7 @@ import { SEC_UNIVERSE } from "./universe";
 /** Revisa lo que se acaba de guardar. Un fallo aquí no debe estropear la recarga: quien llama lo ignora. */
 export async function auditCompany(db: D1Database, ticker: string, annual: SecPeriod[], quarterly: SecPeriod[], facts?: CompanyFacts["facts"]): Promise<void> {
   const est = await db.prepare("SELECT data FROM analyst_estimates WHERE ticker = ? ORDER BY taken_on DESC LIMIT 1").bind(ticker).first<{ data: string }>();
-  const issues = auditStatements({ annual, quarterly, facts, outside: est ? outsideRevenue(est.data) : [], today: new Date().toISOString().slice(0, 10) });
+  const issues = auditStatements({ annual, quarterly, facts, netCapex: isNetCapex(ticker), outside: est ? outsideRevenue(est.data) : [], today: new Date().toISOString().slice(0, 10) });
   await db.prepare("INSERT INTO sec_audit (ticker, level, issues, checked_at) VALUES (?, ?, ?, ?) ON CONFLICT(ticker) DO UPDATE SET level = excluded.level, issues = excluded.issues, checked_at = excluded.checked_at")
     .bind(ticker, issues[0]?.level ?? 0, JSON.stringify(issues), Date.now()).run();
 }

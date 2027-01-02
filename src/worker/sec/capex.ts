@@ -25,6 +25,9 @@ const FLEET = new Set(["URI"]);
 // Empresas que nunca dan el capex con una etiqueta estándar (o solo una parte): la suya, comprobada en su último 10-K y
 // 10-Q. Hertz: compras menos ventas de coches, casi toda su inversión (el 10-K usa la etiqueta estándar de `std`; sus
 // otras cifras solo cuentan edificios y equipos, 97 M$ de 1.994 M$ en 2025). Cigna: neto de ventas.
+/** ¿Su inversión va neta de lo que vende? (Hertz: en un trimestre puede vender más coches de los que compra) */
+export const isNetCapex = (ticker: string): boolean => /^PaymentsForProceedsFrom/.test(OWN_CAPEX[ticker]?.std ?? "");
+
 const OWN_CAPEX: Record<string, { test: RegExp; std?: string }> = {
   NEE: { test: /^CapitalExpendituresIndependentPowerInvestmentsAndNuclearFuelPurchases$/ },
   PSX: { test: /^CapitalExpendituresAndInvestments$/ },

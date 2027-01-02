@@ -10,7 +10,7 @@
 // Solo cifras en dólares: los precios son de la acción o el ADR en EE. UU. y sin conversión de moneda ni
 // ratio del ADR el P/E saldría mal (TSMC en TWD con 5 acciones por ADR, ASML en EUR…).
 
-import type { CompanyFacts, SecFact } from "./normalize";
+import type { CompanyFacts, SecFact, SecPeriod } from "./normalize";
 import { appearsInText } from "./earnings";
 
 // ---------------------------------------------------------------- 20-F: IFRS → us-gaap
@@ -108,13 +108,14 @@ export function annualFactsFromForeign(facts: CompanyFacts["facts"], currency = 
     const list = ((gaap[tag] ||= { units: {} }).units[unit] ||= []);
     if (!list.some((x) => x.start === f.start && x.end === f.end && x.accn === f.accn)) list.push({ ...f, form });
   };
+  const sw = gaapSwitch(facts);
   const unitOf = (u: string) => (u === currency ? "USD" : u === `${currency}/shares` ? "USD/shares" : u === "shares" ? u : null);
   for (const [tag, node] of Object.entries(facts["ifrs-full"] ?? {})) {
     const to = IFRS_TO_GAAP[tag];
     if (!to) continue;
     for (const [u, list] of Object.entries(node.units || {})) {
       const unit = unitOf(u);
-      if (unit) for (const f of list) add(to, unit, f);
+      if (unit) for (const f of list) if (!replacedBySwitch(sw, f, f.filed)) add(to, unit, f);
     }
   }
   // 20-F en us-gaap (algunas extranjeras): mismas etiquetas, solo cambia el formulario
@@ -123,7 +124,33 @@ export function annualFactsFromForeign(facts: CompanyFacts["facts"], currency = 
       const unit = unitOf(u);
       if (unit) for (const f of list) add(tag, unit, f);
     }
+  // Ingresos de clientes más otros (Bitdeer): el total va en una etiqueta que normalize.ts no mira porque en las eléctricas es una
+  // nota. Y las amortizaciones, en la misma que usan los 6-K leídos con IA, para poder restar un trimestre del semestre
+  if (sw) for (const [from, to] of [["RevenueFromContractWithCustomerIncludingAssessedTax", "RevenueFromContractWithCustomerExcludingAssessedTax"], ["DepreciationAndAmortization", "DepreciationDepletionAndAmortization"]])
+    for (const f of [...(gaap[from]?.units.USD ?? [])]) ((gaap[to] ||= { units: {} }).units.USD ||= []).push(f);
   return { gaap, forms };
+}
+
+/**
+ * Paso de IFRS a us-gaap con años rehechos (Bitdeer, diciembre de 2026: 2023-2025). Lo presentado hasta `until` (100 días
+ * después del último año rehecho: todavía IFRS) sobre periodos posteriores a `from` sobra: mezclado con lo nuevo, los
+ * trimestres no suman el ejercicio. `balances`: fechas con balance ya en us-gaap; en las demás vale el IFRS.
+ */
+export interface GaapSwitch { from: string; until: string; balances: Set<string> }
+export const replacedBySwitch = (sw: GaapSwitch | null, f: { start?: string | null; end: string }, filed: string) =>
+  !!sw && filed <= sw.until && (f.start ? f.end > sw.from : sw.balances.has(f.end));
+export function gaapSwitch(facts: CompanyFacts["facts"]): GaapSwitch | null {
+  const list = (ns: string, tag: string) => Object.values(facts[ns]?.[tag]?.units ?? {}).flat().filter((f) => f.start && ts(f.end) - ts(f.start) > 340 * DAY);
+  const old = list("ifrs-full", "ProfitLoss");
+  const redone = list("us-gaap", "NetIncomeLoss").filter((g) => old.some((f) => g.start === f.start && g.end === f.end && g.filed > f.filed));
+  if (!redone.length) return null;
+  const filed = redone.reduce((m, f) => (f.filed < m ? f.filed : m), "9");
+  const last = list("us-gaap", "NetIncomeLoss").filter((f) => f.filed === filed).reduce((m, f) => (f.end > m ? f.end : m), "");
+  return {
+    from: redone.reduce((m, f) => (f.start! < m ? f.start! : m), "9"),
+    until: new Date(ts(last) + 100 * DAY).toISOString().slice(0, 10),
+    balances: new Set(Object.values(facts["us-gaap"]?.Assets?.units ?? {}).flat().map((f) => f.end)),
+  };
 }
 
 /**
@@ -197,6 +224,11 @@ export function statementsScore(text: string): number {
   return 1 + (tableAt(text, BALANCE_RE) >= 0 ? 1 : 0) + (tableAt(text, CASH_RE) >= 0 ? 1 : 0);
 }
 
+/** Todas las posiciones de un título seguido de una tabla (celdas con cifras: las de Alcon, en millones, no llevan miles). */
+function tablesAt(text: string, re: RegExp): number[] {
+  return [...text.matchAll(new RegExp(re.source, "gi"))].map((m) => m.index).filter((i) => (text.slice(i, i + 2500).match(/\|\s*\(?\d[\d,.]*\)?/g)?.length ?? 0) >= 25);
+}
+
 /** Posición del primer título `re` seguido de una tabla de cifras (≥ 25 importes con separador de miles en 3.000 caracteres). */
 function tableAt(text: string, re: RegExp, from = 0): number {
   const g = new RegExp(re.source, "gi");
@@ -213,6 +245,16 @@ function tableAt(text: string, re: RegExp, from = 0): number {
  * páginas de notas): desde el primer estado hasta el final del de flujos de caja. Como mucho 60.000 caracteres.
  */
 export function statementsExcerpt(text: string, max = 60000): string {
+  // Los tres estados juntos, con las acciones medias en el de resultados: el análisis de la dirección, que va antes en los
+  // informes de Alcon, también lleva tablas con esos títulos, y el recorte se acababa antes de los estados de verdad
+  const income = tablesAt(text, INCOME_RE).filter((i) => /weighted[\s-]+average/i.test(text.slice(i, i + 7000)));
+  const balance = tablesAt(text, BALANCE_RE);
+  for (const c of tablesAt(text, CASH_RE)) {
+    const i = income.filter((x) => x < c && c - x < 35000).pop(), b = balance.filter((x) => Math.abs(c - x) < 35000).sort((x, y) => Math.abs(c - x) - Math.abs(c - y))[0];
+    if (i === undefined || b === undefined) continue;
+    const from = Math.max(0, Math.min(i, b) - 600);
+    return text.slice(from, Math.min(Math.max(b, c) + 20000, from + max));
+  }
   // Primer título seguido de una tabla de cifras (el índice del principio también los nombra)
   const firsts = [INCOME_RE, BALANCE_RE].map((re) => tableAt(text, re)).filter((i) => i >= 0);
   if (!firsts.length) return text.slice(0, max);
@@ -244,6 +286,7 @@ export const FIELD_TAGS: Record<string, { tag: string; unit: "USD" | "USD/shares
   investing_cash_flow: { tag: "NetCashProvidedByUsedInInvestingActivities", unit: "USD" },
   financing_cash_flow: { tag: "NetCashProvidedByUsedInFinancingActivities", unit: "USD" },
   capex: { tag: "PaymentsToAcquirePropertyPlantAndEquipment", unit: "USD" },
+  capex_other: { tag: "PaymentsToAcquirePropertyPlantAndEquipment", unit: "USD" }, // se suma a capex (factsFrom6K)
   intangible_purchases: { tag: "PaymentsToAcquireIntangibleAssets", unit: "USD" },
   dividends_paid: { tag: "PaymentsOfDividends", unit: "USD" },
   buybacks: { tag: "PaymentsForRepurchaseOfCommonStock", unit: "USD" },
@@ -302,7 +345,7 @@ Reglas:
 - "values": las cifras de esa columna como pares {field, value}, sin repetir campo.
 - Solo cifras tal como aparecen en los estados (IFRS o US GAAP). Nunca cifras ajustadas, "non-GAAP" o "adjusted". No calcules cifras que no estén escritas: si una línea no aparece, omite el campo.
 - Convierte a unidades: si la tabla dice "in thousands", 1,234 = 1234000; "in millions", 1,234 = 1234000000. El BPA queda en moneda por acción, tal cual. Las acciones medias ponderadas en número de acciones (aplica "in thousands of shares" si lo dice).
-- Cifras entre paréntesis son negativas, salvo income_tax, que va como gasto en positivo (negativo solo si es un ingreso por impuestos). capex (compras de inmovilizado material), intangible_purchases, dividends_paid y buybacks en positivo.
+- Cifras entre paréntesis son negativas, salvo income_tax, que va como gasto en positivo (negativo solo si es un ingreso por impuestos). capex (compras de inmovilizado material; en una naviera, la inversión en buques), capex_other (segunda línea de esa misma inversión, si la hay: buques en construcción, anticipos; nunca participaciones en otras empresas), intangible_purchases, dividends_paid y buybacks en positivo.
 - revenue: ingresos totales (en bancos y fintech, "Total revenue" o ingresos por intereses + comisiones si es la línea total). net_income: beneficio del periodo; net_income_parent: atribuible a los accionistas de la sociedad dominante.
 - borrowings: deuda financiera total (préstamos y bonos), solo si aparece como línea; no incluyas depósitos de clientes.
 - currency: código ISO de la moneda de los estados (USD, EUR, BRL…).
@@ -392,12 +435,45 @@ export function validateExtraction(x: Extraction, text: string, quarterEnd: stri
   return { ok: true, periods: out, dropped };
 }
 
+/**
+ * Fechas de los periodos leídos con IA según los cierres de verdad: en una empresa que cierra en sábado (STMicro, 26 de
+ * septiembre de 2026), el comunicado solo dice "tres meses" y la IA pone el trimestre natural; los balances sí llevan la
+ * fecha. Sin esto, resultados y balance quedaban en periodos distintos. Modifica los periodos.
+ */
+export function alignPeriods(rows: ExtractedPeriod[][]): void {
+  const ends = [...new Set(rows.flat().filter((p) => !p.start).map((p) => p.end))];
+  const near = (d: string) => (ends.includes(d) ? d : ends.find((e) => Math.abs(ts(e) - ts(d)) <= 6 * DAY));
+  for (const p of rows.flat()) {
+    if (!p.start) continue;
+    p.end = near(p.end) ?? p.end;
+    const before = near(new Date(ts(p.start) - DAY).toISOString().slice(0, 10));
+    if (before) p.start = new Date(ts(before) + DAY).toISOString().slice(0, 10);
+  }
+}
+
+/** Partidas del flujo de caja que faltan en un ejercicio y están en sus cuatro trimestres (inversión de STMicro en 2025): la suma. */
+export function fillYears(annual: SecPeriod[], quarterly: SecPeriod[]): void {
+  for (const y of annual) {
+    const q = quarterly.filter((x) => x.date <= y.date && x.startDate >= y.startDate);
+    if (q.length !== 4) continue;
+    for (const k of ["operatingCashFlow", "capitalExpenditure", "reconciledDepreciation", "stockBasedCompensation"]) {
+      if (y[k] !== undefined || q.some((x) => typeof x[k] !== "number")) continue;
+      y[k] = q.reduce((s, x) => s + x[k], 0);
+      y.derived.push(k);
+    }
+    if (y.freeCashFlow === undefined && typeof y.operatingCashFlow === "number" && typeof y.capitalExpenditure === "number") { y.freeCashFlow = y.operatingCashFlow + y.capitalExpenditure; y.derived.push("freeCashFlow"); }
+    if (y.EBITDA === undefined && typeof y.operatingIncome === "number" && typeof y.reconciledDepreciation === "number") y.EBITDA = y.operatingIncome + y.reconciledDepreciation;
+  }
+}
+
 /** Cifras de un 6-K validado como hechos us-gaap ("10-Q"; las columnas de 12 meses como "10-K"). */
 export function factsFrom6K(periods: ExtractedPeriod[], meta: { accn: string; filed: string }): CompanyFacts["facts"]["us-gaap"] {
   const gaap: CompanyFacts["facts"]["us-gaap"] = {};
   for (const p0 of periods) {
     const p = { ...p0 };
     fixTaxSign(p); // también en lo guardado antes de esta comprobación
+    // Inversión en dos líneas (DHT: buques y buques en construcción)
+    if (typeof p.capex_other === "number") { p.capex = Math.abs(Number(p.capex ?? 0)) + Math.abs(p.capex_other); delete p.capex_other; }
     const dur = p.start ? Math.round((ts(p.end) - ts(p.start)) / DAY) + 1 : 0;
     const form = dur >= 350 ? "10-K" : "10-Q";
     for (const [k, def] of Object.entries(FIELD_TAGS)) {

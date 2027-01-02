@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { normalizeCompanyFacts, type CompanyFacts } from "../src/worker/sec/normalize";
 import { auditStatements, outsideRevenue } from "../src/worker/sec/audit";
-import { factsFrom6K, validateExtraction } from "../src/worker/sec/foreignCore";
+import { alignPeriods, annualFactsFromForeign, factsFrom6K, gaapSwitch, replacedBySwitch, statementsExcerpt, validateExtraction } from "../src/worker/sec/foreignCore";
 
 const TODAY = "2026-12-31"; // fecha de las cuentas guardadas
 const load = (t: string): CompanyFacts => JSON.parse(gunzipSync(readFileSync(`tests/fixtures/${t}.json.gz`)).toString());
@@ -51,6 +51,17 @@ const FIGURES: [ticker: string, field: string, period: string, value: number, wh
   ["LBTYA", "dilutedEPS", "Q 2026-06", -1.07, "con pérdidas solo publica el BPA básico"],
   ["EBAY", "reconciledDepreciation", "Q 2025-12", 115, "nueve meses rehechos después del 10-K"],
   ["LEN", "totalAssets", "Q 2026-08", 33378, "activo sin etiquetar: pasivo + patrimonio"],
+  ["SHAZ", "dilutedAverageShares", "Q 2025-06", 9.703, "acciones corregidas en un 10-Q/A, iguales a las del T3"],
+  ["SHAZ", "dilutedEPS", "Q 2025-03", -0.1474, "el 10-Q/A del semestre corrige también el T1"],
+  ["COHR", "reconciledDepreciation", "A 2023-06", 682, "la misma cifra publicada también multiplicada por mil"],
+  ["COHR", "reconciledDepreciation", "Q 2026-09", 147, "intangibles con otra etiqueta"],
+  ["PSA", "operatingIncome", "A 2025-12", 1932, "el 10-K no etiqueta el resultado operativo"],
+  ["MPLX", "reconciledDepreciation", "A 2025-12", 1351, "amortizaciones solo dentro de los costes"],
+  ["HD", "reconciledDepreciation", "A 2026-02", 4059, "faltaba la depreciación que va en el coste de ventas"],
+  ["HD", "reconciledDepreciation", "Q 2024-04", 827, "T1 que sale del semestre menos el T2"],
+  ["URI", "reconciledDepreciation", "A 2025-12", 3108, "faltaba la depreciación de la flota de alquiler"],
+  ["HTZ", "reconciledDepreciation", "A 2025-12", 2044, "faltaba la depreciación de los coches"],
+  ["HTZ", "totalDebt", "A 2025-12", 17054, "deuda con una etiqueta que incluye arrendamientos"],
   ["KO", "totalRevenue", "A 2025-12", 47941, "control"],
   ["MSFT", "totalRevenue", "A 2026-06", 331839, "control"],
 ];
@@ -63,7 +74,7 @@ for (const [t, field, period, value, why] of FIGURES) test(`${t} ${field} ${peri
 });
 
 // Empresas que el auditor debe dejar pasar: un aviso aquí es un error nuevo en normalize.ts o una regla demasiado estricta
-for (const t of ["JNJ", "DIS", "ABBV", "DHR", "MSFT", "ITW", "CNC", "IBM", "CRM", "KO", "AAPL", "NVDA", "GD", "TMUS", "GOOGL", "MET", "NFLX", "JPM", "HON", "SPGI", "ORCL", "LITE", "LBTYA", "EBAY"]) test(`${t}: el auditor no encuentra nada imposible`, () => {
+for (const t of ["JNJ", "DIS", "ABBV", "DHR", "MSFT", "ITW", "CNC", "IBM", "CRM", "KO", "AAPL", "NVDA", "GD", "TMUS", "GOOGL", "MET", "NFLX", "JPM", "HON", "SPGI", "ORCL", "LITE", "LBTYA", "EBAY", "COHR", "PSA", "HD", "SHAZ", "OKTA", "ADP", "FDX"]) test(`${t}: el auditor no encuentra nada imposible`, () => {
   const issues = auditStatements({ ...statements(t), facts: load(t).facts, today: TODAY }).filter((i) => i.level === 3);
   assert.deepEqual(issues, []);
 });
@@ -114,4 +125,53 @@ test("un 6-K que solo da el acumulado vale, y su trimestre sale de restar", () =
   const q = normalizeCompanyFacts({ cik: 1, entityName: "", facts: { "us-gaap": gaap } } as any).quarterly;
   assert.deepEqual(q.map((p) => [p.date, p.totalRevenue, p.netIncome ?? p.netIncomeCommonStockholders]), [["2026-09-30", 8582284000, 490791000], ["2026-06-30", 7787779000, 440788000], ["2026-03-31", 7097489000, 427937000]]);
   assert.ok(Math.abs(q[0].dilutedEPS - 0.7785) < 0.001 && Math.abs(q[1].dilutedEPS - 0.6966) < 0.001, `${q[0].dilutedEPS} ${q[1].dilutedEPS}`);
+});
+
+// Rarezas que están así en los informes de la empresa: sin aviso, pero con la cifra estropeada sí
+test("el auditor no avisa de Okta, ADP ni MPT, y sí si la cifra está mal", () => {
+  const run = (t: string, change?: (s: any) => void) => { const s = structuredClone(statements(t)); change?.(s); return auditStatements({ ...s, facts: load(t).facts, today: TODAY }); };
+  const q4 = (i: any) => i.rule === "q4" && i.field === "totalRevenue"; // ventas negativas de verdad en el T4 2023
+  assert.ok(!run("MPT").some(q4));
+  assert.ok(run("MPT", (s) => { s.quarterly.find((x: any) => x.date === "2023-12-31").totalRevenue *= 3; }).some(q4));
+  const year = (s: any) => s.annual.find((x: any) => x.date === "2025-01-31");
+  assert.ok(run("OKTA", (s) => { year(s).dilutedEPS = 0.9; }).some((i) => i.rule === "eps"));
+  assert.ok(run("ADP", (s) => { s.annual.find((x: any) => x.date === "2025-06-30").totalDebt *= 1.8; }).some((i) => i.rule === "debt"));
+});
+
+test("Hertz: vender más coches de los que compra no es un error", () => {
+  const s = structuredClone(statements("JNJ"));
+  s.quarterly[0].capitalExpenditure = 5e8;
+  const sign = (netCapex: boolean) => auditStatements({ ...s, netCapex, today: TODAY }).some((i) => i.rule === "sign");
+  assert.deepEqual([sign(false), sign(true)], [true, false]);
+});
+
+// STMicro cierra en sábado y la IA pone el trimestre natural: los balances mandan
+test("los periodos de un 6-K se ajustan a la fecha del balance", () => {
+  const rows: any[][] = [[{ start: "2026-07-01", end: "2026-09-30", net_income: 1 }, { start: null, end: "2026-09-26" }, { start: null, end: "2026-06-27" }]];
+  alignPeriods(rows);
+  assert.deepEqual([rows[0][0].start, rows[0][0].end], ["2026-06-28", "2026-09-26"]);
+});
+
+// Bitdeer: de IFRS a us-gaap con los años anteriores rehechos
+test("paso de IFRS a us-gaap: lo antiguo no se mezcla con lo rehecho", () => {
+  const f = (start: string, end: string, val: number, filed: string, form: string) => ({ start, end, val, filed, form, accn: filed });
+  const facts: any = {
+    "ifrs-full": { ProfitLoss: { units: { USD: [f("2023-01-01", "2023-12-31", -57, "2024-03-28", "20-F"), f("2024-01-01", "2024-12-31", -599, "2025-04-21", "20-F")] } } },
+    "us-gaap": { NetIncomeLoss: { units: { USD: [f("2024-01-01", "2024-12-31", -345, "2026-12-23", "6-K"), f("2025-01-01", "2025-12-31", -179, "2026-12-23", "6-K")] } } },
+  };
+  const sw = gaapSwitch(facts)!;
+  assert.deepEqual([sw.from, sw.until], ["2024-01-01", "2026-04-10"]);
+  assert.equal(replacedBySwitch(sw, { start: "2025-10-01", end: "2025-12-31" }, "2026-02-12"), true);
+  assert.equal(replacedBySwitch(sw, { start: "2026-01-01", end: "2026-03-31" }, "2026-05-14"), false);
+  const { gaap } = annualFactsFromForeign(facts, "USD", true);
+  assert.deepEqual(Object.values(gaap).flatMap((x) => x.units.USD).filter((x) => x.end === "2024-12-31").map((x) => x.val), [-345]);
+  assert.ok(Object.values(gaap).flatMap((x) => x.units.USD).some((x) => x.end === "2023-12-31"));
+});
+
+// Alcon: el análisis de la dirección lleva tablas con los mismos títulos que los estados y va antes
+test("el recorte de un 6-K empieza en los estados de verdad", () => {
+  const table = (rows: string[]) => rows.map((r) => `${r} | 1,622 | 1,458 | 4,822 | 4,229 |`).join("\n"), filler = "Texto del análisis de la dirección. ".repeat(1500);
+  const text = `Income statement\n${table(Array(12).fill("Sales"))}\n${filler}\nConsolidated Income Statement\n${table([...Array(10).fill("Sales"), "Weighted average number of shares"])}\nConsolidated Balance Sheet\n${table(Array(20).fill("Assets"))}\nConsolidated Statement of Cash Flows\n${table(Array(20).fill("Net cash"))}`;
+  const cut = statementsExcerpt(text);
+  assert.ok(text.indexOf(cut) > 50000 && /Weighted average/.test(cut) && /Cash Flows/.test(cut));
 });
