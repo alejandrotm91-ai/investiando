@@ -81,8 +81,8 @@ html.dark .dv-scen button[aria-pressed="true"] { background: #2a344b; }
 .dv-track i[data-tone="past"] { opacity: 0.5; }
 .dv-step-total strong { font-size: 19px; font-weight: 700; }
 .dv-steps > .dv-step-total { border-top-color: var(--m-ink); }
-.dv-step-price :is(b, strong) { color: var(--m-soft); }
-.dv-step-price strong { font-weight: 600; }
+.dv-steps .dv-scale-price { box-shadow: 0 0 0 1.5px var(--m-surface); }
+.dv-step-total[data-price] .dv-track { margin-top: 36px; }
 
 /* ---------- métodos ---------- */
 .dv-track u { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--m-ink); }
@@ -375,6 +375,8 @@ html .dv .dv-st-card td[data-neg] { color: var(--m-down) !important; }
   .dv :is(.dv-steps, .dv-imp) strong { grid-area: auto; }
   .dv-steps > li { grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr) 92px; align-items: center; gap: 24px; }
   .dv-track { grid-column: auto; height: 14px; margin-top: 0; }
+  .dv-steps > .dv-step-total[data-price] { padding-top: 30px; }
+  .dv-step-total[data-price] .dv-track { margin-top: 0; }
   .dv-co { grid-template-columns: 28px minmax(0, 1.2fr) minmax(0, 1fr) 84px; }
   .dv-both { grid-area: auto; height: 12px; margin-top: 0; }
   .dv-imp li { grid-template-columns: 190px minmax(0, 1fr) 64px; align-items: center; gap: 20px; }

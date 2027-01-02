@@ -126,6 +126,11 @@ const gapText = (price: number, now: number) => (price / now >= 3 ? `${(price / 
 
 // ---------------------------------------------------------------- 1. valor frente a precio
 
+/** El precio como una raya sobre una barra, con su cifra encima. */
+const PriceMark = ({ price, at, es }: { price: number; at: number; es: boolean }) => (
+  <span className="dv-scale-price" data-edge={at > 82 ? "end" : at < 18 ? "start" : undefined} style={{ left: `${at}%` }}><em>{es ? "Precio" : "Price"} {usd(price)}</em></span>
+);
+
 /** Valor frente a precio con sus tres escenarios. Lo usan las acciones y los fondos (FundValue.tsx); `children` es la nota. */
 export function ValueHero({ label, ticker, price, now, range, scenario, onScenario, children, es }: {
   label: string; ticker: string; price: number; now: number; range: Record<"bear" | "base" | "bull", number | null>; scenario: DcfScenarioId; onScenario: (s: DcfScenarioId) => void; children: ReactNode; es: boolean;
@@ -156,7 +161,7 @@ export function ValueHero({ label, ticker, price, now, range, scenario, onScenar
       <div className="dv-scale" aria-hidden="true">
         <i className="dv-scale-band" style={{ left: `${x(lo)}%`, width: `${Math.max(1, x(hi) - x(lo))}%` }} />
         <i className="dv-scale-dot" style={{ left: `${x(now)}%` }} />
-        {price > 0 && <span className="dv-scale-price" data-edge={x(price) > 82 ? "end" : x(price) < 18 ? "start" : undefined} style={{ left: `${x(price)}%` }}><em>{es ? "Precio" : "Price"} {usd(price)}</em></span>}
+        {price > 0 && <PriceMark price={price} at={x(price)} es={es} />}
       </div>
       <div className="dv-scen" role="group" aria-label={es ? "Escenario" : "Scenario"}>
         {(["bear", "base", "bull"] as const).map((s) => (
@@ -247,18 +252,14 @@ function Bridge({ model, price, es }: { model: DcfModel; price: number; es: bool
             <strong data-tone={b.v < 0 ? "sub" : undefined}>{b.v < 0 ? "−" : "+"}{usd(Math.abs(b.v))}</strong>
           </li>
         ))}
-        <li className="dv-step-total">
+        <li className="dv-step-total" data-price={price > 0 ? "" : undefined}>
           <div className="dv-step-text"><b>{es ? "Valor según el DCF" : "Value from the DCF"}</b></div>
-          {bar(0, v.fairValuePerShare, "total")}
+          <div className="dv-track">
+            <i data-tone="total" style={{ left: `${x(0)}%`, width: `${Math.max(0.6, x(v.fairValuePerShare) - x(0))}%` }} />
+            {price > 0 && <PriceMark price={price} at={x(price)} es={es} />}
+          </div>
           <strong>{usd(v.fairValuePerShare)}</strong>
         </li>
-        {price > 0 && (
-          <li className="dv-step-price">
-            <div className="dv-step-text"><b>{es ? "Precio hoy" : "Price today"}</b></div>
-            {bar(0, price, "price")}
-            <strong>{usd(price)}</strong>
-          </li>
-        )}
       </ol>
     </section>
   );
